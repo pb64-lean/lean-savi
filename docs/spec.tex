@@ -1,0 +1,681 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{fontspec}
+\setmainfont{Palatino}
+\setmonofont{Menlo}[Scale=0.82]
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black}
+\usepackage{enumitem}
+\setlist{nosep}
+\emergencystretch=2em
+
+\definecolor{kw}{RGB}{120,30,120}
+\definecolor{cm}{RGB}{90,110,90}
+\lstdefinelanguage{Lean}{
+  morekeywords={theorem,def,structure,class,inductive,where,fun,namespace,end,deriving,
+    open,variable,abbrev,instance,Prop,Type,if,then,else,match,with,let,in,do,return,
+    import,private,protected,noncomputable,axiom,example,by,at,have,show,from},
+  sensitive=true,
+  morecomment=[l]{--},
+  morecomment=[s]{/-}{-/},
+}
+\lstdefinelanguage{SQL2}{
+  morekeywords={create,table,primary,key,references,not,null,unique,check,in,and,or,
+    index,on,where,foreign,alter,add,nulls,distinct,boolean,bigint,integer,numeric,text,uuid,timestamptz,jsonb,
+    bytea,between,is,default},
+  sensitive=false,
+  morecomment=[l]{--},
+}
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  keywordstyle=\color{kw}\bfseries,
+  commentstyle=\color{cm}\itshape,
+  columns=fullflexible,
+  keepspaces=true,
+  breaklines=true,
+  frame=single,
+  framerule=0.3pt,
+  rulecolor=\color{black!30},
+  xleftmargin=2pt,
+  aboveskip=6pt,
+  belowskip=6pt,
+}
+
+\title{\textbf{lean-savi}\\[4pt]\large Specification of a generic runtime for safe anytime-valid inference}
+\author{}
+\date{September 10, 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+\texttt{lean-savi} is a Lean library and service that owns the sequential-evidence side of a
+study while knowing nothing about the subject of the study. Its unit of work is an e-process:
+a nonnegative product of e-factors, evaluated on an accepted prefix of admitted units, with an
+anytime-valid stopping rule, pre-registered external conditions, and an error budget shared
+across studies. Bounded-score betting and two-arm comparative designs are layers that
+produce e-factors; the subject supplies outcomes and a score function and nothing else. This
+specification fixes the boundary, gives Lean signatures for the interface and for the theorem
+attached to each persistence invariant, and gives the persistence schema. Signatures are
+written in Mathlib idiom as proposals and have not been compiled. Appendix A lists the
+references that fix the definitions used here.
+\end{abstract}
+
+\section{Boundary}
+
+The library owns everything measurable in the filtration on which the guarantees are stated:
+enrollment order, selection, assignment, tickets, propensities, admission order, clipping,
+stakes, evidence, decisions, budgets, and their persistence. The host owns everything inside
+an observation: the outcome type, its generation, the score function, and the meaning of the
+null. The library never interprets an outcome. It consumes a registered study specification, a
+stream of admitted units carrying exact rational values, and verdicts on pre-registered
+conditions, and it returns enrollments and anytime decisions with the theorems attached.
+
+\begin{center}
+\begin{tabular}{@{}p{0.47\textwidth}p{0.47\textwidth}@{}}
+\toprule
+\textbf{library} & \textbf{host} \\
+\midrule
+study registration and the specification digest & the outcome type and how outcomes arise \\
+enrollment order, selection, assignment, tickets & the score function and its bound \\
+propensities and the allocation policy & exclusion rules, declared by scope \\
+admission order and the accepted prefix & evaluation of pre-registered conditions \\
+clipping, stakes, e-factors, mixtures & the null as a named modeling assumption \\
+decisions, windows, caps, vetoes & what is done with a decision \\
+error budgets across studies & \\
+persistence, digests, caches, resumption & \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Concepts}
+
+\begin{description}[leftmargin=1.6em,style=nextline]
+  \item[Study] One registered sequential test. Its specification is immutable after
+    registration and every stored row is bound to the specification digest.
+  \item[Unit] One observation opportunity, identified by the host. A unit is enrolled once,
+    scored, and then either admitted to the evidence sequence or excluded by a registered rule.
+  \item[Design] How e-factors arise. \emph{direct}: the host supplies one e-factor per unit.
+    \emph{scored}: the host supplies one bounded score per unit and the library bets on it.
+    \emph{paired}: two outcomes per unit, one per arm; the score is their difference.
+    \emph{assigned}: one arm per unit drawn with a recorded propensity; the score is
+    inverse-propensity weighted.
+  \item[Accepted prefix] The admitted units in admission order, excluding none. This is the
+    sequence the e-process is evaluated on and the filtration the null is conditioned on.
+  \item[E-factor] A nonnegative rational per admitted unit whose conditional expectation given
+    the past is at most one under the null. The evidence after $n$ admissions is the mean over
+    the stake components of the product of their e-factors.
+  \item[Stake policy] A predictable rule producing, per component, the fraction of wealth bet on
+    each unit. The shipped policy is a fixed grid of constant dyadic stakes; any policy whose
+    stake at step $n$ is a function of the accepted prefix of length $n-1$ is admissible.
+  \item[Decision] \emph{continue}; \emph{rejectNull} when the evidence reaches $1/\alpha$ inside
+    the registered window and every condition holds; \emph{vetoed} when the evidence reaches
+    $1/\alpha$ but a condition fails; \emph{exhausted} when the accepted prefix reaches the
+    registered maximum without rejection.
+  \item[Condition] A named external predicate whose verdict and input digest the host submits
+    at each evaluation. Conditions can only prevent rejection of the null; they never create
+    evidence.
+  \item[Error budget] An account charged $\alpha$ by each registered study; the expected number
+    of false rejections across the account is at most the sum of its charges.
+\end{description}
+
+\section{Interface signatures}
+
+\subsection{Specification}
+
+\begin{lstlisting}[language=Lean]
+namespace Savi
+
+inductive Arm | baseline | candidate
+  deriving DecidableEq, Repr
+
+inductive Design
+  | direct                 -- host supplies an e-factor per unit
+  | scored                 -- host supplies a bounded score per unit
+  | paired                 -- two outcomes per unit; score is candidate minus baseline
+  | assigned               -- one arm per unit with recorded propensity; IPW score
+
+/-- Selection of enrolled units for scoring, decided by the enrollment ticket. -/
+inductive Selection
+  | all
+  | ratio (p : ℚ)          -- 0 < p ≤ 1; selected iff ticket < p · 2^53
+
+/-- Assignment policy for comparative designs. The floor keeps every propensity inside
+    [floor, 1 - floor], which the inverse-propensity weights require. -/
+inductive Allocation
+  | fixed (candidate : ℚ)
+  | adaptive (floor : ℚ)
+
+/-- What an exclusion rule may read; the host's rule has a type that enforces the scope. -/
+inductive ExclusionScope
+  | enrollment             -- data known at enrollment, before any outcome exists
+  | baselineOutcome        -- the baseline arm's outcome only (paired design)
+
+structure ExclusionRule where
+  name  : String
+  scope : ExclusionScope
+
+structure Condition where
+  name      : String
+  statement : String       -- the finite predicate in the host's words
+
+/-- The stake policy. `constantGrid` is shipped; any predictable policy is admissible. -/
+inductive StakePolicy
+  | constantGrid (exponents : List ℕ)      -- components 2^(-e) for e in the list
+  | predictable (name : String) (digest : Digest)
+
+structure StudySpec where
+  design        : Design
+  bound         : ℚ                        -- scores are clipped to [-bound, bound]; unused by `direct`
+  margin        : ℚ                        -- null: conditional mean of the clipped score ≤ margin
+  alpha         : ℚ                        -- 0 < alpha < 1; rejection threshold is 1 / alpha
+  minAdmitted   : ℕ                        -- rejection allowed only from this prefix length
+  maxAdmitted   : ℕ                        -- the study is exhausted at this prefix length
+  stakes        : StakePolicy
+  selection     : Selection
+  allocation    : Option Allocation        -- required by `assigned`, optional for `paired`
+  exclusions    : List ExclusionRule
+  conditions    : List Condition
+  scoreDigest   : Digest                   -- identity of the host's score or e-factor function
+  budgetAccount : Option AccountId
+
+structure StudySpec.Valid (s : StudySpec) : Prop where
+  alpha      : 0 < s.alpha ∧ s.alpha < 1
+  bound      : s.design = .direct ∨ (0 < s.bound ∧ 0 ≤ s.margin ∧ s.margin < s.bound)
+  window     : 0 < s.minAdmitted ∧ s.minAdmitted ≤ s.maxAdmitted
+  allocation : s.design = .assigned → s.allocation.isSome
+  floor      : ∀ f, s.allocation = some (.adaptive f) → 0 < f ∧ f < 1 / 2
+  names      : (s.conditions.map Condition.name).Nodup ∧ (s.exclusions.map ExclusionRule.name).Nodup
+\end{lstlisting}
+
+\subsection{What the host supplies}
+
+\begin{lstlisting}[language=Lean]
+/-- The host's valuation of outcomes. `Outcome` is opaque to the runtime. -/
+structure Valuation (Outcome : Type) where
+  digest : Digest
+  /-- For `scored`, `paired` and `assigned`: a rational score of one outcome.
+      For `direct`: a nonnegative e-factor. -/
+  value : Outcome → ℚ
+  /-- Exclusions by scope. The candidate outcome is not an argument of either function,
+      so the declared scope is enforced by the type. -/
+  excludeAtEnrollment : EnrollmentData → Option String
+  excludeByBaseline   : Outcome → Option String
+
+/-- Positive favours the candidate. -/
+def pairedScore (v : Valuation O) (baseline candidate : O) : ℚ :=
+  v.value candidate - v.value baseline
+
+/-- The host's entropy. Tickets are integers in [0, 2^53), drawn and stored at enrollment. -/
+class TicketSource (m : Type → Type) where
+  draw : m Ticket
+
+/-- Verdicts on the registered conditions, supplied per evaluation and stored verbatim. -/
+structure Verdict where
+  name         : String
+  holds        : Bool
+  inputsDigest : Digest
+\end{lstlisting}
+
+\subsection{What the library returns}
+
+\begin{lstlisting}[language=Lean]
+structure Enrollment where
+  ordinal    : ℕ
+  unit       : UnitId
+  ticket     : Ticket
+  selected   : Bool
+  arm        : Option Arm            -- comparative designs only
+  propensity : Option ℚ              -- probability of `candidate` at enrollment
+
+inductive Decision
+  | continue
+  | rejectNull
+  | vetoed (failing : List String)
+  | exhausted
+
+structure Evaluation where
+  prefixLength : ℕ
+  prefixDigest : Digest
+  components   : List ℚ              -- exact wealth per stake component
+  evidence     : ℚ                   -- mean of the components
+  verdicts     : List Verdict
+  decision     : Decision
+
+/-- The runtime. `m` is the host's effect monad; persistence sits behind `Store`. -/
+class Runtime (m : Type → Type) [Monad m] where
+  register : StudySpec → m StudyId
+  enroll   : StudyId → UnitId → EnrollmentData → m Enrollment
+  score    : StudyId → UnitId → Option Arm → ℚ → m Unit     -- clipped on entry for score designs
+  admit    : StudyId → UnitId → m (Option String)           -- none if admitted, else the rule
+  evaluate : StudyId → List Verdict → m Evaluation
+  resume   : StudyId → m Evaluation
+  read     : StudyId → m Study
+\end{lstlisting}
+
+\section{Core mathematics}
+
+\begin{lstlisting}[language=Lean]
+def clip (bound x : ℚ) : ℚ := max (-bound) (min bound x)
+
+/-- The betting e-factor for one unit at stake fraction λ ∈ [0, 1].
+    Nonnegative whenever |d| ≤ bound and 0 ≤ margin < bound. -/
+def betFactor (bound margin λ d : ℚ) : ℚ :=
+  1 + λ * (clip bound d - margin) / (bound + margin)
+
+/-- The e-factor of one admitted unit under each design. -/
+def efactor (s : StudySpec) (λ : ℚ) : Input → ℚ
+  | .direct e          => e
+  | .scored d          => betFactor s.bound s.margin λ d
+  | .paired d          => betFactor s.bound s.margin λ d
+  | .assigned arm p d  => betFactor s.bound s.margin λ (ipwScore s.bound arm p d)
+
+def componentWealth (s : StudySpec) (λ : ℚ) (pre : List Input) : ℚ :=
+  (pre.map (efactor s λ)).prod
+
+def evidence (s : StudySpec) (λs : List ℚ) (pre : List Input) : ℚ :=
+  (λs.map (fun λ => componentWealth s λ pre)).sum / λs.length
+
+def decide (s : StudySpec) (n : ℕ) (e : ℚ) (v : List Verdict) : Decision :=
+  if s.minAdmitted ≤ n ∧ 1 / s.alpha ≤ e then
+    match v.filter (fun x => !x.holds) with
+    | []      => .rejectNull
+    | failing => .vetoed (failing.map Verdict.name)
+  else if s.maxAdmitted ≤ n then .exhausted
+  else .continue
+
+theorem betFactor_nonneg (h : 0 ≤ margin ∧ margin < bound) (hλ : 0 ≤ λ ∧ λ ≤ 1) (d : ℚ) :
+    0 ≤ betFactor bound margin λ d
+
+theorem componentWealth_append (s) (λ) (pre : List Input) (x : Input) :
+    componentWealth s λ (pre ++ [x]) = componentWealth s λ pre * efactor s λ x
+
+/-- The null for e-factor sequences: conditional expectation given the past is at most one. -/
+def EFactorNull (μ : Measure Ω) (F : Filtration ℕ mΩ) (E : ℕ → Ω → ℚ) : Prop :=
+  ∀ n, ∀ᵐ ω ∂μ, (μ[fun ω => (E (n + 1) ω : ℝ) | F n]) ω ≤ 1
+
+/-- The null for score designs: conditional mean of the clipped score is at most the margin. -/
+def ScoreNull (μ : Measure Ω) (F : Filtration ℕ mΩ) (s : StudySpec) (D : ℕ → Ω → ℚ) : Prop :=
+  ∀ n, ∀ᵐ ω ∂μ, (μ[fun ω => (clip s.bound (D (n + 1) ω) : ℝ) | F n]) ω ≤ s.margin
+
+/-- Under the score null, every admissible predictable stake yields an e-factor. -/
+theorem betFactor_efactorNull (hs : s.Valid) (hnull : ScoreNull μ F s D)
+    (hλ : ∀ n, Measurable[F n] (Λ n) ∧ ∀ ω, 0 ≤ Λ n ω ∧ Λ n ω ≤ 1) :
+    EFactorNull μ F (fun n ω => betFactor s.bound s.margin (Λ (n - 1) ω) (D n ω))
+
+theorem product_supermartingale (hE : Adapted F (fun n ω => (E n ω : ℝ)))
+    (hnn : ∀ n ω, 0 ≤ E n ω) (hnull : EFactorNull μ F E) :
+    Supermartingale (fun n ω => (∏ i in Finset.range n, (E (i + 1) ω : ℝ))) F μ
+
+theorem mixture_supermartingale (h : ∀ λ ∈ λs, Supermartingale (W λ) F μ) (hne : λs ≠ []) :
+    Supermartingale (fun n ω => (λs.map (fun λ => W λ n ω)).sum / λs.length) F μ
+
+theorem ville {X : ℕ → Ω → ℝ} (hX : Supermartingale X F μ) (h0 : ∀ ω, X 0 ω = 1)
+    (hnn : ∀ n ω, 0 ≤ X n ω) {a : ℝ} (ha : 0 < a) :
+    μ {ω | ∃ n, a ≤ X n ω} ≤ ENNReal.ofReal (1 / a)
+
+/-- Anytime Type I control: under the null, rejecting at any time has probability at most α. -/
+theorem anytime_typeI_le (hs : s.Valid) (hnull : EFactorNull μ F (efactorSeq s Λ D)) :
+    μ {ω | ∃ n, decide s n (evidence s (Λ n ω) (prefix D n ω)) (verdicts n ω) = .rejectNull}
+      ≤ ENNReal.ofReal s.alpha
+
+/-- Power: with conditional drift δ > margin and bounded scores, the expected first crossing
+    index is bounded by a Wald-type expression in δ, margin, bound and α. -/
+theorem crossingIndex_expectation_le (hdrift : ∀ n, ∀ᵐ ω ∂μ,
+      δ ≤ (μ[fun ω => (clip s.bound (D (n + 1) ω) : ℝ) | F n]) ω) (hδ : s.margin < δ) :
+    μ[crossingIndex s D] ≤ waldBound s δ
+
+/-- Exhaustion: with drift δ the probability of no crossing by the maximum is exponentially
+    small in the maximum (Azuma-Hoeffding on the log-wealth increments). -/
+theorem notCrossed_by_max_le (hdrift : ...) (hδ : s.margin < δ) :
+    μ {ω | ∀ n ≤ s.maxAdmitted, evidence s (Λ n ω) (prefix D n ω) < 1 / s.alpha}
+      ≤ ENNReal.ofReal (Real.exp (-(azumaExponent s δ) * s.maxAdmitted))
+
+/-- Error budget: across the studies charged to one account, the expected number of false
+    rejections is at most the sum of their α. -/
+theorem expected_falseRejections_le (studies : List StudySpec)
+    (hnull : ∀ i, NullHolds i → EFactorNull μ (F i) (E i)) :
+    μ[falseRejectionCount studies] ≤ ∑ i, ((studies.get i).alpha : ℝ)
+
+/-- Exogeneity: the arm at step n+1 is the registered function of the propensity and ticket
+    recorded at step n, both of which are F n measurable. -/
+def AssignmentExogenous (F : Filtration ℕ mΩ) (A : ℕ → Ω → Arm) (P : ℕ → Ω → ℚ)
+    (T : ℕ → Ω → Ticket) : Prop :=
+  ∀ n, Measurable[F n] (P n) ∧ Measurable[F n] (T n) ∧ A (n + 1) = fun ω => armOf (P n ω) (T n ω)
+
+theorem ipw_efactorNull (hex : AssignmentExogenous F A P T) (hfloor : ∀ n ω, f ≤ P n ω ∧ P n ω ≤ 1 - f)
+    (hnull : CounterfactualNull μ F s D) :
+    EFactorNull μ F (fun n ω => betFactor s.bound s.margin (Λ (n - 1) ω) (ipwScore s.bound (A n ω) (P (n - 1) ω) (D n ω)))
+
+theorem allocation_within_floor (h : s.allocation = some (.adaptive f)) (state) :
+    f ≤ propensity s state ∧ propensity s state ≤ 1 - f
+
+end Savi
+\end{lstlisting}
+
+\section{Persistence schema}
+
+Ten tables. Rows are appended and never updated, except the study status, which moves
+forward once. Rationals are stored as exact numerator and denominator pairs; tickets are
+integers below $2^{53}$; digests are 32-byte values. Every table after \texttt{studies}
+carries the study identifier. Timestamps appear only where the lifecycle needs them; the
+semantic order of per-unit rows is their ordinal or position.
+
+\begin{lstlisting}[language=SQL2]
+create table studies (
+  id                   uuid primary key,
+  specification        jsonb not null,           -- the registered StudySpec, never updated
+  specification_digest bytea not null,
+  score_digest         bytea not null,           -- identity of the host's value function
+  status               text not null check (status in ('active', 'terminal')),
+  terminal_evaluation  uuid,                     -- set once, when status becomes terminal
+  registered_at        timestamptz not null
+);
+
+create table enrollments (
+  study_id               uuid not null references studies (id),
+  ordinal                bigint not null,        -- dense from 0
+  unit_id                text not null,
+  ticket                 bigint not null check (ticket >= 0 and ticket < 9007199254740992),
+  selected               boolean not null,
+  arm                    text check (arm in ('baseline', 'candidate')),
+  propensity_numerator   numeric,
+  propensity_denominator numeric,
+  primary key (study_id, ordinal),
+  unique (study_id, unit_id),
+  check ((arm is null) = (propensity_numerator is null)),
+  check ((propensity_numerator is null) = (propensity_denominator is null))
+);
+
+create table scores (
+  study_id          uuid not null,
+  unit_id           text not null,
+  arm               text check (arm in ('baseline', 'candidate')),   -- null except `paired`
+  value_numerator   numeric not null,            -- the clipped score, or the e-factor
+  value_denominator numeric not null check (value_denominator > 0),
+  clipped           boolean not null,            -- the stored value differs from the host's
+  unique nulls not distinct (study_id, unit_id, arm),
+  foreign key (study_id, unit_id) references enrollments (study_id, unit_id)
+);
+
+create table admissions (
+  study_id uuid not null,
+  position bigint not null,                      -- dense from 0; the accepted prefix order
+  unit_id  text not null,
+  primary key (study_id, position),
+  unique (study_id, unit_id),
+  foreign key (study_id, unit_id) references enrollments (study_id, unit_id)
+);
+
+create table exclusions (
+  study_id uuid not null,
+  unit_id  text not null,
+  rule     text not null,                        -- a registered exclusion rule name
+  primary key (study_id, unit_id),
+  foreign key (study_id, unit_id) references enrollments (study_id, unit_id)
+);
+
+create table evaluations (
+  id                   uuid primary key,
+  study_id             uuid not null references studies (id),
+  prefix_length        bigint not null,
+  prefix_digest        bytea not null,
+  evidence_numerator   numeric not null,
+  evidence_denominator numeric not null check (evidence_denominator > 0),
+  decision             text not null check (decision in
+                         ('continue', 'reject_null', 'vetoed', 'exhausted')),
+  runtime_digest       bytea not null,           -- identity of the library build
+  evaluated_at         timestamptz not null,
+  unique (study_id, prefix_length, runtime_digest)
+);
+alter table studies add foreign key (terminal_evaluation) references evaluations (id);
+
+create table evaluation_components (
+  evaluation_id      uuid not null references evaluations (id),
+  component          integer not null,           -- index into the stake policy's components
+  wealth_numerator   numeric not null,
+  wealth_denominator numeric not null check (wealth_denominator > 0),
+  primary key (evaluation_id, component)
+);
+
+create table verdicts (
+  evaluation_id uuid not null references evaluations (id),
+  condition     text not null,                   -- a registered condition name
+  holds         boolean not null,
+  inputs_digest bytea not null,
+  primary key (evaluation_id, condition)
+);
+
+create table error_budgets (
+  id                text primary key,
+  bound_numerator   numeric not null,
+  bound_denominator numeric not null check (bound_denominator > 0)
+);
+
+create table error_budget_charges (
+  account_id        text not null references error_budgets (id),
+  study_id          uuid not null unique references studies (id),   -- one charge per study
+  alpha_numerator   numeric not null,
+  alpha_denominator numeric not null check (alpha_denominator > 0),
+  primary key (account_id, study_id)
+);
+\end{lstlisting}
+
+\paragraph{What was deliberately left out.}
+Arms are fixed by the design and the specification, so they have no table. Selection is a
+column of enrollment because it is decided by the enrollment ticket. Terminal state is a
+column of the study because it is set once. Resumption has no table because the evaluation
+log already is the chain of digests a restart resumes from. Stake-policy state is not
+persisted because every policy is a function of the accepted prefix and is rebuilt by replay.
+Raw host scores are not persisted because the theorems consume the clipped value; the one
+bit \texttt{clipped} is the only trace that the bound was active. Operational totals that feed
+host conditions stay with the host; the library keeps only the verdict and the digest of what
+the host evaluated.
+
+\section{Invariants and the theorem attached to each}
+
+Two constraints carry the guarantees. Tickets and propensities are written in the enrollment
+row, and a score row cannot exist without its enrollment row, which is the exogeneity the
+inverse-propensity theorems need. Evaluations are keyed by the prefix digest, so the
+incremental cache and a resumed evaluation are provably equal to the full fold, and a
+mismatch forces a rebuild rather than a silent divergence.
+
+\begingroup\small
+\begin{longtable}{@{}p{0.13\textwidth}p{0.29\textwidth}p{0.19\textwidth}p{0.29\textwidth}@{}}
+\toprule
+\textbf{table} & \textbf{invariant} & \textbf{enforced by} & \textbf{theorem or hypothesis} \\
+\midrule
+\endhead
+studies & specification immutable; status moves forward once & no update path except status; terminal evaluation set once & \texttt{evaluation\_binds\_spec}; \texttt{terminal\_absorbing} \\
+enrollments & ordinals dense; ticket and propensity recorded at enrollment; arm is the registered function of both & writer order; \texttt{enrollments\_dense} and \texttt{arms\_from\_tickets} queries & \texttt{AssignmentExogenous}, consumed by \texttt{ipw\_efactorNull}; \texttt{allocation\_within\_floor}; \texttt{selection\_deterministic} \\
+scores & one value per unit and arm; value from the registered function; e-factors nonnegative & primary key; \texttt{score\_digest} bound to the study; check on entry & hypothesis \texttt{ValuationFixed} of \texttt{anytime\_typeI\_le}; \texttt{betFactor\_nonneg} \\
+admissions & positions dense; every admitted unit is enrolled and scored & primary key; foreign key; \texttt{admissions\_scored} query & \texttt{acceptedPrefix\_append}; the null is stated on this sequence \\
+exclusions & a unit is admitted or excluded, never both; the rule respects its declared scope & disjoint unique keys; scope enforced by the rule's type & \texttt{admit\_excludes\_disjoint} \\
+evaluations & keyed by prefix digest; evidence is the exact mean of the components & unique index; numeric pairs & \texttt{evidence\_append}; \texttt{evaluate\_cache\_eq}; \texttt{resume\_eq}; \texttt{anytime\_typeI\_le} \\
+evaluation components & one wealth per stake component & primary key & \texttt{componentWealth\_append} \\
+verdicts & rejecting the null requires every registered condition to hold & decision function & \texttt{rejectNull\_implies\_verdicts}; \texttt{rejectNull\_implies\_window} \\
+error budget charges & each study charges its account exactly once & unique study & \texttt{expected\_falseRejections\_le} \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\begin{lstlisting}[language=Lean]
+namespace Savi
+
+theorem evaluation_binds_spec (st : Store) (s : Study) (e : Evaluation)
+    (h : e ∈ st.evaluations s.id) : e.specificationDigest = s.specificationDigest
+
+theorem selection_deterministic (s : StudySpec) (t : Ticket) :
+    selected s t = match s.selection with
+      | .all => true
+      | .ratio p => (t : ℚ) < p * 2 ^ 53
+
+theorem arms_from_tickets (st : Store) (s : Study) (e : Enrollment)
+    (h : e ∈ st.enrollments s.id) (harm : e.arm = some a) (hp : e.propensity = some p) :
+    a = armOf p e.ticket
+
+theorem acceptedPrefix_append (adm : List Admission) (a : Admission) :
+    acceptedPrefix (adm ++ [a]) = acceptedPrefix adm ++ [a]
+
+theorem admit_excludes_disjoint (st : Store) (s : Study) (u : UnitId) :
+    ¬ (u ∈ (st.admissions s.id).map Admission.unit ∧ u ∈ (st.exclusions s.id).map Exclusion.unit)
+
+theorem evidence_append (s) (λs) (pre : List Input) (x : Input) :
+    evidence s λs (pre ++ [x]) =
+      (λs.map (fun λ => componentWealth s λ pre * efactor s λ x)).sum / λs.length
+
+/-- The cache is indexed by prefix length and digest; when both match, using it equals the
+    full fold over the accepted prefix. -/
+theorem evaluate_cache_eq (s) (c : Cache) (pre : List Input)
+    (hl : c.prefixLength = pre.length) (hd : c.prefixDigest = digest pre) :
+    evaluateWith c s pre = evaluate s pre
+
+/-- Continuing from a stored evaluation whose digest matches the drained prefix equals
+    evaluating the whole accepted prefix from scratch. -/
+theorem resume_eq (s) (e : Evaluation) (pre rest : List Input)
+    (hl : e.prefixLength = pre.length) (hd : e.prefixDigest = digest pre) :
+    continueFrom s e rest = evaluate s (pre ++ rest)
+
+theorem rejectNull_implies_verdicts (s) (n e v) :
+    decide s n e v = .rejectNull → ∀ x ∈ v, x.holds = true
+
+theorem rejectNull_implies_window (s) (n e v) :
+    decide s n e v = .rejectNull → s.minAdmitted ≤ n ∧ 1 / s.alpha ≤ e
+
+/-- Every evaluation stored after a terminal one repeats its decision. -/
+theorem terminal_absorbing (st : Store) (s : Study) (e e' : Evaluation)
+    (he : e ∈ st.evaluations s.id) (he' : e' ∈ st.evaluations s.id)
+    (hle : e.prefixLength ≤ e'.prefixLength) (ht : e.decision ≠ .continue) :
+    e'.decision = e.decision
+
+/-- Run-checkable hypotheses, each shipped with its query. -/
+def enrollmentsDense (st : Store) (id : StudyId) : Bool :=
+  (st.enrollments id).map Enrollment.ordinal = List.range (st.enrollments id).length
+
+def admissionsScored (st : Store) (s : Study) : Bool :=
+  (st.admissions s.id).all fun a => scoresComplete s.spec.design (st.scores s.id a.unit)
+
+def valuationFixed (st : Store) (s : Study) : Bool :=
+  st.scoreDigest s.id = s.specification.scoreDigest
+
+end Savi
+\end{lstlisting}
+
+\section{Service surface}
+
+The service exposes the runtime one call per method. Requests and responses carry exact
+rationals as decimal numerator and denominator strings and digests as hexadecimal.
+
+\begin{itemize}[leftmargin=1.4em]
+  \item \texttt{Register(spec)}: checks \texttt{StudySpec.Valid}, digests the specification, charges the error budget when an account is named, and returns the study identifier.
+  \item \texttt{Enroll(study, unit, data)}: draws the ticket, decides selection, computes the propensity and arm for comparative designs, writes the enrollment row, and returns it.
+  \item \texttt{Score(study, unit, arm, value)}: refuses a value digest other than the study's, clips for score designs, rejects a negative e-factor for the direct design, and writes the row.
+  \item \texttt{Admit(study, unit)}: applies the registered exclusion rules by scope, then appends either an admission at the next position or an exclusion with its rule.
+  \item \texttt{Evaluate(study, verdicts)}: folds the accepted prefix through the cache, stores the component wealth, evidence, verdicts and decision, and marks the study terminal when the decision is not \texttt{continue}.
+  \item \texttt{Resume(study)}: restores from the latest evaluation whose digest matches the stored prefix, or rebuilds by replay.
+  \item \texttt{Read(study)}: the specification, enrollments, scores, admissions, exclusions, evaluations and verdicts, for the host and for the shipped queries.
+\end{itemize}
+
+\section{Non-goals}
+
+The library does not store outcomes, does not compute the host's conditions, does not manage
+what the arms refer to, and does not decide whether the null holds. The null is a named
+modeling assumption at the host boundary. Assignment exogeneity, fixedness of the value
+function, density of ordinals and positions, and completeness of scores before admission are
+guaranteed by the runtime's write order and shipped as run-checkable queries. This split is
+what lets the theorems be stated once and reused across subjects.
+
+
+\appendix
+\section{References}
+
+Each entry names the concept in this document that it anchors, so that a reader aligning
+definitions or building a comparable implementation can start from the same sources.
+
+\subsection*{A. Safe anytime-valid inference, e-values and e-processes}
+\begin{enumerate}[leftmargin=2em,itemsep=3pt]
+  \item A. Ramdas, P. Grünwald, V. Vovk, G. Shafer. \emph{Game-theoretic statistics and safe anytime-valid inference.} Statistical Science 38(4), 576--601, 2023. \url{https://arxiv.org/abs/2210.01948}.
+    The defining survey: e-values, e-processes, test supermartingales, anytime validity, and the betting interpretation used throughout. Sections 1 through 4 fix the vocabulary of this document.
+  \item A. Ramdas, R. Wang. \emph{Hypothesis testing with e-values.} Foundations and Trends in Statistics, 2025. \url{https://arxiv.org/abs/2410.23614}.
+    Book-length treatment. The chapters on e-processes, optional stopping and continuation, and combining e-values give the standard statements behind \texttt{anytime\_typeI\_le} and the error budget.
+  \item P. Grünwald, R. de Heide, W. Koolen. \emph{Safe testing.} Journal of the Royal Statistical Society Series B 86(5), 1091--1128, 2024. \url{https://arxiv.org/abs/1906.07801}.
+    Safe tests, e-variables, and validity under optional continuation across studies, which is the property the error-budget account relies on.
+  \item V. Vovk, R. Wang. \emph{E-values: calibration, combination and applications.} Annals of Statistics 49(3), 1736--1754, 2021. \url{https://arxiv.org/abs/1912.06116}.
+    Averaging and multiplying e-values. The mixture over stake components in \texttt{evidence} is the average merge; sequential products are the product merge.
+  \item G. Shafer. \emph{Testing by betting: a strategy for statistical and scientific communication.} Journal of the Royal Statistical Society Series A 184(2), 407--431, 2021. Preprint titled \emph{The language of betting as a strategy for statistical and scientific communication}, \url{https://arxiv.org/abs/1903.06991}.
+    The wealth reading of an e-process: each e-factor is a bet that does not increase expected wealth under the null.
+  \item A. Ramdas, J. Ruf, M. Larsson, W. Koolen. \emph{Admissible anytime-valid sequential inference must rely on nonnegative martingales.} 2020. \url{https://arxiv.org/abs/2009.03167}.
+    Why the runtime's evidence is a nonnegative supermartingale and not some other statistic: any admissible anytime-valid procedure is dominated by one.
+  \item A. Ramdas, J. Ruf, M. Larsson, W. Koolen. \emph{Testing exchangeability: fork-convexity, supermartingales and e-processes.} International Journal of Approximate Reasoning 141, 83--109, 2022. \url{https://arxiv.org/abs/2102.00630}.
+    The distinction between a test supermartingale and an e-process for a composite null; the document's \texttt{EFactorNull} is the supermartingale case.
+\end{enumerate}
+
+\subsection*{B. Betting on bounded scores: the core construction}
+\begin{enumerate}[leftmargin=2em,itemsep=3pt,resume]
+  \item I. Waudby-Smith, A. Ramdas. \emph{Estimating means of bounded random variables by betting.} Journal of the Royal Statistical Society Series B 86(1), 1--27, 2024. \url{https://arxiv.org/abs/2010.09686}.
+    The e-factor $1 + \lambda_n (X_n - m)$ for bounded $X_n$ with predictable $\lambda_n$, the admissible stake range, and predictable plug-in and grid-mixture policies. \texttt{betFactor}, \texttt{StakePolicy} and \texttt{betFactor\_efactorNull} follow this construction, with the clip and margin making the one-sided null explicit.
+  \item F. Orabona, K.-S. Jun. \emph{Tight concentrations and confidence sequences from the regret of universal portfolio.} IEEE Transactions on Information Theory, 2024. \url{https://arxiv.org/abs/2110.14099}.
+    Reads a mixture over constant stakes as a portfolio and bounds its regret against the best constant stake; the reference for choosing the constant grid.
+  \item M. Larsson, A. Ramdas, J. Ruf. \emph{The numeraire e-variable and reverse information projection.} 2024. \url{https://arxiv.org/abs/2402.18810}.
+    Log-optimal e-variables for composite nulls; the standard against which a stake policy's growth rate, and hence the crossing-index bound, is judged.
+\end{enumerate}
+
+\subsection*{C. Ville's inequality and time-uniform bounds}
+\begin{enumerate}[leftmargin=2em,itemsep=3pt,resume]
+  \item J. Ville. \emph{Étude critique de la notion de collectif.} Gauthier-Villars, Paris, 1939.
+    Origin of the maximal inequality for nonnegative supermartingales stated as \texttt{ville}.
+  \item S. R. Howard, A. Ramdas, J. McAuliffe, J. Sekhon. \emph{Time-uniform Chernoff bounds via nonnegative supermartingales.} Probability Surveys 17, 257--317, 2020. \url{https://arxiv.org/abs/1808.03204}.
+    Modern statement and proof of Ville's inequality, line-crossing inequalities, and the sub-$\psi$ framework that the exhaustion bound instantiates.
+  \item S. R. Howard, A. Ramdas, J. McAuliffe, J. Sekhon. \emph{Time-uniform, nonparametric, nonasymptotic confidence sequences.} Annals of Statistics 49(2), 1055--1080, 2021. \url{https://arxiv.org/abs/1810.08240}.
+    Confidence sequences as the dual of anytime-valid tests; useful if a host wants an interval for the margin rather than a decision.
+  \item G. Shafer, V. Vovk. \emph{Game-Theoretic Foundations for Probability and Finance.} Wiley, 2019. \url{http://www.probabilityandfinance.com}.
+    The protocol view of forecasting and testing in which tickets, propensities and e-factors are moves in a game; background for the filtration boundary.
+\end{enumerate}
+
+\subsection*{D. Combining studies and error budgets}
+\begin{enumerate}[leftmargin=2em,itemsep=3pt,resume]
+  \item R. Wang, A. Ramdas. \emph{False discovery rate control with e-values.} Journal of the Royal Statistical Society Series B 84(3), 822--852, 2022. \url{https://arxiv.org/abs/2009.02824}.
+    Multiplicity control with e-values. The error-budget account is the per-family expected-false-rejection bound; this paper is the reference for stronger guarantees a host may layer on top.
+  \item Z. Xu, A. Ramdas. \emph{Online multiple testing with e-values.} 2023. \url{https://arxiv.org/abs/2311.06412}.
+    Sequential families of e-value tests, the setting of many studies charged to one account over time.
+\end{enumerate}
+
+\subsection*{E. Adaptive assignment and inverse-propensity evidence}
+\begin{enumerate}[leftmargin=2em,itemsep=3pt,resume]
+  \item I. Waudby-Smith, L. Wu, A. Ramdas, N. Karampatziakis, P. Mineiro. \emph{Anytime-valid off-policy inference for contextual bandits.} ACM/IMS Journal of Data Science 1(3), 2024. \url{https://arxiv.org/abs/2210.10768}.
+    Betting e-processes on inverse-propensity-weighted bounded scores under adaptively chosen propensities with a floor; the reference for the \texttt{assigned} design, \texttt{AssignmentExogenous} and \texttt{ipw\_efactorNull}.
+  \item D. W. Ham, I. Bojinov, M. Lindon, M. Tingley. \emph{Design-based confidence sequences: a general approach to risk mitigation in panel experiments.} 2022, revised 2024. \url{https://arxiv.org/abs/2210.08639}.
+    Anytime-valid two-arm comparisons where validity comes from the recorded randomization rather than an outcome model; the design-based justification for storing tickets and propensities at enrollment.
+\end{enumerate}
+
+\subsection*{F. Stopping times, power and deadlines}
+\begin{enumerate}[leftmargin=2em,itemsep=3pt,resume]
+  \item A. Wald. \emph{Sequential tests of statistical hypotheses.} Annals of Mathematical Statistics 16(2), 117--186, 1945. \url{https://doi.org/10.1214/aoms/1177731118}.
+    Wald's identity and expected stopping time under an alternative, the shape of \texttt{crossingIndex\_expectation\_le}.
+  \item K. Azuma. \emph{Weighted sums of certain dependent random variables.} Tohoku Mathematical Journal 19(3), 357--367, 1967. \url{https://doi.org/10.2748/tmj/1178243286}.
+  \item W. Hoeffding. \emph{Probability inequalities for sums of bounded random variables.} Journal of the American Statistical Association 58(301), 13--30, 1963. \url{https://doi.org/10.1080/01621459.1963.10500830}.
+    Together, the concentration bound on bounded martingale-difference increments behind \texttt{notCrossed\_by\_max\_le}.
+\end{enumerate}
+
+\subsection*{G. Anytime-valid comparisons in practice}
+\begin{enumerate}[leftmargin=2em,itemsep=3pt,resume]
+  \item R. Johari, L. Pekelis, D. J. Walsh. \emph{Always valid inference: bringing sequential analysis to A/B testing.} 2015. \url{https://arxiv.org/abs/1512.04922}. Published as R. Johari, P. Koomen, L. Pekelis, D. Walsh, \emph{Always valid inference: continuous monitoring of A/B tests}, Operations Research 70(3), 1806--1821, 2022.
+    The first widely deployed always-valid comparison procedure; context for why continuous monitoring needs anytime validity.
+  \item M. Lindon, C. Sanden, V. Shirikian. \emph{Rapid regression detection in software deployments through sequential testing.} KDD 2022. \url{https://arxiv.org/abs/2205.14762}.
+    A production gate built on anytime-valid tests with a fixed error level per comparison; the closest published analogue to a study with conditions and a budget.
+\end{enumerate}
+
+\subsection*{H. Formal foundations}
+\begin{enumerate}[leftmargin=2em,itemsep=3pt,resume]
+  \item The mathlib Community. \emph{The Lean mathematical library.} CPP 2020, 367--381. \url{https://arxiv.org/abs/1910.09336}.
+    The library whose measure theory, filtrations, conditional expectation and supermartingale definitions the signatures in this document are written against.
+\end{enumerate}
+
+\end{document}

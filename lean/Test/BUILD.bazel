@@ -1,0 +1,16 @@
+load("@rules_lean//lean:defs.bzl", "lean_test")
+
+package(default_visibility = ["//visibility:public"])
+
+# Materializes the pinned Mathlib cache and checks that the module roots the
+# theory imports load next to the facade.
+lean_test(
+    name = "mathlib_cache_test",
+    size = "small",
+    srcs = ["MathlibCacheTest.lean"],
+    strip_module_prefix = "lean",
+    deps = [
+        "//lean:savi",
+        "@mathlib//:Mathlib",
+    ],
+)

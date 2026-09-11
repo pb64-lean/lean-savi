@@ -1,0 +1,12 @@
+try-import %workspace%/.bazelrc.user
+try-import %workspace%/.bazelrc.local
+
+common --enable_bzlmod
+common --lockfile_mode=error
+
+# The dev toolchain is resolved through elan. Its selection must agree with
+# lean-toolchain and with the Mathlib pin; the repository rule fails on any
+# mismatch.
+common --repo_env=ELAN_TOOLCHAIN=leanprover/lean4:v4.33.1
+
+test --test_output=errors

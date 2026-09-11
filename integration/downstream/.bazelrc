@@ -1,0 +1,4 @@
+common --enable_bzlmod
+common --lockfile_mode=error
+common --repo_env=ELAN_TOOLCHAIN=leanprover/lean4:v4.33.1
+test --test_output=errors

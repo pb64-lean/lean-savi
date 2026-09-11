@@ -1,0 +1,91 @@
+"""Bazel module definition for lean-savi, a runtime for safe anytime-valid inference."""
+
+module(
+    name = "lean-savi",
+    version = "0.1.0",
+    compatibility_level = 1,
+    bazel_compatibility = [">=8.0.0"],
+)
+
+# Base Lean build rules, including the `lean.mathlib` cache extension.
+# Overrides are honored only in the root module, so standalone builds pin the
+# public rules_lean main revision. Consumers select their own override.
+bazel_dep(name = "rules_lean", version = "0.1.0")
+archive_override(
+    module_name = "rules_lean",
+    integrity = "sha256-uOKwWzQTFRRrLlL70Vl/LYGln6g+Kx7in5bGr01GkV8=",
+    strip_prefix = "rules_lean-945812c9b672f4eda9ac9ea87c2129d7a6842ce6",
+    urls = [
+        "https://github.com/pb64-lean/rules_lean/archive/945812c9b672f4eda9ac9ea87c2129d7a6842ce6.tar.gz",
+    ],
+)
+
+# Persistence layer: checked PostgreSQL schema and query generation, the
+# PostgreSQL client beneath it, and the TLS foundation the client requires.
+# Each module's own overrides are ignored in dependency mode, so the root
+# repeats every pin.
+bazel_dep(name = "lean-pgx", version = "0.1.0")
+archive_override(
+    module_name = "lean-pgx",
+    integrity = "sha256-gz8H/FY/59fdlN5DkhYVdb/Hmhd8npMVKbaNn4lXN/Q=",
+    strip_prefix = "lean-pgx-64fca7e1c9f15a5ae7aca09427b80e203653e9a2",
+    urls = [
+        "https://github.com/pb64-lean/lean-pgx/archive/64fca7e1c9f15a5ae7aca09427b80e203653e9a2.tar.gz",
+    ],
+)
+
+bazel_dep(name = "pg-lean", version = "0.1.0", repo_name = "pg_lean")
+archive_override(
+    module_name = "pg-lean",
+    integrity = "sha256-usjNzPqCsi5NcbQ1LkRvEpgSsm1/jb7oNYwtkr/zd2w=",
+    strip_prefix = "pg-lean-6d1d1043cd82bf64e8dc504892bd4b4a7081ff35",
+    urls = [
+        "https://github.com/pb64-lean/pg-lean/archive/6d1d1043cd82bf64e8dc504892bd4b4a7081ff35.tar.gz",
+    ],
+)
+
+bazel_dep(name = "tls13-lean", version = "0.1.0", repo_name = "tls13_lean")
+archive_override(
+    module_name = "tls13-lean",
+    integrity = "sha256-vgargdfA7hhiIIaXP14okda2Zo4nFRLus1nPVTfRvsc=",
+    strip_prefix = "tls13-lean-0c61f21f3f0e46aa8789cd10f4e03871d1c002db",
+    urls = [
+        "https://github.com/pb64-lean/tls13-lean/archive/0c61f21f3f0e46aa8789cd10f4e03871d1c002db.tar.gz",
+    ],
+)
+
+# Mathlib, materialized from its official prebuilt cache at the single commit
+# pinned in lake-manifest.json. The committed lean-toolchain matches that
+# commit byte for byte, and only the module roots the theory imports are
+# fetched. The tag is not a dev dependency: the theory targets import Mathlib.
+lean = use_extension("@rules_lean//lean:extensions.bzl", "lean")
+lean.mathlib(
+    name = "mathlib",
+    allow_source_fallback = False,
+    lean_toolchain = "//:lean-toolchain",
+    manifest = "//:lake-manifest.json",
+    module_roots = [
+        "Mathlib.Probability.Martingale.OptionalStopping",
+        "Mathlib.Probability.Moments.SubGaussian",
+    ],
+)
+use_repo(lean, "mathlib")
+
+# Lean toolchain for lean-savi's own builds and tests only. The release is the
+# one Mathlib's pin names, resolved from the developer's elan installation.
+# Consumers register their own toolchain of the same version.
+lean_dev = use_extension(
+    "@rules_lean//lean:extensions.bzl",
+    "lean",
+    dev_dependency = True,
+)
+lean_dev.local_toolchain(
+    name = "lean4",
+    expected_version = "4.33.1",
+)
+use_repo(lean_dev, "lean4_toolchain")
+
+register_toolchains(
+    "@lean4_toolchain//:all",
+    dev_dependency = True,
+)

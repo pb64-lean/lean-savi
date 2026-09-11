@@ -1,0 +1,87 @@
+# Repository guidance
+
+lean-savi is a Lean 4 library built and tested with Bazel. Keep changes
+suitable for a public Apache-2.0 project: no machine-specific paths, private
+service references, credentials, or undocumented dependencies. The
+specification in `docs/spec.tex` is the only design input; the library knows
+nothing about any application domain, and no domain is assumed or named.
+
+## Layout and dependency direction
+
+- `lean/Savi.lean` is the public facade; it imports every layer.
+- `lean/Savi/Core` holds the core mathematics on exact rationals and the value
+  types they need. It imports nothing outside the toolchain.
+- `lean/Savi/Spec` holds the study specification and the host boundary. It
+  imports Core.
+- `lean/Savi/Theory` holds the measure-theoretic statements over Mathlib. It
+  imports Spec and is the only layer that imports Mathlib.
+- `lean/Savi/Runtime` holds the store relations, the operations, the cache,
+  canonical serialization and digests. It imports Spec, never Theory.
+- `lean/Savi/Store` holds the PostgreSQL store over `sql/migrations` and
+  `sql/queries`. It imports Runtime.
+- `lean/Savi/Service` holds the request and response encoding and the
+  transport binding. It imports Runtime and Store.
+- `lean/Test/` holds cross-package tests and fixtures. Code used only by tests
+  belongs there, never in a production target.
+- Each Lean source directory owns its `BUILD.bazel`. Parent packages depend on
+  child targets instead of compiling a child's sources directly.
+
+## Proof discipline
+
+- No `sorry`, `admit`, custom axioms or `native_decide`. Every public theorem
+  is named in the `lean_assurance_test` of its package, and its axioms are
+  exactly `propext`, `Classical.choice` and `Quot.sound`. A theorem missing
+  from its check is a defect.
+- No `set_option maxHeartbeats`; split declarations instead.
+- The runtime and the store compute with `ℚ` and `ℕ`, never `Float`.
+- A docstring states exactly what a theorem proves. Hypotheses that stored data
+  cannot check are named modeling assumptions; hypotheses that stored data can
+  check ship as a `Bool`-valued predicate over the store with the SQL query
+  that evaluates it.
+- A statement of the specification that is false or unprovable as written is
+  kept under its name in the corrected form, or as a named counterexample, and
+  recorded in `docs/deviations.md`. Never drop a name silently.
+- Comments are timeless. Use the specification's vocabulary and no other.
+- No configuration option without a second scenario that needs it.
+
+## Builds and dependency metadata
+
+Bazel is the authoritative build and test system. The root `lakefile.lean`
+exists for editors and the language server; release correctness never depends
+on Lake-only behavior.
+
+Run these checks before handing off a change:
+
+```bash
+bazel build //...
+bazel test //...
+(cd integration/downstream && bazel test //... --lockfile_mode=error)
+```
+
+The downstream fixture is a separate Bazel root excluded from the parent
+workspace. Run it for changes to module metadata, toolchain ownership, public
+Bazel labels or the `Savi` facade.
+
+When `MODULE.bazel`, a module dependency, the Mathlib pin or the toolchain pin
+changes, refresh and verify the lockfile explicitly:
+
+```bash
+bazel mod graph --lockfile_mode=update
+bazel mod graph --lockfile_mode=error
+```
+
+The Lean release is chosen by the Mathlib pin: `lean-toolchain` must equal
+Mathlib's file byte for byte, `expected_version` in `MODULE.bazel` and the
+`ELAN_TOOLCHAIN` line in `.bazelrc` must name the same release. Review
+`MODULE.bazel.lock` with the source change and commit it when it changes. Do
+not commit Bazel output trees, `.lake/`, editor state or generated artifacts.
+
+## Change discipline
+
+- Inspect the existing worktree and preserve unrelated changes.
+- Update tests, the README theorem inventory and `docs/deviations.md` with
+  behavior, API or statement changes.
+- Keep production packages independent of test targets and fixtures.
+- Make cohesive checkpoint commits after the checks pass. Do not fold
+  unrelated work into one commit, do not rewrite commits that are not yours,
+  and do not push or add a remote from an automated session.

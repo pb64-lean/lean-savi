@@ -1,0 +1,70 @@
+"""Standalone consumer fixture for lean-savi's dependency-mode contract."""
+
+module(
+    name = "lean-savi-downstream-test",
+    version = "0.0.0",
+    bazel_compatibility = [">=8.0.0"],
+)
+
+bazel_dep(name = "lean-savi", version = "0.1.0")
+local_path_override(
+    module_name = "lean-savi",
+    path = "../..",
+)
+
+# Dependency-module overrides are ignored by Bzlmod. A consumer resolves the
+# public revisions of every module in lean-savi's graph itself.
+bazel_dep(name = "rules_lean", version = "0.1.0")
+archive_override(
+    module_name = "rules_lean",
+    integrity = "sha256-uOKwWzQTFRRrLlL70Vl/LYGln6g+Kx7in5bGr01GkV8=",
+    strip_prefix = "rules_lean-945812c9b672f4eda9ac9ea87c2129d7a6842ce6",
+    urls = [
+        "https://github.com/pb64-lean/rules_lean/archive/945812c9b672f4eda9ac9ea87c2129d7a6842ce6.tar.gz",
+    ],
+)
+
+archive_override(
+    module_name = "lean-pgx",
+    integrity = "sha256-gz8H/FY/59fdlN5DkhYVdb/Hmhd8npMVKbaNn4lXN/Q=",
+    strip_prefix = "lean-pgx-64fca7e1c9f15a5ae7aca09427b80e203653e9a2",
+    urls = [
+        "https://github.com/pb64-lean/lean-pgx/archive/64fca7e1c9f15a5ae7aca09427b80e203653e9a2.tar.gz",
+    ],
+)
+
+archive_override(
+    module_name = "pg-lean",
+    integrity = "sha256-usjNzPqCsi5NcbQ1LkRvEpgSsm1/jb7oNYwtkr/zd2w=",
+    strip_prefix = "pg-lean-6d1d1043cd82bf64e8dc504892bd4b4a7081ff35",
+    urls = [
+        "https://github.com/pb64-lean/pg-lean/archive/6d1d1043cd82bf64e8dc504892bd4b4a7081ff35.tar.gz",
+    ],
+)
+
+archive_override(
+    module_name = "tls13-lean",
+    integrity = "sha256-vgargdfA7hhiIIaXP14okda2Zo4nFRLus1nPVTfRvsc=",
+    strip_prefix = "tls13-lean-0c61f21f3f0e46aa8789cd10f4e03871d1c002db",
+    urls = [
+        "https://github.com/pb64-lean/tls13-lean/archive/0c61f21f3f0e46aa8789cd10f4e03871d1c002db.tar.gz",
+    ],
+)
+
+# The fixture owns its toolchain. lean-savi's dev-only toolchain must not leak
+# into dependency mode; the version is the one lean-savi's Mathlib pin names.
+lean = use_extension(
+    "@rules_lean//lean:extensions.bzl",
+    "lean",
+    dev_dependency = True,
+)
+lean.local_toolchain(
+    name = "lean4",
+    expected_version = "4.33.1",
+)
+use_repo(lean, "lean4_toolchain")
+
+register_toolchains(
+    "@lean4_toolchain//:all",
+    dev_dependency = True,
+)

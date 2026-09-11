@@ -1,0 +1,16 @@
+# Changelog
+
+All notable changes will be documented in this file. The project has not yet
+made a stable release; the `0.1.0` Bazel module and Lake package versions are
+development coordinates.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
+
+### Added
+
+- Standalone Bazel and Lake project definitions with archive-pinned public
+  `rules_lean`, `lean-pgx`, `pg-lean` and `tls13-lean` dependencies, a Mathlib
+  cache pinned to one commit with a matching Lean release, Apache-2.0
+  licensing, and public contribution, security and conduct documentation.

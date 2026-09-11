@@ -1,0 +1,26 @@
+import Lake
+open Lake DSL
+
+/-!
+Lake provides the editor project model and a developer build. Bazel remains
+the authoritative release and test build.
+-/
+
+package «lean-savi» where
+  version := v!"0.1.0"
+  description := "A runtime for safe anytime-valid inference"
+  keywords := #["e-process", "anytime-valid", "sequential-testing", "bazel"]
+  homepage := "https://github.com/pb64-lean/lean-savi"
+  license := "Apache-2.0"
+
+require mathlib from git
+  "https://github.com/leanprover-community/mathlib4" @ "v4.33.1"
+
+@[default_target]
+lean_lib «Savi» where
+  srcDir := "lean"
+  roots := #[`Savi]
+
+lean_exe «mathlib_cache_test» where
+  srcDir := "lean"
+  root := `Test.MathlibCacheTest
