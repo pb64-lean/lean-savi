@@ -2,6 +2,9 @@ import Savi.Theory.Basic
 import Savi.Theory.EFactor
 import Savi.Theory.Martingale
 import Savi.Theory.Ville
+import Savi.Theory.Drift
+import Savi.Theory.Crossing
+import Savi.Theory.Exhaustion
 import Test.AxiomCheck
 
 /-!
@@ -106,7 +109,35 @@ axiom_check "Savi.Theory" theorems [
   Savi.ville,
   Savi.Theory.mixture_zero,
   Savi.Theory.mixture_nonneg,
-  Savi.Theory.mixture_crossing_le
+  Savi.Theory.mixture_crossing_le,
+  Savi.Theory.log_one_add_ge_sub_sq,
+  Savi.Theory.efactorSeq_pos,
+  Savi.Theory.log_efactorSeq_le,
+  Savi.Theory.log_one_sub_le_log_efactorSeq,
+  Savi.Theory.growthRate_le_condExp_log,
+  Savi.Theory.wealth_efactorSeq_pos,
+  Savi.Theory.wealth_efactorSeq_adapted,
+  Savi.Theory.logWealth_zero,
+  Savi.Theory.logWealth_succ,
+  Savi.Theory.abs_log_efactorSeq_le,
+  Savi.Theory.abs_logWealth_le,
+  Savi.Theory.logWealth_stronglyMeasurable,
+  Savi.Theory.log_efactorSeq_integrable,
+  Savi.Theory.logWealth_integrable,
+  Savi.Theory.logWealth_sub_growth_submartingale,
+  Savi.Theory.threshold_le_evidenceProcess,
+  Savi.Theory.crossingIndex_le_hittingBtwn,
+  Savi.Theory.logWealth_hittingBtwn_le,
+  Savi.crossingIndex_expectation_le,
+  Savi.Theory.ae_ae_condExpKernel_eq_of_stronglyMeasurable,
+  Savi.Theory.hasCondSubgaussianMGF_sub_of_mem_Icc,
+  Savi.Theory.condExp_ae_eq_clamp,
+  Savi.Theory.centeredIncrement_zero,
+  Savi.Theory.centeredIncrement_succ,
+  Savi.Theory.sum_centeredIncrement,
+  Savi.Theory.measureReal_sum_sub_ge_le,
+  Savi.Theory.wealth_le_length_mul_evidenceProcess,
+  Savi.notCrossed_by_max_le
 ]
 
 def main : IO UInt32 := do
