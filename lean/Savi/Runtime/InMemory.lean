@@ -4,15 +4,15 @@ import Savi.Runtime.Ops
 # The in-memory runtime
 
 The runtime as a class over the host's effect monad with the seven
-operations, identities minted from the host's tickets, and the in-memory
+operations, identities drawn from the host's tickets, and the in-memory
 runtime: the host in a reader, the store in a state and the refusals in an
 exception layer over the host's monad, which supplies the tickets.
 
 The host's entropy is drawn beyond the one ticket of each enrollment:
-`register`, `evaluate` and `resume` each draw three tickets to mint an
-identity before running their transition, `resume` on every branch, whether
-or not the identity ends up in an evaluation it returns. A host that seeds
-or scripts its entropy accounts for these draws.
+`register`, `evaluate` and `resume` each draw three tickets for an identity
+before running their transition, `resume` on every branch, whether or not
+the identity ends up in an evaluation it returns. A host that seeds or
+scripts its entropy accounts for these draws.
 -/
 
 namespace Savi
@@ -62,10 +62,10 @@ def uuidOfTickets (a b c : Ticket) : String :=
   hexDigits 8 timeLow ++ "-" ++ hexDigits 4 timeMid ++ "-4" ++ hexDigits 3 timeHigh ++ "-" ++
     hexDigits 1 (8 + variant) ++ hexDigits 3 clock ++ "-" ++ hexDigits 12 node
 
-/-- A study identity minted from three tickets. -/
+/-- A study identity drawn from three tickets. -/
 def StudyId.ofTickets (a b c : Ticket) : StudyId := ⟨uuidOfTickets a b c⟩
 
-/-- An evaluation identity minted from three tickets. -/
+/-- An evaluation identity drawn from three tickets. -/
 def EvaluationId.ofTickets (a b c : Ticket) : EvaluationId := ⟨uuidOfTickets a b c⟩
 
 /-- The in-memory runtime: the host in a reader, the store in a state, the
@@ -75,7 +75,9 @@ abbrev InMemory (Outcome : Type) (m : Type → Type) : Type → Type :=
   ReaderT (Host Outcome) (StateT Store (ExceptT Error m))
 
 /-- Runs the in-memory runtime under a host from a store, returning the
-result with the store after it, or the refusal. -/
+result with the store after it, or the refusal alone: a refused program
+returns no store, so a host that needs the store from before the refusal
+keeps its own copy. -/
 def InMemory.run {Outcome : Type} {m : Type → Type} [Monad m] {α : Type}
     (x : InMemory Outcome m α) (host : Host Outcome) (st : Store) :
     m (Except Error (α × Store)) :=
@@ -88,8 +90,8 @@ variable {Outcome : Type} {m : Type → Type} [Monad m] [TicketSource m]
 /-- Draws one ticket from the host's entropy. -/
 def draw : InMemory Outcome m Ticket := monadLift (TicketSource.draw : m Ticket)
 
-/-- Mints canonical identity text from three tickets. -/
-def mint : InMemory Outcome m String := do
+/-- Draws canonical identity text from three tickets. -/
+def identity : InMemory Outcome m String := do
   let a ← (draw : InMemory Outcome m Ticket)
   let b ← (draw : InMemory Outcome m Ticket)
   let c ← (draw : InMemory Outcome m Ticket)
@@ -113,15 +115,15 @@ def transition {α : Type} (f : Host Outcome → Store → Except Error (α × S
 
 end InMemory
 
-/-- The in-memory runtime: `register` mints a study identity and runs
+/-- The in-memory runtime: `register` draws a study identity and runs
 `Store.register`; `enroll` draws the ticket and runs `Store.enroll`;
-`evaluate` and `resume` mint an evaluation identity, `resume` before it is
+`evaluate` and `resume` draw an evaluation identity, `resume` before it is
 known whether the stored row is returned; `resume` and `read` leave the
 store as it is. -/
 instance {Outcome : Type} {m : Type → Type} [Monad m] [TicketSource m] :
     Runtime (InMemory Outcome m) where
   register spec := do
-    let id : StudyId := ⟨← InMemory.mint⟩
+    let id : StudyId := ⟨← InMemory.identity⟩
     InMemory.transition fun host st => (st.register host id spec).map fun st' => (id, st')
   enroll id unit data := do
     let ticket ← InMemory.draw
@@ -130,10 +132,10 @@ instance {Outcome : Type} {m : Type → Type} [Monad m] [TicketSource m] :
     InMemory.transition fun host st => (st.score host id unit arm value).map fun st' => ((), st')
   admit id unit := InMemory.transition fun host st => st.admit host id unit
   evaluate id verdicts := do
-    let evalId : EvaluationId := ⟨← InMemory.mint⟩
+    let evalId : EvaluationId := ⟨← InMemory.identity⟩
     InMemory.transition fun host st => st.evaluate host id verdicts evalId
   resume id := do
-    let evalId : EvaluationId := ⟨← InMemory.mint⟩
+    let evalId : EvaluationId := ⟨← InMemory.identity⟩
     InMemory.transition fun host st => (st.resume host id evalId).map fun e => (e, st)
   read id := InMemory.transition fun _ st => (Store.read id st).map fun v => (v, st)
 

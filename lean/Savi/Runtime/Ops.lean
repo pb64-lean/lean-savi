@@ -168,18 +168,21 @@ def assignment (host : Host Outcome) (st : Store) (s : Study) (ticket : Ticket) 
       .ok (some (armOf p ticket), some p)
   else .ok (none, none)
 
-/-- Enrolls a unit: the study must be registered and the unit not enrolled;
-the ordinal is the count of enrollments, selection is decided by the ticket,
-and the arm and propensity by the allocation. An enrollment-scope exclusion
-the host's valuation makes from the enrollment data is appended now, since
-the data is not persisted, and must name a rule registered with that scope.
-Enrollment continues after a terminal decision. -/
+/-- Enrolls a unit: the study must be registered and the host's valuation
+the one it names, since the enrollment-scope exclusion rule is the
+valuation's; the unit must not be enrolled; the ordinal is the count of
+enrollments, selection is decided by the ticket, and the arm and propensity
+by the allocation. An enrollment-scope exclusion the host's valuation makes
+from the enrollment data is appended now, since the data is not persisted,
+and must name a rule registered with that scope. Enrollment continues after
+a terminal decision. -/
 def enroll (host : Host Outcome) (id : StudyId) (unit : UnitId) (data : EnrollmentData)
     (ticket : Ticket) (st : Store) : Except Error (Enrollment × Store) :=
   match st.study id with
   | none => .error .unknownStudy
   | some s =>
-    match st.enrollment id unit with
+    if host.valuation.digest ≠ s.scoreDigest then .error .scoreDigestMismatch
+    else match st.enrollment id unit with
     | some _ => .error .duplicateUnit
     | none =>
       match assignment host st s ticket with
@@ -243,17 +246,22 @@ def baselineExclusion (host : Host Outcome) (s : Study) (rows : List Score) :
   | _, _ => .ok none
 
 /-- Admits a unit or reports its exclusion: the study must be registered and
-the unit enrolled; an excluded unit's rule is reported without change; the
-unit must not be admitted, must be selected, and must have complete scores
-for the design; a baseline-scope exclusion under `paired` is appended and
-reported; otherwise the unit is admitted at the next position. Admission
-continues after a terminal decision. -/
+the host's valuation the one it names, since the baseline-scope exclusion
+rule is the valuation's; the unit must be enrolled; an excluded unit's rule
+is reported without change; the unit must not be admitted, must be
+selected, and its enrollment and score rows must yield its input
+(`inputOf`: complete scores for the design and, under `assigned`, the
+enrollment's arm and propensity), refused otherwise as `scoresIncomplete`;
+then a baseline-scope exclusion under `paired` is appended and reported;
+otherwise the unit is admitted at the next position. Admission continues
+after a terminal decision. -/
 def admit (host : Host Outcome) (id : StudyId) (unit : UnitId) (st : Store) :
     Except Error (Option String × Store) :=
   match st.study id with
   | none => .error .unknownStudy
   | some s =>
-    match st.enrollment id unit with
+    if host.valuation.digest ≠ s.scoreDigest then .error .scoreDigestMismatch
+    else match st.enrollment id unit with
     | none => .error .notEnrolled
     | some e =>
       match st.excluded id unit with
@@ -275,8 +283,10 @@ def admit (host : Host Outcome) (id : StudyId) (unit : UnitId) (st : Store) :
                 admissionRows := st.admissionRows ++ [(id, ⟨(st.admissions id).length, unit⟩)] })
 
 /-- The decision of an evaluation of a study with evidence `ev` after `n`
-admissions: the terminal evaluation's decision when the study is terminal,
-the specification's decision otherwise. -/
+admissions: the decision of the stored row the study's terminal evaluation
+finds, when one is set and found, and the specification's decision
+otherwise. Under `Store.Invariant.terminal` the row is found exactly when
+the terminal evaluation is set. -/
 def decisionOf (st : Store) (s : Study) (n : Nat) (ev : Rat) (verdicts : List Verdict) : Decision :=
   match s.terminalEvaluation.bind st.evaluation with
   | some t => t.decision

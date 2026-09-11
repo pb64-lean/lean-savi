@@ -59,12 +59,36 @@ def propensitiesWithinFloor (st : Store) (s : Study) : Bool :=
         | some (.adaptive f) => Decidable.decide (f ≤ p ∧ p ≤ 1 - f)
         | _ => true
 
+/-- Every recorded propensity of a study lies on the ticket grid: it is
+`k / 2^53` for a natural `k` with `0 < k < 2^53`, so that the fraction of
+tickets its arm rule assigns the candidate arm is the propensity itself,
+which the exogeneity of the assignment under uniform tickets needs. Decided
+as `k = (p · 2^53).num.toNat` with `0 < k < 2^53` and `p = k / 2^53`;
+`propensities_on_grid` is its unfolding. Evaluated by
+`sql/queries/check_propensities_on_grid.sql`. -/
+def propensitiesOnGrid (st : Store) (id : StudyId) : Bool :=
+  (st.enrollments id).all fun e =>
+    match e.propensity with
+    | none => true
+    | some p =>
+      let k : Nat := (p * 2 ^ 53).num.toNat
+      Decidable.decide (0 < k ∧ k < 2 ^ 53 ∧ p = (k : Rat) / (2 : Rat) ^ 53)
+
 /-- Every enrollment of a study records the selection its ticket decides
 under the registered specification. Evaluated by
 `sql/queries/check_selection_recorded.sql`. -/
 def selectionRecorded (st : Store) (s : Study) : Bool :=
   (st.enrollments s.id).all fun e =>
     Decidable.decide (e.selected = selected s.specification e.ticket)
+
+/-- Every admission of a study contributes one input to the accepted
+prefix: its unit has an enrollment and score rows yielding its input
+(`inputOf`), so that no admitted unit is dropped from the prefix the
+evaluations are checked against. Stronger than `admissionsScored` under
+`assigned`, whose input also needs the enrollment's arm and propensity.
+Evaluated by `sql/queries/check_inputs_complete.sql`. -/
+def inputsComplete (st : Store) (s : Study) : Bool :=
+  Decidable.decide ((inputs st s).length = (st.admissions s.id).length)
 
 /-- No unit of a study is both admitted and excluded. Evaluated by
 `sql/queries/check_admitted_not_excluded.sql`. -/
@@ -100,16 +124,39 @@ def evaluationsSound (st : Store) (s : Study) : Bool :=
           s.specification.evaluate s.specification.stakes.rules (pre.take e.prefixLength))
       | .predictable _ _ => true)
 
-/-- Every evaluation of a study names a registered study row whose
-`specification_digest` is the digest of its registered specification.
-Evaluated by `sql/queries/check_specification_digests_recorded.sql`, which
-rebuilds the canonical encoding and the SHA-256 of the registered
-specification in SQL, as `check_evaluations_sound.sql` does for a prefix. -/
+/-- The study row an identity finds has as its `specification_digest` the
+digest of its registered specification, and an identity that finds no study
+row has no evaluation. Evaluated by
+`sql/queries/check_specification_digests_recorded.sql`, whose obligation is
+to rebuild the canonical encoding and the SHA-256 of the registered
+specification, as `check_evaluations_sound.sql` must for a prefix. -/
 def specificationDigestsRecorded (st : Store) (id : StudyId) : Bool :=
-  (st.evaluations id).all fun _ =>
-    match st.study id with
-    | some s => Decidable.decide (s.specificationDigest = specificationDigest s.specification)
-    | none => false
+  match st.study id with
+  | some s => Decidable.decide (s.specificationDigest = specificationDigest s.specification)
+  | none => (st.evaluations id).isEmpty
+
+/-- Every evaluation of a study without a terminal evaluation, and the
+terminal evaluation itself, decides by the specification's decision function
+on its prefix length, evidence and verdicts. The rows of a terminal study
+other than its terminal evaluation repeat its decision and are not held to
+the decision function. Evaluated by `sql/queries/check_evaluations_decided.sql`. -/
+def evaluationsDecided (st : Store) (s : Study) : Bool :=
+  (st.evaluations s.id).all fun e =>
+    match s.terminalEvaluation with
+    | none =>
+      Decidable.decide (e.decision = s.specification.decide e.prefixLength e.evidence e.verdicts)
+    | some tid =>
+      Decidable.decide (tid ≠ e.id) ||
+        Decidable.decide (e.decision = s.specification.decide e.prefixLength e.evidence e.verdicts)
+
+/-- Every score row of a study is nonnegative under `direct` and, under every
+other design, is its own clip to the study's bound. Evaluated by
+`sql/queries/check_scores_bounded.sql`. -/
+def scoresBounded (st : Store) (s : Study) : Bool :=
+  (st.studyScores s.id).all fun r =>
+    match s.specification.design with
+    | .direct => Decidable.decide (0 ≤ r.value)
+    | _ => Decidable.decide (r.value = clip s.specification.bound r.value)
 
 /-- The error budget accounts have distinct identities. Evaluated by
 `sql/queries/check_budgets_distinct.sql`. -/

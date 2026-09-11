@@ -64,6 +64,24 @@ def foldFrom (s : StudySpec) (rules : List (List Input → Rat)) (components : L
     (pre rest : List Input) : List Rat :=
   List.zipWith (fun rule w => w * continueWealth s rule pre rest) rules components
 
+/-- Stored components with one per rule, continued over nothing, are
+themselves. -/
+theorem foldFrom_nil (s : StudySpec) (rules : List (List Input → Rat)) (components : List Rat)
+    (pre : List Input) (hn : components.length = rules.length) :
+    foldFrom s rules components pre [] = components := by
+  unfold foldFrom
+  induction rules generalizing components with
+  | nil =>
+    cases components with
+    | nil => rfl
+    | cons _ _ => cases hn
+  | cons rule rules ih =>
+    cases components with
+    | nil => cases hn
+    | cons w ws =>
+      rw [List.zipWith_cons_cons, ih ws (by simpa using hn)]
+      simp [continueWealth, Rat.mul_one]
+
 /-- Continuing the component wealths after `pre` over `rest` gives the
 component wealths after `pre ++ rest`. -/
 theorem foldFrom_evaluate (s : StudySpec) (rules : List (List Input → Rat)) (pre rest : List Input) :
@@ -125,15 +143,23 @@ theorem evaluateWith_eq_of_sound (c : Cache) (s : StudySpec) (rules : List (List
   rw [if_pos ⟨hl, hd, by rw [hc, StudySpec.length_evaluate]⟩, hc, foldFrom_evaluate,
     List.take_append_drop]
 
-/-- A cache entry whose length and digest are those of the prefix, and whose
-components are the component wealths after the prefix, gives those component
-wealths. -/
+/-- A cache entry whose length and digest are those of the prefix, with one
+component per rule, is used: `evaluateWith` returns its components as they
+are, whatever they are; and when its components are the component wealths
+after the prefix, `evaluateWith` gives those component wealths. The second
+conjunct alone holds on both branches of `evaluateWith` under its
+hypothesis, so the length and digest hypotheses are what the first conjunct
+needs. -/
 theorem evaluate_cache_eq (s : StudySpec) (rules : List (List Input → Rat)) (c : Cache)
     (pre : List Input) (hl : c.prefixLength = pre.length) (hd : c.prefixDigest = digest pre)
-    (hc : c.components = s.evaluate rules pre) :
-    evaluateWith c s rules pre = s.evaluate rules pre :=
-  evaluateWith_eq_of_sound c s rules pre (hl ▸ Nat.le_refl _)
-    (by rw [hl, List.take_length]; exact hd) (by rw [hl, List.take_length]; exact hc)
+    (hn : c.components.length = rules.length) :
+    evaluateWith c s rules pre = c.components ∧
+      (c.components = s.evaluate rules pre → evaluateWith c s rules pre = s.evaluate rules pre) := by
+  have hcached : evaluateWith c s rules pre = c.components := by
+    rw [evaluateWith_eq_foldFrom c s rules pre (hl ▸ Nat.le_refl _)
+      (by rw [hl, List.take_length]; exact hd) hn, hl, List.take_length, List.drop_length,
+      foldFrom_nil _ _ _ _ hn]
+  exact ⟨hcached, fun hc => hcached.trans hc⟩
 
 /-- A stored evaluation continued over `rest` when its length and digest are
 those of the drained prefix `pre` and it has one component per rule; the
@@ -156,14 +182,20 @@ theorem continueFrom_eq_foldFrom (s : StudySpec) (rules : List (List Input → R
   unfold continueFrom
   rw [if_pos ⟨hl, hd, hn⟩]
 
-/-- Continuing a stored evaluation whose length and digest are those of the
-drained prefix, and whose components are the component wealths after it,
-over `rest` gives the component wealths after `pre ++ rest`. -/
+/-- A stored evaluation whose length and digest are those of the drained
+prefix, with one component per rule, is continued: `continueFrom` gives its
+components continued over `rest`, whatever they are; and when its
+components are the component wealths after `pre`, `continueFrom` gives the
+component wealths after `pre ++ rest`. The second conjunct alone holds on
+both branches of `continueFrom` under its hypothesis, so the length and
+digest hypotheses are what the first conjunct needs. -/
 theorem resume_eq (s : StudySpec) (rules : List (List Input → Rat)) (e : Evaluation)
     (pre rest : List Input) (hl : e.prefixLength = pre.length) (hd : e.prefixDigest = digest pre)
-    (hc : e.components = s.evaluate rules pre) :
-    continueFrom s rules e pre rest = s.evaluate rules (pre ++ rest) := by
-  unfold continueFrom
-  rw [if_pos ⟨hl, hd, by rw [hc, StudySpec.length_evaluate]⟩, hc, foldFrom_evaluate]
+    (hn : e.components.length = rules.length) :
+    continueFrom s rules e pre rest = foldFrom s rules e.components pre rest ∧
+      (e.components = s.evaluate rules pre →
+        continueFrom s rules e pre rest = s.evaluate rules (pre ++ rest)) := by
+  have hcached := continueFrom_eq_foldFrom s rules e pre rest hl hd hn
+  exact ⟨hcached, fun hc => by rw [hcached, hc, foldFrom_evaluate]⟩
 
 end Savi

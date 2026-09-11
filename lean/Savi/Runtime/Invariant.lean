@@ -100,6 +100,12 @@ structure Store.Invariant (st : Store) : Prop where
   propensitiesRecorded : ∀ s ∈ st.studies, ∀ e ∈ st.enrollments s.id, ∀ p,
     e.propensity = some p →
       0 < p ∧ p < 1 ∧ ∀ f, s.specification.allocation = some (.adaptive f) → f ≤ p ∧ p ≤ 1 - f
+  /-- Every recorded propensity lies on the ticket grid: it is `k / 2^53` for
+  a natural `k` with `0 < k < 2^53`, as `propensity` records it
+  (`propensity_grid`), so that the fraction of tickets the recorded arm rule
+  assigns the candidate arm is the propensity itself. -/
+  propensitiesOnGrid : ∀ id, ∀ e ∈ st.enrollments id, ∀ p,
+    e.propensity = some p → ∃ k : Nat, 0 < k ∧ k < 2 ^ 53 ∧ p = k / 2 ^ 53
   /-- Every score row is of an enrolled, selected unit. -/
   scoresEnrolled : ∀ id, ∀ r ∈ st.studyScores id,
     ∃ e ∈ st.enrollments id, e.unit = r.unit ∧ e.selected = true
@@ -208,6 +214,7 @@ theorem Store.Invariant.initial (budgets : List ErrorBudget)
       armsWithPropensity := fun _ e he => absurd he (nomem e)
       armsFromTickets := fun _ e he => absurd he (nomem e)
       propensitiesRecorded := fun s hs => absurd hs (nomem s)
+      propensitiesOnGrid := fun _ e he => absurd he (nomem e)
       scoresEnrolled := fun _ r hr => absurd hr (nomem r)
       scoresDistinct := fun _ _ => List.Pairwise.nil
       scoresBounded := fun s hs => absurd hs (nomem s)
@@ -289,13 +296,16 @@ store is held to by `sql/queries/check_specification_digests_recorded.sql`. -/
 theorem evaluation_binds_spec_of_check (st : Store) (id : StudyId) (e : Evaluation)
     (h : specificationDigestsRecorded st id = true) (he : e ∈ st.evaluations id) :
     ∃ s ∈ st.studies, s.id = id ∧ s.specificationDigest = specificationDigest s.specification := by
-  have hall := List.all_eq_true.mp h e he
+  unfold specificationDigestsRecorded at h
   cases hs : st.study id with
-  | none => simp [hs] at hall
+  | none =>
+    rw [hs, List.isEmpty_iff] at h
+    rw [h] at he
+    cases he
   | some s =>
-    simp only [hs, decide_eq_true_eq] at hall
+    rw [hs, decide_eq_true_eq] at h
     obtain ⟨hmem, hid⟩ := Store.study_eq_some hs
-    exact ⟨s, hmem, hid, hall⟩
+    exact ⟨s, hmem, hid, h⟩
 
 /-- On a store that passes `armsFromTickets`, every recorded arm is the one
 the recorded propensity decides with the enrollment ticket. -/
@@ -305,6 +315,18 @@ theorem arms_from_tickets (st : Store) (s : Study) (e : Enrollment)
   have := List.all_eq_true.mp h e he
   simp only [harm, hp, decide_eq_true_eq] at this
   exact this
+
+/-- On a store that passes `propensitiesOnGrid`, every recorded propensity
+lies on the ticket grid: it is `k / 2^53` for a natural `k` with
+`0 < k < 2^53`, the unfolding of the check, the form a persisted store is
+held to by `sql/queries/check_propensities_on_grid.sql`. -/
+theorem propensities_on_grid (st : Store) (id : StudyId) (e : Enrollment)
+    (h : propensitiesOnGrid st id = true) (he : e ∈ st.enrollments id) {p : Rat}
+    (hp : e.propensity = some p) : ∃ k : Nat, 0 < k ∧ k < 2 ^ 53 ∧ p = k / 2 ^ 53 := by
+  unfold propensitiesOnGrid at h
+  have := List.all_eq_true.mp h e he
+  simp only [hp, decide_eq_true_eq] at this
+  exact ⟨_, this⟩
 
 /-- Under the invariant, no unit is both admitted and excluded: `admit`
 appends an admission only for a unit with no exclusion and an exclusion only
@@ -408,8 +430,8 @@ theorem resume_components_eq {Outcome : Type} {host : Host Outcome} {st : Store}
       rw [hc, hmatch.1, List.take_length]
     · cases h
       show continueFrom _ _ _ _ _ = _
-      rw [resume_eq _ _ _ _ _ (by rw [List.length_take, Nat.min_eq_left h1]) h2 hc,
-        List.take_append_drop]
+      rw [(resume_eq _ _ _ _ _ (by rw [List.length_take, Nat.min_eq_left h1]) h2
+          (by rw [hc, StudySpec.length_evaluate])).2 hc, List.take_append_drop]
   · cases h
     rfl
 
@@ -488,6 +510,28 @@ theorem propensitiesWithinFloor_of_invariant {st : Store} (hst : st.Invariant) {
       | fixed _ => rfl
       | adaptive f => exact decide_eq_true (hf f halloc)
 
+/-- A store with the invariant passes `propensitiesOnGrid` for every study,
+by `Store.Invariant.propensitiesOnGrid`. -/
+theorem propensitiesOnGrid_of_invariant {st : Store} (hst : st.Invariant) (id : StudyId) :
+    propensitiesOnGrid st id = true := by
+  unfold propensitiesOnGrid
+  rw [List.all_eq_true]
+  intro e he
+  cases hp : e.propensity with
+  | none => rfl
+  | some p =>
+    obtain ⟨k, h0, h1, hpk⟩ := hst.propensitiesOnGrid id e he p hp
+    have hk : (p * 2 ^ 53).num.toNat = k := by
+      rw [hpk, Rat.div_mul_cancel (by decide), Rat.num_natCast, Int.toNat_natCast]
+    simp only [hk]
+    exact decide_eq_true ⟨h0, h1, hpk⟩
+
+/-- A store with the invariant passes `inputsComplete` for every registered
+study, by `inputs_length`. -/
+theorem inputsComplete_of_invariant {st : Store} (hst : st.Invariant) {s : Study}
+    (hs : s ∈ st.studies) : inputsComplete st s = true :=
+  decide_eq_true (inputs_length hst hs)
+
 /-- A store with the invariant passes `admittedNotExcluded` for every
 study. -/
 theorem admittedNotExcluded_of_invariant {st : Store} (hst : st.Invariant) (id : StudyId) :
@@ -530,16 +574,50 @@ theorem budgetsNonneg_of_invariant {st : Store} (hst : st.Invariant) : budgetsNo
   exact decide_eq_true (hst.budgetsNonneg b hb)
 
 /-- A store with the invariant passes `specificationDigestsRecorded` for
-every study, by `evaluation_binds_spec`. -/
+every identity: a registered study row carries the digest of its
+specification (`Store.Invariant.specificationDigests`), and an identity that
+finds no study row has no evaluation
+(`Store.Invariant.evaluationsRegistered`). -/
 theorem specificationDigestsRecorded_of_invariant {st : Store} (hst : st.Invariant)
     (id : StudyId) : specificationDigestsRecorded st id = true := by
   unfold specificationDigestsRecorded
+  cases hs : st.study id with
+  | none =>
+    rw [List.isEmpty_iff, List.eq_nil_iff_forall_not_mem]
+    intro e he
+    obtain ⟨s, hsmem, hid⟩ := hst.evaluationsRegistered id e ((Store.mem_rowsOf _ _ _).mp he)
+    exact Store.study_eq_none.mp hs s hsmem hid
+  | some s =>
+    exact decide_eq_true (hst.specificationDigests s (Store.study_eq_some hs).1)
+
+/-- A store with the invariant passes `evaluationsDecided` for every
+registered study, by `Store.Invariant.evaluationsDecided`. -/
+theorem evaluationsDecided_of_invariant {st : Store} (hst : st.Invariant) {s : Study}
+    (hs : s ∈ st.studies) : evaluationsDecided st s = true := by
+  unfold evaluationsDecided
   rw [List.all_eq_true]
   intro e he
-  obtain ⟨s, hs, hid⟩ := hst.evaluationsRegistered id e ((Store.mem_rowsOf _ _ _).mp he)
-  have hfind : st.study id = some s := hid ▸ hst.study_of_mem hs
-  simp only [hfind, decide_eq_true_eq]
-  exact hst.specificationDigests s hs
+  cases ht : s.terminalEvaluation with
+  | none => exact decide_eq_true (hst.evaluationsDecided s hs e he (Or.inl ht))
+  | some tid =>
+    simp only [Bool.or_eq_true, decide_eq_true_eq]
+    by_cases hid : tid = e.id
+    · exact Or.inr (hst.evaluationsDecided s hs e he (Or.inr (by rw [ht, hid])))
+    · exact Or.inl hid
+
+/-- A store with the invariant passes `scoresBounded` for every registered
+study, by `Store.Invariant.scoresBounded`. -/
+theorem scoresBounded_of_invariant {st : Store} (hst : st.Invariant) {s : Study}
+    (hs : s ∈ st.studies) : scoresBounded st s = true := by
+  unfold scoresBounded
+  rw [List.all_eq_true]
+  intro r hr
+  obtain ⟨hdirect, hclip⟩ := hst.scoresBounded s hs r hr
+  cases hd : s.specification.design with
+  | direct => exact decide_eq_true (hdirect hd)
+  | scored => exact decide_eq_true (hclip (by rw [hd]; decide))
+  | paired => exact decide_eq_true (hclip (by rw [hd]; decide))
+  | assigned => exact decide_eq_true (hclip (by rw [hd]; decide))
 
 /-- A store with the invariant passes `evaluationsSound` for every registered
 study. -/

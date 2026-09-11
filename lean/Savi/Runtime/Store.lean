@@ -23,8 +23,8 @@ inductive Status
   | terminal
 deriving DecidableEq, Repr
 
-/-- The identity of a stored evaluation: canonical text minted by the
-runtime. -/
+/-- The identity of a stored evaluation: canonical text the runtime draws
+from its tickets. -/
 structure EvaluationId where
   /-- The evaluation's text identity. -/
   value : String
@@ -494,7 +494,10 @@ def scoresComplete (design : Design) (rows : List Score) : Bool :=
 /-- The per-unit input of one admitted unit from its enrollment and score
 rows, when they are complete: under `direct` and `scored` the single value;
 under `paired` candidate minus baseline; under `assigned` the enrollment's
-arm and propensity with the single value. -/
+arm and propensity with the single value. That the single value under
+`assigned` is the host's score of the outcome produced under the recorded
+arm is a modeling assumption at the host boundary: the runtime never sees
+the outcome, and the arm is read from the enrollment row alone. -/
 def inputOf (design : Design) (e : Enrollment) (rows : List Score) : Option Input :=
   match design with
   | .direct => (singleScore? rows).map Input.direct

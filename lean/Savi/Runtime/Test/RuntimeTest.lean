@@ -16,10 +16,12 @@ cache path, on which a second evaluation continues from the stored row and a
 resumption equals the evaluation, with the continued branch told from a
 rebuild; the repetition of a terminal decision; which designs record an arm;
 a predictable stake rule bound at registration; the error budget charge and
-its refusal; the run-checkable predicates on every resulting store, and one
-hand-built store per predicate on which it is `false`; a resumption before
-any evaluation is stored; and the digest primitive against a fixed SHA-256
-vector. Every failure is printed and the process exits nonzero.
+its refusal; the run-checkable predicates on every resulting store, one
+hand-built store per predicate on which it is `false` and one on which
+`evaluationsDecided` excludes the rows repeating a terminal decision; a
+resumption before any evaluation is stored; and the digest primitive against
+a fixed SHA-256 vector. Every failure is printed and the process exits
+nonzero.
 -/
 
 open Savi
@@ -55,7 +57,7 @@ outcomes. -/
 abbrev Run := InMemory Rat Tickets
 
 /-- Runs a program under a host from a store. The counter starts beyond the
-tickets any earlier run from a smaller store drew, so that identities minted
+tickets any earlier run from a smaller store drew, so that identities drawn
 from it are new. -/
 def runWith {α : Type} (host : Host Rat) (st : Store) (x : Run α) : Except Error (α × Store) :=
   (InMemory.run x host st).run'
@@ -153,11 +155,15 @@ def checkPredicates (name : String) (st : Store) : Check Unit := do
     check s!"{name}: admissionsDense" (admissionsDense st s.id)
     check s!"{name}: armsFromTickets" (armsFromTickets st s.id)
     check s!"{name}: propensitiesWithinFloor" (propensitiesWithinFloor st s)
+    check s!"{name}: propensitiesOnGrid" (propensitiesOnGrid st s.id)
     check s!"{name}: selectionRecorded" (selectionRecorded st s)
+    check s!"{name}: inputsComplete" (inputsComplete st s)
     check s!"{name}: admittedNotExcluded" (admittedNotExcluded st s.id)
     check s!"{name}: evaluationsAbsorbing" (evaluationsAbsorbing st s.id)
     check s!"{name}: evaluationsSound" (evaluationsSound st s)
     check s!"{name}: specificationDigestsRecorded" (specificationDigestsRecorded st s.id)
+    check s!"{name}: evaluationsDecided" (evaluationsDecided st s)
+    check s!"{name}: scoresBounded" (scoresBounded st s)
 
 /-- A scored study: two units with clipped scores `2` and `1` reach the
 threshold at the registered minimum. Component wealths after `[2, 1]` at
@@ -540,12 +546,25 @@ def refusalTests : Check Unit := do
       Runtime.score pid (unit "u1") (some .baseline) (-1)
       Runtime.score pid (unit "u1") (some .candidate) 1
       let _ ← Runtime.admit pid (unit "u1")) (.unregisteredRule "negative")
+    let host' : Host Rat := { host with valuation := { host.valuation with digest := digest1 } }
     refused "score digest mismatch at score" (do
       script [0]
       let _ ← Runtime.enroll id (unit "u1") plain
       let st' ← get
-      let host' : Host Rat := { host with valuation := { host.valuation with digest := digest1 } }
       match Store.score host' id (unit "u1") none 1 st' with
+      | .ok _ => pure ()
+      | .error e => throw e) .scoreDigestMismatch
+    refused "score digest mismatch at enroll" (do
+      let st' ← get
+      match Store.enroll host' id (unit "u1") plain ⟨0, by decide⟩ st' with
+      | .ok _ => pure ()
+      | .error e => throw e) .scoreDigestMismatch
+    refused "score digest mismatch at admit" (do
+      script [0]
+      let _ ← Runtime.enroll id (unit "u1") plain
+      Runtime.score id (unit "u1") none 1
+      let st' ← get
+      match Store.admit host' id (unit "u1") st' with
       | .ok _ => pure ()
       | .error e => throw e) .scoreDigestMismatch
     checkEq "refusal: duplicate study"
@@ -611,7 +630,8 @@ def resumeTests : Check Unit := do
     checkPredicates "resume" st
 
 /-- One hand-built store per run-checkable predicate on which the predicate
-is `false`: a fixture for each query. -/
+is `false`, a fixture for each query, and one on which `evaluationsDecided`
+excludes the rows stored after a terminal row, which repeat its decision. -/
 def negativeTests : Check Unit := do
   let id : StudyId := ⟨"study"⟩
   let study : Study := Study.registered id scoredSpec
@@ -638,8 +658,40 @@ def negativeTests : Check Unit := do
   check "negative: propensitiesWithinFloor"
     (!propensitiesWithinFloor
       { base with enrollmentRows := [(id, enrolled 0 0 true (some .candidate) (some 1))] } study)
+  check "negative: propensitiesOnGrid, propensity off the ticket grid"
+    (!propensitiesOnGrid
+      { base with
+        enrollmentRows :=
+          [(id, enrolled 0 0 true (some (armOf (1 / 3) ⟨0, by decide⟩)) (some (1 / 3)))] }
+      id)
+  check "negative: propensitiesOnGrid, count at the top of the grid"
+    (!propensitiesOnGrid
+      { base with enrollmentRows := [(id, enrolled 0 0 true (some .candidate) (some 1))] } id)
+  check "propensitiesOnGrid: a recorded propensity passes"
+    (propensitiesOnGrid
+      { base with
+        enrollmentRows :=
+          [(id, enrolled 0 0 true (some .candidate) (some (propensity assignedSpec 2)))] }
+      id)
   check "negative: selectionRecorded"
     (!selectionRecorded { base with enrollmentRows := [(id, enrolled 0 0 false none none)] } study)
+  let assigned : Study := Study.registered id assignedSpec
+  check "negative: inputsComplete, admitted assigned unit without an arm"
+    (!inputsComplete
+      { base with
+        studies := [assigned],
+        enrollmentRows := [(id, enrolled 0 0 true none none)],
+        scoreRows := [(id, ⟨unit "u1", none, 1, false⟩)],
+        admissionRows := [(id, ⟨0, unit "u1"⟩)] }
+      assigned)
+  check "admissionsScored: admitted assigned unit without an arm passes"
+    (admissionsScored
+      { base with
+        studies := [assigned],
+        enrollmentRows := [(id, enrolled 0 0 true none none)],
+        scoreRows := [(id, ⟨unit "u1", none, 1, false⟩)],
+        admissionRows := [(id, ⟨0, unit "u1"⟩)] }
+      assigned)
   check "negative: admittedNotExcluded"
     (!admittedNotExcluded
       { base with
@@ -664,6 +716,28 @@ def negativeTests : Check Unit := do
   check "negative: specificationDigestsRecorded, study not registered"
     (!specificationDigestsRecorded
       { Store.initial [] with evaluationRows := [(id, evaluated 0 .continue [1, 1])] } id)
+  check "negative: specificationDigestsRecorded, digest not the specification's, no evaluation"
+    (!specificationDigestsRecorded
+      { base with studies := [{ study with specificationDigest := digest1 }] } id)
+  check "negative: evaluationsDecided, active study"
+    (!evaluationsDecided { base with evaluationRows := [(id, evaluated 0 .rejectNull [1, 1])] } study)
+  let terminal : Study := { study with status := .terminal, terminalEvaluation := some ⟨"e2"⟩ }
+  check "negative: evaluationsDecided, terminal row"
+    (!evaluationsDecided
+      { base with studies := [terminal], evaluationRows := [(id, evaluated 2 .exhausted [2, 2])] }
+      terminal)
+  check "evaluationsDecided: rows repeating the terminal decision are excluded"
+    (evaluationsDecided
+      { base with
+        studies := [terminal],
+        evaluationRows := [(id, evaluated 2 .rejectNull [2, 2]), (id, evaluated 3 .rejectNull [1, 1])] }
+      terminal)
+  check "negative: scoresBounded, score above the bound"
+    (!scoresBounded { base with scoreRows := [(id, ⟨unit "u1", none, 5, false⟩)] } study)
+  let direct : Study := Study.registered id directSpec
+  check "negative: scoresBounded, negative e-factor"
+    (!scoresBounded
+      { base with studies := [direct], scoreRows := [(id, ⟨unit "u1", none, -1, false⟩)] } direct)
   check "negative: budgetsDistinct" (!budgetsDistinct (Store.initial [⟨⟨"a"⟩, 1⟩, ⟨⟨"a"⟩, 1⟩]))
   check "negative: budgetsNonneg" (!budgetsNonneg (Store.initial [⟨⟨"a"⟩, -1⟩]))
 

@@ -5,7 +5,10 @@ import Savi.Runtime.Invariant
 
 Every store-changing operation preserves `Store.Invariant`
 (`Store.Invariant.step`), no operation changes a registered specification
-(`specification_immutable`), and the three run-checkable predicates the
+(`specification_immutable`) or a terminal evaluation once set
+(`terminal_set_once`), no operation removes an enrollment row
+(`enrollment_persists`) or shortens the accepted prefix
+(`acceptedPrefix_persists`), and the three run-checkable predicates the
 specification attaches to its relations are preserved by every operation
 without the invariant.
 -/
@@ -281,6 +284,7 @@ private theorem step_register {Outcome : Type} {host : Host Outcome} {id : Study
           cases he'
       armsWithPropensity := hst.armsWithPropensity
       armsFromTickets := hst.armsFromTickets
+      propensitiesOnGrid := hst.propensitiesOnGrid
       propensitiesRecorded := by
         intro s hs
         rcases (hmem s).mp hs with hs | rfl
@@ -460,6 +464,8 @@ private theorem enroll_ok {Outcome : Type} {host : Host Outcome} {id : StudyId} 
   rename_i s hs
   split at h
   · cases h
+  split at h
+  · cases h
   rename_i henr
   split at h
   · cases h
@@ -585,6 +591,20 @@ private theorem step_enroll {Outcome : Type} {host : Host Outcome} {id : StudyId
               rw [hticket]
         · rw [List.append_nil] at he'
           exact hst.armsFromTickets id' e' he'
+      propensitiesOnGrid := by
+        intro id' e' he' p hp
+        rw [hE id'] at he'
+        split at he'
+        · rcases mem_append_singleton.mp he' with he' | rfl
+          · exact hst.propensitiesOnGrid id' e' he' p hp
+          · rcases harm with ⟨_, h2⟩ | ⟨ev, _, h2⟩
+            · rw [h2] at hp
+              cases hp
+            · rw [h2] at hp
+              cases hp
+              exact propensity_grid _ _
+        · rw [List.append_nil] at he'
+          exact hst.propensitiesOnGrid id' e' he' p hp
       propensitiesRecorded := by
         intro s' hs' e' he' p hp
         rw [hStudies] at hs'
@@ -794,6 +814,7 @@ private theorem step_score {Outcome : Type} {host : Host Outcome} {id : StudyId}
       selectionRecorded := by rw [hst']; exact hst.selectionRecorded
       armsWithPropensity := by rw [hst']; exact hst.armsWithPropensity
       armsFromTickets := by rw [hst']; exact hst.armsFromTickets
+      propensitiesOnGrid := by rw [hst']; exact hst.propensitiesOnGrid
       propensitiesRecorded := by rw [hst']; exact hst.propensitiesRecorded
       scoresEnrolled := by
         intro id' r' hr'
@@ -894,6 +915,8 @@ private theorem admit_ok {Outcome : Type} {host : Host Outcome} {id : StudyId} {
   rename_i s hs
   split at h
   · cases h
+  split at h
+  · cases h
   rename_i e he
   split at h
   · cases h
@@ -943,6 +966,7 @@ private theorem step_admit_exclusion {id : StudyId} {unit : UnitId} {rule : Stri
       selectionRecorded := by rw [hst']; exact hst.selectionRecorded
       armsWithPropensity := by rw [hst']; exact hst.armsWithPropensity
       armsFromTickets := by rw [hst']; exact hst.armsFromTickets
+      propensitiesOnGrid := by rw [hst']; exact hst.propensitiesOnGrid
       propensitiesRecorded := by rw [hst']; exact hst.propensitiesRecorded
       scoresEnrolled := by rw [hst']; exact hst.scoresEnrolled
       scoresDistinct := by rw [hst']; exact hst.scoresDistinct
@@ -1050,6 +1074,7 @@ private theorem step_admit_admission {id : StudyId} {unit : UnitId} {st st' : St
       selectionRecorded := by rw [hst']; exact hst.selectionRecorded
       armsWithPropensity := by rw [hst']; exact hst.armsWithPropensity
       armsFromTickets := by rw [hst']; exact hst.armsFromTickets
+      propensitiesOnGrid := by rw [hst']; exact hst.propensitiesOnGrid
       propensitiesRecorded := by rw [hst']; exact hst.propensitiesRecorded
       scoresEnrolled := by rw [hst']; exact hst.scoresEnrolled
       scoresDistinct := by rw [hst']; exact hst.scoresDistinct
@@ -1309,6 +1334,7 @@ private theorem step_evaluate {Outcome : Type} {host : Host Outcome} {id : Study
         selectionRecorded := by rw [hst']; exact hst.selectionRecorded
         armsWithPropensity := by rw [hst']; exact hst.armsWithPropensity
         armsFromTickets := by rw [hst']; exact hst.armsFromTickets
+        propensitiesOnGrid := by rw [hst']; exact hst.propensitiesOnGrid
         propensitiesRecorded := by rw [hst']; exact hst.propensitiesRecorded
         scoresEnrolled := by rw [hst']; exact hst.scoresEnrolled
         scoresDistinct := by rw [hst']; exact hst.scoresDistinct
@@ -1501,6 +1527,7 @@ private theorem step_evaluate {Outcome : Type} {host : Host Outcome} {id : Study
           exact hst.selectionRecorded a ha
         armsWithPropensity := by rw [hst']; exact hst.armsWithPropensity
         armsFromTickets := by rw [hst']; exact hst.armsFromTickets
+        propensitiesOnGrid := by rw [hst']; exact hst.propensitiesOnGrid
         propensitiesRecorded := by
           intro s'' hs''
           obtain ⟨a, ha, rfl⟩ := (hmem s'').mp hs''
@@ -1708,10 +1735,11 @@ theorem specification_immutable {Outcome : Type} {host : Host Outcome} {st st' :
         markTerminal_scoreDigest id evalId s⟩
 
 /-- No operation changes a study's terminal evaluation once it is set: for
-the study row an identity finds, the row after the operation has the same
-identity and the same terminal evaluation. The hypothesis `hs` is a side
-condition binding the argument `s` to the row its identity finds, not a
-check on the store's content; under the invariant it is
+the study row an identity finds, after the operation a study row of the same
+identity has the same terminal evaluation, and under
+`Store.Invariant.studiesDistinct` that row is the study row. The hypothesis
+`hs` is a side condition binding the argument `s` to the row its identity
+finds, not a check on the store's content; under the invariant it is
 `Store.Invariant.study_of_mem`. -/
 theorem terminal_set_once {Outcome : Type} {host : Host Outcome} {st st' : Store}
     (h : Step host st st') (s : Study) (hs : st.study s.id = some s) {tid : EvaluationId}
@@ -1747,6 +1775,71 @@ theorem terminal_set_once {Outcome : Type} {host : Host Outcome} {st st' : Store
         cases hnone
       · rw [if_neg hid]
         exact ht
+
+/-- Every enrollment row of the store before an operation is an enrollment
+row of the store after it: `enroll` appends a row, and no other operation
+changes the enrollment rows. -/
+theorem enrollment_persists {Outcome : Type} {host : Host Outcome} {st st' : Store}
+    (h : Step host st st') {id : StudyId} {e : Enrollment} (he : (id, e) ∈ st.enrollmentRows) :
+    (id, e) ∈ st'.enrollmentRows := by
+  cases h with
+  | register _ _ h =>
+    obtain ⟨_, _, _, rfl, _⟩ := register_ok h
+    exact he
+  | enroll _ _ _ _ h =>
+    obtain ⟨_, _, _, _, _, _, _, _, _, rfl, _⟩ := enroll_ok h
+    exact List.mem_append_left _ he
+  | score _ _ _ _ h =>
+    obtain ⟨_, _, _, _, _, _, _, _, _, rfl⟩ := score_ok h
+    exact he
+  | admit _ _ h =>
+    rcases admit_ok h with rfl | ⟨_, _, _, _, _, _, _, ⟨_, rfl⟩ | ⟨_, rfl⟩⟩
+    · exact he
+    · exact he
+    · exact he
+  | evaluate _ _ _ h =>
+    obtain ⟨_, _, _, _, _, _, _, ⟨_, rfl⟩ | ⟨_, rfl⟩⟩ := evaluate_ok h
+    · exact he
+    · exact he
+
+/-- Under the invariant, the accepted prefix of a study before an operation
+is a prefix of its accepted prefix after it: `admit` appends an admission at
+the position equal to the count of admissions, and no other operation
+changes the admissions. -/
+theorem acceptedPrefix_persists {Outcome : Type} {host : Host Outcome} {st st' : Store}
+    (hst : st.Invariant) (h : Step host st st') (id : StudyId) :
+    acceptedPrefix (st.admissions id) <+: acceptedPrefix (st'.admissions id) := by
+  cases h with
+  | register _ _ h =>
+    obtain ⟨_, _, _, rfl, _⟩ := register_ok h
+    exact List.prefix_rfl
+  | enroll _ _ _ _ h =>
+    obtain ⟨_, _, _, _, _, _, _, _, _, rfl, _⟩ := enroll_ok h
+    exact List.prefix_rfl
+  | score _ _ _ _ h =>
+    obtain ⟨_, _, _, _, _, _, _, _, _, rfl⟩ := score_ok h
+    exact List.prefix_rfl
+  | @admit id' unit _ _ h =>
+    rcases admit_ok h with rfl | ⟨_, _, _, _, _, _, _, ⟨_, rfl⟩ | ⟨_, rfl⟩⟩
+    · exact List.prefix_rfl
+    · exact List.prefix_rfl
+    · show acceptedPrefix (st.admissions id) <+: acceptedPrefix
+        (Store.rowsOf (st.admissionRows ++ [(id', ⟨(st.admissions id').length, unit⟩)]) id)
+      rw [Store.rowsOf_append]
+      split
+      · rename_i heq
+        simp only at heq
+        subst heq
+        rw [acceptedPrefix_append]
+        · exact List.prefix_append _ _
+        · intro b hb
+          exact Nat.le_of_lt (position_lt_of_dense hst hb)
+      · rw [List.append_nil]
+        exact List.prefix_rfl
+  | evaluate _ _ _ h =>
+    obtain ⟨_, _, _, _, _, _, _, ⟨_, rfl⟩ | ⟨_, rfl⟩⟩ := evaluate_ok h
+    · exact List.prefix_rfl
+    · exact List.prefix_rfl
 
 /-- Every operation preserves `enrollmentsDense` for every study: `enroll`
 appends the ordinal equal to the count, and no other operation changes the
@@ -1790,8 +1883,8 @@ theorem enrollmentsDense_preserved {Outcome : Type} {host : Host Outcome} {st st
 
 /-- Every operation preserves `admissionsScored` for the study row an
 identity finds: `admit` appends an admission only after its scores yield an
-input, a score row never removes a hit, and no other operation changes the
-admissions or scores. The hypothesis `hs` is a side condition binding the
+input, a score row never makes complete scores incomplete, and no other
+operation changes the admissions or scores. The hypothesis `hs` is a side condition binding the
 argument `s` to the row its identity finds, not a check on the store's
 content; under the invariant it is `Store.Invariant.study_of_mem`. -/
 theorem admissionsScored_preserved {Outcome : Type} {host : Host Outcome} {st st' : Store}
