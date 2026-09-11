@@ -1,5 +1,7 @@
 import Savi.Theory.Basic
 import Savi.Theory.EFactor
+import Savi.Theory.Martingale
+import Savi.Theory.Ville
 import Test.AxiomCheck
 
 /-!
@@ -92,7 +94,19 @@ axiom_check "Savi.Theory" theorems [
   Savi.Theory.ipwScore_observedScore_eq,
   Savi.Theory.condExp_ipwScore_observedScore,
   Savi.betFactor_efactorNull,
-  Savi.ipw_efactorNull
+  Savi.ipw_efactorNull,
+  Savi.Theory.wealth_bounded,
+  Savi.Theory.wealth_integrable,
+  Savi.Theory.condExp_wealth_succ_le,
+  Savi.Theory.sum_supermartingale,
+  Savi.Theory.mean_supermartingale,
+  Savi.product_supermartingale,
+  Savi.mixture_supermartingale,
+  Savi.Theory.measure_crossing_within_le,
+  Savi.ville,
+  Savi.Theory.mixture_zero,
+  Savi.Theory.mixture_nonneg,
+  Savi.Theory.mixture_crossing_le
 ]
 
 def main : IO UInt32 := do
