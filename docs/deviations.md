@@ -1429,3 +1429,229 @@ constant grid, the components.
   `admit_excludes_disjoint_of_check`, `terminal_absorbing_of_check`,
   `propensities_on_grid` and the seventeen `*_of_invariant` theorems of the
   predicates: statements of the library.
+
+## Phase 5: persistence
+
+The persistence layer is written over the exact schema of section 5 and the
+names of the Runtime layer. Its modules are `Savi.Store.Basic`, `Decimal`,
+`Hex`, `Codec`, `Json`, `Load`, `Write`, `Postgres` and `Check`, over the
+migrations under `sql/migrations` and the queries under `sql/queries`, from
+which the Bazel rule `lean_pg_library` of lean-pgx generates the checked
+library `SaviDb`. Each entry names what differs from the literal section 5
+or section 7 and why.
+
+- Schema qualification: the ten tables live in the schema `savi`
+  (`create schema savi`, migration 0001), because the generator requires
+  every schema it models to be named explicitly. The table and column names
+  are the specification's under that schema.
+- Enumerated types: the three closed sets the specification writes as
+  `check (status in ('active', 'terminal'))`, `check (arm in ('baseline',
+  'candidate'))` and `check (decision in (...))` are the enumerated types
+  `savi.study_status`, `savi.arm` and `savi.decision` with exactly the
+  specification's labels (migration 0001). PostgreSQL renders a text `in`
+  list as `= any (array[...])`, which the generator's constraint parser
+  rejects; an enumerated column refuses every other value as the check
+  would. The generated library derives the inductives
+  `SaviDb.Types.SaviStudyStatus`, `SaviArm` and `SaviDecision`, converted by
+  `Status.toDb`/`ofDb`, `Arm.toDb`/`ofDb` and `Decision.toLabel`/`ofLabel`
+  with their round trips.
+- Triggers in place of checks: the generator models no comparison of
+  `numeric` columns and no Boolean equality of null tests, so
+  `check (x_denominator > 0)` on `scores`, `evaluations`,
+  `evaluation_components`, `error_budgets` and `error_budget_charges`, and
+  `check ((arm is null) = (propensity_numerator is null))` and
+  `check ((propensity_numerator is null) = (propensity_denominator is
+  null))` on `enrollments`, are the `before insert or update` row triggers
+  `scores_positive_denominator`, `evaluations_positive_denominator`,
+  `evaluation_components_positive_denominator`,
+  `error_budgets_positive_denominator`,
+  `error_budget_charges_positive_denominator` and
+  `enrollments_arm_propensity` (migration 0012), which raise
+  `check_violation` (SQLSTATE 23514). The same rules are enforced by the
+  database; the mechanism differs. The `enrollments_arm_propensity` trigger
+  also requires a present `propensity_denominator` to be positive, which
+  the specification does not state and which the exact rationals of the
+  enrollment row need; and `require_positive` refuses `NaN` and
+  `Infinity`, which the specification's `check (x_denominator > 0)` admits,
+  since PostgreSQL orders both above every number, and neither is the
+  denominator of a rational.
+- Append-only and forward-once triggers: the specification states that rows
+  are appended and never updated, except the study status, which moves
+  forward once, and enforces it only by the runtime having no update path.
+  The triggers `<table>_append_only` (`before update`, every table but
+  `studies`) and `studies_forward_once` (`before insert or update` on
+  `studies`: registered `active` without a terminal evaluation; identity,
+  specification, digests and registration time never updated; the only
+  move `active` to `terminal` with the terminal evaluation set) enforce it
+  on every client (migration 0012), raising
+  `integrity_constraint_violation` (23000) for a refused update and
+  `check_violation` for a study registered other than active.
+- Added checks `ordinal >= 0`, `position >= 0`, `prefix_length >= 0` and
+  `component >= 0`: the Lean fields are `Nat`, and the specification's
+  comments say "dense from 0".
+- Constraint names: PostgreSQL's default names are spelled out
+  (`studies_pkey`, `enrollments_study_id_unit_id_key`, ...) so that the
+  README and the docstrings can name them.
+- lean-pgx is pinned at `a6d8e63`, the commit before its generator started
+  breaking array literals across lines inside structure instances, which
+  the registered Lean release rejects for the multi-column keys of this
+  schema; the reason is stated next to the pin in `MODULE.bazel`.
+- The `specification` column: a `jsonb` object with named keys, rationals as
+  `{"num": "<decimal>", "den": "<decimal>"}`, digests as 64 lowercase
+  hexadecimal digits, naturals as JSON numbers, each closed set by its
+  constructor name, a stake policy as `{"constantGrid": [...]}` or
+  `{"predictable": {"name": ..., "digest": ...}}`, a selection as `"all"` or
+  `{"ratio": ...}`, an allocation as `{"fixed": ...}` or `{"adaptive":
+  ...}`, and `null` for an absent allocation or account, produced by
+  `Savi.Store.Json.encodeStudySpec` and read by `decodeStudySpec`. The
+  round trip `decodeStudySpec_encodeStudySpec` is proved at the
+  `Lean.Json` tree level; the text level (`Lean.Json.compress`,
+  `Lean.Json.parse`, and the key order and whitespace `jsonb` yields) is
+  tested in `store_test` on every fixture specification and in the live
+  test on the text read back from the column. The shipped queries read the
+  keys `design`, `bound`, `alpha`, `minAdmitted`, `maxAdmitted`,
+  `scoreDigest`, `selection`, `allocation`.
+- Rationals in `numeric` columns: `Codec.ratToPair` builds PostgreSQL's
+  base-10000 representation directly (`numericOfInt`, `numericOfNat`) and
+  `Codec.ratOfPair` reads it back by the value formula (`intOfNumeric`),
+  accepting the stripped forms PostgreSQL returns (trailing zero groups
+  dropped, a display scale without a nonzero fractional group) and refusing
+  a fractional or special value; `ratOfPair_ratToPair` is the round trip.
+  Tickets, ordinals, positions and prefix lengths are `bigint` columns and
+  components `integer` columns through `Int64` and `Int32`
+  (`natOfInt64?_ofNat`, `natOfInt32?_ofNat`, `Ticket.ofInt64?_toInt64`).
+- `Decision.vetoed`'s failing names are not stored: the `decision` column
+  holds the specification's four labels. On load the names are rebuilt from
+  the verdicts of the deciding row (`Decision.ofLabel`, `failingOf`): the
+  row's own verdicts, or the terminal evaluation's for a `vetoed` row of a
+  terminal study other than the terminal evaluation, which repeats its
+  decision. The names of a loaded `vetoed` decision are therefore in
+  condition order, the verdict order of the next entry.
+- Verdict order: the `verdicts` table has no order column and the loader
+  reads verdicts by `condition` under the collation `"C"`
+  (`select_verdicts.sql`), the byte order of the names' UTF-8 encoding,
+  which is the code-point order of Lean's `String` comparison; the
+  PostgreSQL runtime orders the submitted verdicts in that order before the
+  transition (`sortVerdicts`), so that the evaluation `evaluate` returns is
+  the row a later load yields whatever the database's default collation,
+  with the failing names of a `vetoed` decision in that order on both
+  sides. The in-memory runtime keeps submission order, so on a study with
+  several conditions whose verdicts are submitted out of name order
+  `Evaluation.verdicts` and the order of the failing names differ between
+  the two runtimes; the live test holds the PostgreSQL runtime under
+  unsorted verdicts to the in-memory runtime under sorted ones, and the
+  evaluation returned to the row `read` and `resume` yield.
+- Row order of the loaded store: where the Runtime speaks of row order, the
+  loader's `order by` clauses decide it: enrollments by `ordinal`,
+  admissions by `position`, scores by `(unit_id, arm)`, exclusions by
+  `unit_id`, evaluations by `(prefix_length, evaluated_at, id)`, components
+  by `component`, verdicts by `condition`, the text columns `unit_id` and
+  `condition` under the collation `"C"` so that the order does not depend
+  on the database's default collation. Under the invariant the first two
+  are the write orders, scores are at most one per unit and arm, and
+  `latestEvaluation` is the row of greatest prefix length as before.
+- The check queries: fifteen of the seventeen predicates are computed in
+  SQL as the set of violating rows (a row per counterexample), the
+  predicate holding exactly when the result is empty; two,
+  `check_specification_digests_recorded.sql` and
+  `check_evaluations_sound.sql`, return the rows the predicate reads,
+  because they need SHA-256 of the canonical encoding and the exact fold,
+  which are not restated in SQL: `checkSql` evaluates
+  `specificationDigestsRecorded` on the study row and `evaluationsSound` on
+  the rebuilt evaluation rows over the loaded enrollments, scores and
+  admissions. The Phase 4 note that those two queries would rebuild the
+  digest and the fold in SQL is superseded. `check_evaluations_absorbing.sql`
+  compares decision labels and, for two `vetoed` rows of a study without a
+  terminal evaluation, the names of their failing verdicts, because a
+  loaded `vetoed` decision carries the failing names of its own verdicts
+  there while every `vetoed` row of a terminal study carries the terminal
+  evaluation's; on a loaded store the query therefore decides exactly the
+  comparison of `Decision` values. `check_evaluations_decided.sql` compares
+  decision labels alone, which on a loaded store is the comparison of
+  `Decision` values, since a row it holds to the decision function carries
+  the failing names of its own verdicts in verdict order, as the decision
+  function computes them. That query and `check_scores_bounded.sql` decide
+  `1 / alpha ≤ e` and `v = clip bound v` by cross-multiplication, which is
+  the Lean predicate for a valid stored specification (`alpha` positive,
+  `bound` nonnegative); the loader refuses a stored specification that
+  fails `StudySpec.validate` as `corrupt` (`specificationOf`), which
+  discharges the Phase 4 obligation `studiesValid` and makes the
+  equivalence hold on every store the loader accepts.
+  `check_valuation_fixed.sql` compares the hexadecimal text in lower case,
+  as `Json.decodeDigest` accepts either case. The Lean predicates on the
+  loaded store (`check`) are the definition, the queries (`checkSql`) the
+  operator's shipped form, and the live test holds the two to each other on
+  every store it builds, on stores corrupted by rows the runtime never
+  writes, and on stores holding `vetoed` rows the runtime never writes,
+  with and without a terminal evaluation.
+- Timestamps: `registered_at` and `evaluated_at` are written by `now()` in
+  the inserts and never read into Lean; the semantic order of rows is the
+  ordinal, position or prefix length, as the specification says.
+- Transactions and concurrency: one transaction per operation on one
+  connection, with `select ... for update` on the study row (`lock_study`)
+  and, for `register`, on the account's row (`lock_budget`) serializing
+  the writers of a study or an account; `resume`, `read`, `check` and
+  `checkSql` run in a `repeatable read read only` transaction, one
+  snapshot. The layer issues `begin`, `commit` and `rollback` itself
+  (`transaction`) rather than through pg-lean's `withTransaction`, whose
+  action returns `Except Pg.Error`, because the failures of this layer
+  after the first write (a typed decode or drift error, a `corrupt` row)
+  are not `Pg.Error`s and must roll the transaction back; a failed
+  `commit` is reported as `Error.transaction "commit"` with its outcome
+  unknown, a failed `rollback` replaces the primary failure only when that
+  was itself a transaction failure.
+- `register` refuses `duplicateStudy` when a study row already has the
+  drawn identity, checked with `lock_study` before the transition, which
+  runs on the loaded account and no study.
+- Additions the transitions and checks need: `select_account_charges.sql`
+  (the sum of an account's charges), `select_budget.sql` and
+  `select_budgets.sql` (the account of `register`; every account, which
+  the two budget predicates read), `lock_study.sql`, `lock_budget.sql`,
+  `insert_error_budget.sql` with `createBudget` (accounts exist before any
+  operation and no operation creates them).
+- `Runtime.evaluate` through the PostgreSQL runtime: `terminal_absorbing`
+  semantics of Phase 4 are kept; the unique key
+  `(study_id, prefix_length, runtime_digest)` is the database's form and
+  the refusal `alreadyEvaluated` the runtime's stricter one, as recorded
+  there; a second row at one prefix length under another build's digest is
+  accepted by the database and refused by the runtime.
+- The identities of the PostgreSQL runtime are drawn from the host's
+  tickets as the in-memory runtime draws them, three per identity for
+  `register`, `evaluate` and `resume` and one per `enroll`, so that both
+  runtimes mint equal identities from equal tickets, which the live test
+  relies on. Identities travel as `uuid` parameters without validation on
+  the Lean side: text that is not a UUID fails through PostgreSQL as
+  `Error.database` (SQLSTATE 22P02) where the in-memory runtime refuses
+  `unknownStudy`, and the rows a study's identity finds are paired with the
+  identity the study row carries (`loadStudy`), so that a request under
+  another spelling of an existing identity loads a self-consistent store
+  and is refused `unknownStudy`. `jsonb` refuses a NUL character inside a
+  string, so a condition name or statement holding one registers in memory
+  and fails through PostgreSQL as `Error.database`. `select_evaluations.sql`
+  breaks a tie on `prefix_length`, possible only across library builds, by
+  `evaluated_at`, so the later row `latestEvaluation` takes on a tie is the
+  later-written one.
+- `Savi.Store.Json` imports `Lean.Data.Json`, so the store, the facade and
+  every consumer link the `Lean` package, which no earlier production layer
+  does; the assurance test accepts it, and the Service layer reuses the
+  encoders.
+- The live test runs the same runner on PostgreSQL 18 (`live_test`) and 17
+  (`live_test_17`); the compatibility test compares the generated contract
+  across both.
+- Statements of the library, not of the specification: the codec round
+  trips `Decimal.nat?_natDigits`, `Decimal.int?_int`,
+  `Decimal.parse?_string`, `Hex.value?_digit`, `Hex.decode_encode`,
+  `Digest.ofByteArray?_bytes`, `Digest.ofHexString?_toHexString`,
+  `Codec.natOfGroups_append`, `Codec.natOfGroups_groups`,
+  `Codec.length_groups_pos`, `Codec.intOfNumeric_mk`,
+  `Codec.intOfNumeric_numericOfNat`, `Codec.intOfNumeric_numericOfInt`,
+  `Codec.ratOfPair_ratToPair`, `Codec.natOfInt64?_ofNat`,
+  `Codec.natOfInt32?_ofNat`, `Ticket.ofInt64?_toInt64`, `Arm.ofDb_toDb`,
+  `Arm.toDb_ofDb`, `Status.ofDb_toDb`, `Status.toDb_ofDb`,
+  `Decision.ofLabel_toLabel`; the JSON round trips of `Savi.Store.Json`
+  (`getObjVal?_mkObj`, `getObjVal?_mkObj_absent`, one `decode_encode`
+  theorem per encoder, `decodeElems_map`, `encodeAllocation_ne_null`,
+  `encodeAccountId_ne_null`, `keys_distinct`, `fields_keys`,
+  `getObjVal?_encodeStudySpec`, `field_decodes`,
+  `decodeStudySpec_encodeStudySpec`); and `terminalMarks_self` and
+  `appended_self` on the rows a transition appends.

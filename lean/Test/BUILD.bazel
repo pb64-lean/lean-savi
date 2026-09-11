@@ -33,6 +33,18 @@ lean_test(
     deps = ["//lean/Savi/Spec:spec"],
 )
 
+# Fixtures of the store's tests: the host, one specification per design, the
+# verdicts and one program per design written against the `Runtime` class,
+# so that the in-memory runtime and the PostgreSQL runtime run the same
+# script. Test-only.
+lean_library(
+    name = "scripts",
+    testonly = True,
+    srcs = ["Scripts.lean"],
+    strip_module_prefix = "lean",
+    deps = ["//lean/Savi/Runtime:runtime"],
+)
+
 # The axiom check: a command that enumerates every public theorem of a layer
 # by name and fails the build of the test unless each depends on no axiom
 # outside propext, Classical.choice and Quot.sound, and unless every public

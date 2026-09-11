@@ -10,6 +10,7 @@ lean_library(
         "//lean/Savi/Core:core",
         "//lean/Savi/Runtime:runtime",
         "//lean/Savi/Spec:spec",
+        "//lean/Savi/Store:store",
         "//lean/Savi/Theory:theory",
     ],
 )

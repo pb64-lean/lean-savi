@@ -156,6 +156,38 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   SHA-256 vector) and `runtime_axioms_test`; the assurance target
   `runtime_assurance`.
 
+- The persistence layer `Savi.Store` over lean-pgx and pg-lean: the schema
+  of specification section 5 as the migrations `sql/migrations/0001` to
+  `0013` (the schema `savi`, its enumerated types, one table per file in
+  dependency order, the trigger functions and triggers, the deferred
+  foreign key), one query per runtime operation and per run-checkable
+  predicate under `sql/queries` with the manifest `queries.json`, and the
+  generated library `SaviDb` (`//lean/Savi/Store:savi_db`); the codecs
+  `Savi.Store.Decimal`, `Hex` and `Codec` (integers as decimal text, bytes
+  as hexadecimal, rationals as `numeric` pairs through PostgreSQL's
+  base-10000 representation, naturals and tickets as `bigint` and `integer`
+  columns, the enumerated columns) with their round trips; the JSON
+  encoding of `StudySpec` in `Savi.Store.Json` with
+  `decodeStudySpec_encodeStudySpec`; `Savi.Store.load`, `loadStudy` and
+  `loadAccount`; `Savi.Store.appended` and `write`; the PostgreSQL runtime
+  `Savi.Store.Postgres` with its `Runtime` instance, one transaction per
+  operation, `createBudget` and `attach`; `Savi.Store.check` and `checkSql`
+  evaluating the seventeen predicates on the loaded store and through the
+  shipped queries; the facade imports the layer. Tests: `store_test` (the
+  codecs on exact rationals and on the stripped forms PostgreSQL returns,
+  the JSON text round trip of every fixture specification, the rows a
+  transition appends, the report of a store), `store_axioms_test`, the
+  assurance target `store_assurance`, the live tests `live_test` and
+  `live_test_17` (the runtime driven end to end through the PostgreSQL
+  store on PostgreSQL 18 and 17 and the in-memory runtime from the same
+  tickets for every design, a study with several conditions evaluated with
+  verdicts submitted out of name order, the reports of the loaded store
+  and of the shipped queries, every refusal, the resumption after a fresh
+  connection, the rules the database enforces by their SQLSTATE, and the
+  shipped queries against the predicates on corrupted stores) and the
+  compatibility test `compat_test` across PostgreSQL 17 and 18; the test
+  scripts `lean/Test/Scripts.lean`.
+
 ### Changed
 
 - `Savi.Rational.sum_map_one` is stated over a list of any type, not only

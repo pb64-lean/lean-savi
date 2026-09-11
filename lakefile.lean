@@ -62,3 +62,24 @@ lean_exe «runtime_test» where
 lean_exe «runtime_axioms_test» where
   srcDir := "lean"
   root := `Savi.Runtime.Test.AxiomsTest
+
+-- `Savi.Store` imports the generated database library `SaviDb`, which the
+-- Bazel rule `lean_pg_library` derives from `sql/migrations` and
+-- `sql/queries` against a transient PostgreSQL, and pg-lean's connection;
+-- the Lake project carries neither, so the nine `Savi.Store` modules, the
+-- shared test scripts and these three executables build under Bazel only.
+lean_lib «Scripts» where
+  srcDir := "lean"
+  roots := #[`Test.Scripts]
+
+lean_exe «store_test» where
+  srcDir := "lean"
+  root := `Savi.Store.Test.StoreTest
+
+lean_exe «store_axioms_test» where
+  srcDir := "lean"
+  root := `Savi.Store.Test.AxiomsTest
+
+lean_exe «live_runner» where
+  srcDir := "lean"
+  root := `Savi.Store.Test.LiveRunner

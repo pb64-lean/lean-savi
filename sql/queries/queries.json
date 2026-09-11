@@ -1,0 +1,629 @@
+{
+  "supportedServerMajors": [
+    17,
+    18
+  ],
+  "select_study.sql": {
+    "leanName": "SelectStudy",
+    "cardinality": "zeroOrOne",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "id",
+        "nullable": false
+      }
+    ]
+  },
+  "select_enrollments.sql": {
+    "leanName": "SelectEnrollments",
+    "cardinality": "many",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "studyId",
+        "nullable": false
+      }
+    ]
+  },
+  "select_scores.sql": {
+    "leanName": "SelectScores",
+    "cardinality": "many",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "studyId",
+        "nullable": false
+      }
+    ]
+  },
+  "select_admissions.sql": {
+    "leanName": "SelectAdmissions",
+    "cardinality": "many",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "studyId",
+        "nullable": false
+      }
+    ]
+  },
+  "select_exclusions.sql": {
+    "leanName": "SelectExclusions",
+    "cardinality": "many",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "studyId",
+        "nullable": false
+      }
+    ]
+  },
+  "select_evaluations.sql": {
+    "leanName": "SelectEvaluations",
+    "cardinality": "many",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "studyId",
+        "nullable": false
+      }
+    ]
+  },
+  "select_evaluation_components.sql": {
+    "leanName": "SelectEvaluationComponents",
+    "cardinality": "many",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "studyId",
+        "nullable": false
+      }
+    ]
+  },
+  "select_verdicts.sql": {
+    "leanName": "SelectVerdicts",
+    "cardinality": "many",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "studyId",
+        "nullable": false
+      }
+    ]
+  },
+  "select_budget.sql": {
+    "leanName": "SelectBudget",
+    "cardinality": "zeroOrOne",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "id",
+        "nullable": false
+      }
+    ]
+  },
+  "select_account_charges.sql": {
+    "leanName": "SelectAccountCharges",
+    "cardinality": "many",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "accountId",
+        "nullable": false
+      }
+    ]
+  },
+  "lock_study.sql": {
+    "leanName": "LockStudy",
+    "cardinality": "zeroOrOne",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "id",
+        "nullable": false
+      }
+    ]
+  },
+  "lock_budget.sql": {
+    "leanName": "LockBudget",
+    "cardinality": "zeroOrOne",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "id",
+        "nullable": false
+      }
+    ]
+  },
+  "insert_study.sql": {
+    "leanName": "InsertStudy",
+    "cardinality": "execute",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "id",
+        "nullable": false
+      },
+      {
+        "position": 2,
+        "name": "specification",
+        "nullable": false
+      },
+      {
+        "position": 3,
+        "name": "specificationDigest",
+        "nullable": false
+      },
+      {
+        "position": 4,
+        "name": "scoreDigest",
+        "nullable": false
+      }
+    ]
+  },
+  "insert_enrollment.sql": {
+    "leanName": "InsertEnrollment",
+    "cardinality": "execute",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "studyId",
+        "nullable": false
+      },
+      {
+        "position": 2,
+        "name": "ordinal",
+        "nullable": false
+      },
+      {
+        "position": 3,
+        "name": "unitId",
+        "nullable": false
+      },
+      {
+        "position": 4,
+        "name": "ticket",
+        "nullable": false
+      },
+      {
+        "position": 5,
+        "name": "selected",
+        "nullable": false
+      },
+      {
+        "position": 6,
+        "name": "arm",
+        "nullable": true
+      },
+      {
+        "position": 7,
+        "name": "propensityNumerator",
+        "nullable": true
+      },
+      {
+        "position": 8,
+        "name": "propensityDenominator",
+        "nullable": true
+      }
+    ]
+  },
+  "insert_score.sql": {
+    "leanName": "InsertScore",
+    "cardinality": "execute",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "studyId",
+        "nullable": false
+      },
+      {
+        "position": 2,
+        "name": "unitId",
+        "nullable": false
+      },
+      {
+        "position": 3,
+        "name": "arm",
+        "nullable": true
+      },
+      {
+        "position": 4,
+        "name": "valueNumerator",
+        "nullable": false
+      },
+      {
+        "position": 5,
+        "name": "valueDenominator",
+        "nullable": false
+      },
+      {
+        "position": 6,
+        "name": "clipped",
+        "nullable": false
+      }
+    ]
+  },
+  "insert_admission.sql": {
+    "leanName": "InsertAdmission",
+    "cardinality": "execute",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "studyId",
+        "nullable": false
+      },
+      {
+        "position": 2,
+        "name": "position",
+        "nullable": false
+      },
+      {
+        "position": 3,
+        "name": "unitId",
+        "nullable": false
+      }
+    ]
+  },
+  "insert_exclusion.sql": {
+    "leanName": "InsertExclusion",
+    "cardinality": "execute",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "studyId",
+        "nullable": false
+      },
+      {
+        "position": 2,
+        "name": "unitId",
+        "nullable": false
+      },
+      {
+        "position": 3,
+        "name": "rule",
+        "nullable": false
+      }
+    ]
+  },
+  "insert_evaluation.sql": {
+    "leanName": "InsertEvaluation",
+    "cardinality": "execute",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "id",
+        "nullable": false
+      },
+      {
+        "position": 2,
+        "name": "studyId",
+        "nullable": false
+      },
+      {
+        "position": 3,
+        "name": "prefixLength",
+        "nullable": false
+      },
+      {
+        "position": 4,
+        "name": "prefixDigest",
+        "nullable": false
+      },
+      {
+        "position": 5,
+        "name": "evidenceNumerator",
+        "nullable": false
+      },
+      {
+        "position": 6,
+        "name": "evidenceDenominator",
+        "nullable": false
+      },
+      {
+        "position": 7,
+        "name": "decision",
+        "nullable": false
+      },
+      {
+        "position": 8,
+        "name": "runtimeDigest",
+        "nullable": false
+      }
+    ]
+  },
+  "insert_evaluation_component.sql": {
+    "leanName": "InsertEvaluationComponent",
+    "cardinality": "execute",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "evaluationId",
+        "nullable": false
+      },
+      {
+        "position": 2,
+        "name": "component",
+        "nullable": false
+      },
+      {
+        "position": 3,
+        "name": "wealthNumerator",
+        "nullable": false
+      },
+      {
+        "position": 4,
+        "name": "wealthDenominator",
+        "nullable": false
+      }
+    ]
+  },
+  "insert_verdict.sql": {
+    "leanName": "InsertVerdict",
+    "cardinality": "execute",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "evaluationId",
+        "nullable": false
+      },
+      {
+        "position": 2,
+        "name": "condition",
+        "nullable": false
+      },
+      {
+        "position": 3,
+        "name": "holds",
+        "nullable": false
+      },
+      {
+        "position": 4,
+        "name": "inputsDigest",
+        "nullable": false
+      }
+    ]
+  },
+  "insert_error_budget.sql": {
+    "leanName": "InsertErrorBudget",
+    "cardinality": "execute",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "id",
+        "nullable": false
+      },
+      {
+        "position": 2,
+        "name": "boundNumerator",
+        "nullable": false
+      },
+      {
+        "position": 3,
+        "name": "boundDenominator",
+        "nullable": false
+      }
+    ]
+  },
+  "insert_charge.sql": {
+    "leanName": "InsertCharge",
+    "cardinality": "execute",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "accountId",
+        "nullable": false
+      },
+      {
+        "position": 2,
+        "name": "studyId",
+        "nullable": false
+      },
+      {
+        "position": 3,
+        "name": "alphaNumerator",
+        "nullable": false
+      },
+      {
+        "position": 4,
+        "name": "alphaDenominator",
+        "nullable": false
+      }
+    ]
+  },
+  "mark_terminal.sql": {
+    "leanName": "MarkTerminal",
+    "cardinality": "execute",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "id",
+        "nullable": false
+      },
+      {
+        "position": 2,
+        "name": "terminalEvaluation",
+        "nullable": false
+      }
+    ]
+  },
+  "check_enrollments_dense.sql": {
+    "leanName": "CheckEnrollmentsDense",
+    "cardinality": "many",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "studyId",
+        "nullable": false
+      }
+    ]
+  },
+  "check_admissions_dense.sql": {
+    "leanName": "CheckAdmissionsDense",
+    "cardinality": "many",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "studyId",
+        "nullable": false
+      }
+    ]
+  },
+  "check_admissions_scored.sql": {
+    "leanName": "CheckAdmissionsScored",
+    "cardinality": "many",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "studyId",
+        "nullable": false
+      }
+    ]
+  },
+  "check_valuation_fixed.sql": {
+    "leanName": "CheckValuationFixed",
+    "cardinality": "many",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "studyId",
+        "nullable": false
+      }
+    ]
+  },
+  "check_arms_from_tickets.sql": {
+    "leanName": "CheckArmsFromTickets",
+    "cardinality": "many",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "studyId",
+        "nullable": false
+      }
+    ]
+  },
+  "check_propensities_within_floor.sql": {
+    "leanName": "CheckPropensitiesWithinFloor",
+    "cardinality": "many",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "studyId",
+        "nullable": false
+      }
+    ]
+  },
+  "check_propensities_on_grid.sql": {
+    "leanName": "CheckPropensitiesOnGrid",
+    "cardinality": "many",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "studyId",
+        "nullable": false
+      }
+    ]
+  },
+  "check_selection_recorded.sql": {
+    "leanName": "CheckSelectionRecorded",
+    "cardinality": "many",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "studyId",
+        "nullable": false
+      }
+    ]
+  },
+  "check_inputs_complete.sql": {
+    "leanName": "CheckInputsComplete",
+    "cardinality": "many",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "studyId",
+        "nullable": false
+      }
+    ]
+  },
+  "check_admitted_not_excluded.sql": {
+    "leanName": "CheckAdmittedNotExcluded",
+    "cardinality": "many",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "studyId",
+        "nullable": false
+      }
+    ]
+  },
+  "check_evaluations_absorbing.sql": {
+    "leanName": "CheckEvaluationsAbsorbing",
+    "cardinality": "many",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "studyId",
+        "nullable": false
+      }
+    ]
+  },
+  "check_evaluations_decided.sql": {
+    "leanName": "CheckEvaluationsDecided",
+    "cardinality": "many",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "studyId",
+        "nullable": false
+      }
+    ]
+  },
+  "check_scores_bounded.sql": {
+    "leanName": "CheckScoresBounded",
+    "cardinality": "many",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "studyId",
+        "nullable": false
+      }
+    ]
+  },
+  "check_evaluations_sound.sql": {
+    "leanName": "CheckEvaluationsSound",
+    "cardinality": "many",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "studyId",
+        "nullable": false
+      }
+    ]
+  },
+  "check_specification_digests_recorded.sql": {
+    "leanName": "CheckSpecificationDigestsRecorded",
+    "cardinality": "exactlyOne",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "studyId",
+        "nullable": false
+      }
+    ]
+  },
+  "check_budgets_distinct.sql": {
+    "leanName": "CheckBudgetsDistinct",
+    "cardinality": "many",
+    "parameters": []
+  },
+  "check_budgets_nonneg.sql": {
+    "leanName": "CheckBudgetsNonneg",
+    "cardinality": "many",
+    "parameters": []
+  },
+  "select_budgets.sql": {
+    "leanName": "SelectBudgets",
+    "cardinality": "many",
+    "parameters": []
+  }
+}

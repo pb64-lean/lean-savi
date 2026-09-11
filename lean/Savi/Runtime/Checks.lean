@@ -110,8 +110,11 @@ def evaluationsAbsorbing (st : Store) (id : StudyId) : Bool :=
 prefix by length and digest, its evidence is the mean of its components and,
 under a constant grid, its components are the component wealths after that
 prefix under the grid's rules; a predictable policy's rules are the host's,
-not stored, so its components are not rechecked. Evaluated by
-`sql/queries/check_evaluations_sound.sql`. -/
+not stored, so its components are not rechecked. Evaluated on a persisted
+store by `Savi.Store.checkSql` on the rows
+`sql/queries/check_evaluations_sound.sql` returns, the evaluation rows with
+their components, because the digest of the canonical encoding and the
+exact fold are not restated in SQL. -/
 def evaluationsSound (st : Store) (s : Study) : Bool :=
   let pre := inputs st s
   (st.evaluations s.id).all fun e =>
@@ -126,10 +129,14 @@ def evaluationsSound (st : Store) (s : Study) : Bool :=
 
 /-- The study row an identity finds has as its `specification_digest` the
 digest of its registered specification, and an identity that finds no study
-row has no evaluation. Evaluated by
-`sql/queries/check_specification_digests_recorded.sql`, whose obligation is
-to rebuild the canonical encoding and the SHA-256 of the registered
-specification, as `check_evaluations_sound.sql` must for a prefix. -/
+row has no evaluation. Evaluated on a persisted store by
+`Savi.Store.checkSql` on the row
+`sql/queries/check_specification_digests_recorded.sql` returns, the study
+row with the count of its evaluations, because the canonical encoding and
+the SHA-256 of the registered specification are not restated in SQL;
+`Savi.Store.checkSql` refuses an identity that finds no study row, so on a
+persisted store the second clause is discharged by the foreign key
+`evaluations_study_id_fkey`. -/
 def specificationDigestsRecorded (st : Store) (id : StudyId) : Bool :=
   match st.study id with
   | some s => Decidable.decide (s.specificationDigest = specificationDigest s.specification)

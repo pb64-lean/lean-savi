@@ -1,0 +1,681 @@
+import Savi.Store.Check
+import Test.Scripts
+
+/-!
+The live test of the PostgreSQL store: given a fresh database and the
+ordered migrations, replays the migrations, attaches the generated contract
+and drives the runtime end to end for each design through the PostgreSQL
+store and, from the same tickets, through the in-memory runtime, asserting
+the same results on exact rationals; that the report of the loaded store
+equals the in-memory report, that the shipped queries agree with it and that
+every predicate holds; every refusal, with nothing written; the resumption
+after a fresh connection; the rules the database enforces, by their
+SQLSTATE; and, on stores corrupted by rows the runtime never writes, that the
+shipped queries agree with the predicates and that the corrupted predicate
+fails. A study with three conditions evaluated with verdicts submitted out
+of name order holds the evaluation `evaluate` returns to the row `read` and
+`resume` yield. Every failed assertion is printed and the process exits
+nonzero.
+-/
+
+namespace Savi.Store.LiveRunner
+
+open Std.Async
+open SaviDb.Queries
+
+/-- The URL of the fresh database and the migrations, in order. -/
+structure Options where
+  /-- The connection URL. -/
+  url : String
+  /-- The migration files, in order. -/
+  migrations : Array String
+
+/-- The usage line. -/
+def usage : String := "usage: live_runner --url URL --migration PATH [--migration PATH ...]"
+
+/-- Parses the migration arguments. -/
+def parseMigrations (url : String) (paths : Array String) : List String → Except String Options
+  | [] => if paths.isEmpty then .error usage else .ok { url := url, migrations := paths }
+  | "--migration" :: path :: rest => parseMigrations url (paths.push path) rest
+  | _ => .error usage
+
+/-- Parses the arguments. -/
+def parseOptions : List String → Except String Options
+  | "--url" :: url :: rest => parseMigrations url #[] rest
+  | _ => .error usage
+
+/-- The ticket source of the in-memory runtime: scripted values first, then
+a counter. -/
+abbrev Tickets := StateM (List Nat × Nat)
+
+/-- One draw from a ticket state. -/
+def drawFrom : List Nat × Nat → Ticket × (List Nat × Nat)
+  | (t :: rest, counter) => (⟨t % 2 ^ 53, Nat.mod_lt _ (by decide)⟩, (rest, counter))
+  | ([], counter) => (⟨counter % 2 ^ 53, Nat.mod_lt _ (by decide)⟩, ([], counter + 1))
+
+instance : TicketSource Tickets where
+  draw := do
+    let (t, s) := drawFrom (← get)
+    set s
+    pure t
+
+/-- The in-memory runtime over the test ticket source. -/
+abbrev Mem := InMemory Rat Tickets
+
+/-- Scripts the next tickets of the in-memory runtime. -/
+def memScript (l : List Nat) : Mem Unit :=
+  monadLift (modify (fun (p : List Nat × Nat) => (l, p.2)) : Tickets Unit)
+
+/-- The connection, the shared ticket state and the failures. -/
+structure Ctx where
+  /-- The raw connection. -/
+  raw : Pg.Connection
+  /-- The checked connection. -/
+  conn : Conn
+  /-- The ticket state both runtimes draw from. -/
+  tickets : IO.Ref (List Nat × Nat)
+  /-- The failed assertions. -/
+  failures : IO.Ref (Array String)
+
+/-- The environment of the PostgreSQL runtime under a host. -/
+def Ctx.env (ctx : Ctx) (host : Host Rat) : Env Rat :=
+  { host := host
+    conn := ctx.conn
+    draw := do
+      let (t, s) := drawFrom (← ctx.tickets.get)
+      ctx.tickets.set s
+      pure t }
+
+/-- Scripts the next tickets of the PostgreSQL runtime. -/
+def pgScript (ctx : Ctx) (l : List Nat) : Postgres Rat Unit :=
+  monadLift (ctx.tickets.modify (fun p => (l, p.2)) : IO Unit)
+
+/-- Records a failed assertion. -/
+def fail (ctx : Ctx) (message : String) : Async Unit := ctx.failures.modify (·.push message)
+
+/-- Records `name` as failed unless `ok`. -/
+def assert (ctx : Ctx) (name : String) (ok : Bool) : Async Unit := unless ok do fail ctx name
+
+/-- Records `name` as failed unless `actual` equals `expected`. -/
+def assertEq {α : Type} [BEq α] [Repr α] (ctx : Ctx) (name : String) (actual expected : α) :
+    Async Unit :=
+  unless actual == expected do
+    fail ctx s!"{name}: expected {repr expected}, got {repr actual}"
+
+/-- Runs a program in memory from `st` under `host`, its counter starting
+where the shared ticket state stands, and the same program through
+PostgreSQL, which advances the shared state. -/
+def runBoth {α : Type} (ctx : Ctx) (host : Host Rat) (st : Store) (mem : Mem α)
+    (pg : Postgres Rat α) : Async (Except Savi.Error (α × Store) × Except Error α) := do
+  let (_, counter) ← ctx.tickets.get
+  let memResult := (InMemory.run mem host st).run' ([], counter)
+  let pgResult ← pg.run (ctx.env host)
+  pure (memResult, pgResult)
+
+/-- Runs a program both ways and asserts the same result, returning it with
+the in-memory store after it. -/
+def both {α : Type} [BEq α] [Repr α] (ctx : Ctx) (name : String) (host : Host Rat) (st : Store)
+    (mem : Mem α) (pg : Postgres Rat α) : Async (Option (α × Store)) := do
+  match ← runBoth ctx host st mem pg with
+  | (.ok (a, st'), .ok b) =>
+    assertEq ctx name b a
+    pure (some (a, st'))
+  | (.error e, _) =>
+    fail ctx s!"{name}: refused in memory with {repr e}"
+    pure none
+  | (_, .error e) =>
+    fail ctx s!"{name}: failed through PostgreSQL with {repr e}"
+    pure none
+
+/-- Runs a refusal both ways and asserts the expected refusal on each side
+and, for a refusal addressing a study, that the study reads the same after
+it: nothing was written. -/
+def refused (ctx : Ctx) (host : Host Rat) (st : Store) (observe : Option StudyId)
+    (r : Scripts.Refusal) : Async Unit := do
+  match ← runBoth ctx host st (r.program Mem memScript) (r.program (Postgres Rat) (pgScript ctx)) with
+  | (.error e, .error e') =>
+    assertEq ctx s!"refusal: {r.name} in memory" e r.expected
+    assertEq ctx s!"refusal: {r.name} through PostgreSQL" e'.refused? (some r.expected)
+  | (.ok _, _) => fail ctx s!"refusal: {r.name} succeeded in memory"
+  | (_, .ok _) => fail ctx s!"refusal: {r.name} succeeded through PostgreSQL"
+  if let some id := observe then
+    let _ ← both ctx s!"refusal: {r.name}: nothing written" host st (Runtime.read id)
+      (Runtime.read id)
+
+/-- Runs stages of refusals: each setup both ways from the store so far,
+then its refusals on the study it yields; returns the in-memory store after
+the setups. -/
+def runStages (ctx : Ctx) (host : Host Rat) (st : Store) (id : StudyId)
+    (stages : List Scripts.Stage) : Async Store := do
+  let mut st := st
+  let mut current := id
+  for stage in stages do
+    match ← both ctx s!"stage: {stage.name}" host st (stage.setup Mem current memScript)
+        (stage.setup (Postgres Rat) current (pgScript ctx)) with
+    | none => pure ()
+    | some (next, st') =>
+      st := st'
+      current := next
+      for r in stage.refusals next do
+        refused ctx host st (some next) r
+  pure st
+
+/-- Runs a program through PostgreSQL only. -/
+def pgOnly {α : Type} (ctx : Ctx) (name : String) (pg : Postgres Rat α) : Async (Option α) := do
+  match ← pg.run (ctx.env Scripts.host) with
+  | .ok a => pure (some a)
+  | .error e =>
+    fail ctx s!"{name}: failed through PostgreSQL with {repr e}"
+    pure none
+
+/-- Asserts that the report of the loaded store equals the in-memory report,
+that the shipped queries agree with it, that every predicate holds, and
+that the specification column decodes to the registered specification. -/
+def reports (ctx : Ctx) (name : String) (st : Store) (id : StudyId) : Async Unit := do
+  match st.study id with
+  | none => fail ctx s!"{name}: no study in memory"
+  | some s =>
+    let mem := Report.ofStore st s
+    match ← (check ctx.conn id).run, ← (checkSql ctx.conn id).run with
+    | .ok lean, .ok sql =>
+      assertEq ctx s!"{name}: report of the loaded store" lean mem
+      assertEq ctx s!"{name}: report of the shipped queries" sql lean
+      assert ctx s!"{name}: every predicate holds" lean.all
+    | .error e, _ => fail ctx s!"{name}: check failed with {repr e}"
+    | _, .error e => fail ctx s!"{name}: checkSql failed with {repr e}"
+    match ← (load ctx.conn id).run with
+    | .ok loaded =>
+      assertEq ctx s!"{name}: specification column" ((loaded.study id).map (·.specification))
+        (some s.specification)
+    | .error e => fail ctx s!"{name}: load failed with {repr e}"
+
+/-- Asserts that the shipped queries agree with the predicates on a study
+and that the named predicate has the expected value. -/
+def agree (ctx : Ctx) (name : String) (id : StudyId) (field : Report → Bool) (expected : Bool) :
+    Async Unit := do
+  match ← (check ctx.conn id).run, ← (checkSql ctx.conn id).run with
+  | .ok lean, .ok sql =>
+    assertEq ctx s!"corrupt: {name}: shipped queries agree" sql lean
+    assertEq ctx s!"corrupt: {name}: predicate" (field lean) expected
+  | .error e, _ => fail ctx s!"corrupt: {name}: check failed with {repr e}"
+  | _, .error e => fail ctx s!"corrupt: {name}: checkSql failed with {repr e}"
+
+/-- Asserts that the shipped queries agree with the predicates on a study
+and that the named predicate fails. -/
+def corrupted (ctx : Ctx) (name : String) (id : StudyId) (field : Report → Bool) : Async Unit :=
+  agree ctx name id field false
+
+/-- Executes a statement that must succeed. -/
+def exec (ctx : Ctx) (name : String) (sql : String) : Async Unit := do
+  match ← ctx.raw.exec sql with
+  | .ok _ => pure ()
+  | .error e => fail ctx s!"{name}: {repr e}"
+
+/-- Executes a statement that must fail with the SQLSTATE. -/
+def expectSqlState (ctx : Ctx) (name : String) (sql : String) (code : String) : Async Unit := do
+  match ← ctx.raw.exec sql with
+  | .ok _ => fail ctx s!"{name}: the statement succeeded"
+  | .error e => assertEq ctx name e.sqlState? (some code)
+
+/-- A `bytea` literal of a digest. -/
+def bytea (d : Digest) : String := s!"decode('{d.toHexString}', 'hex')"
+
+/-- The literal of the all-zero digest. -/
+def zeros : String := bytea Scripts.digest0
+
+/-- What the scored program left: its outcome and the in-memory store. -/
+structure Scored where
+  /-- The outcome. -/
+  out : Scripts.ScoredOutcome
+  /-- The in-memory store. -/
+  st : Store
+
+/-- The scored study, its assertions on exact rationals, its reports and its
+refusals. -/
+def scoredSection (ctx : Ctx) : Async (Option Scored) := do
+  let some (out, st) ← both ctx "scored" Scripts.host (Store.initial [])
+      (Scripts.scored Mem) (Scripts.scored (Postgres Rat)) | pure none
+  assertEq ctx "scored: admissions" out.admitted [none, none, none]
+  assertEq ctx "scored: first components" out.e1.components [2, 3 / 2]
+  assertEq ctx "scored: first evidence" out.e1.evidence (7 / 4)
+  assertEq ctx "scored: first decision" out.e1.decision .continue
+  assertEq ctx "scored: first prefix digest" out.e1.prefixDigest (digest [.scored 2])
+  assertEq ctx "scored: resume equals the stored evaluation" out.resumed1 out.e1
+  assertEq ctx "scored: resume after an admission continues" out.resumed2.components [3, 15 / 8]
+  assertEq ctx "scored: resume after an admission decides nothing" out.resumed2.decision .continue
+  assertEq ctx "scored: second components" out.e2.components [3, 15 / 8]
+  assertEq ctx "scored: second evidence" out.e2.evidence (39 / 16)
+  assertEq ctx "scored: second decision" out.e2.decision .rejectNull
+  assertEq ctx "scored: third repeats the terminal decision" out.e3.decision .rejectNull
+  assertEq ctx "scored: third components" out.e3.components [3 / 2, 45 / 32]
+  assertEq ctx "scored: third verdicts stored verbatim" out.e3.verdicts Scripts.fails
+  assertEq ctx "scored: resume after the terminal decision" out.resumed3 out.e3
+  assertEq ctx "scored: study terminal" out.view.study.status .terminal
+  assertEq ctx "scored: terminal evaluation" out.view.study.terminalEvaluation (some out.e2.id)
+  assertEq ctx "scored: clipped score stored" (out.view.scores.map (·.value)) [2, 1, -1]
+  assertEq ctx "scored: clipped flag" (out.view.scores.map (·.clipped)) [true, false, false]
+  assertEq ctx "scored: evaluations" out.view.evaluations.length 3
+  assertEq ctx "scored: runtime digest" out.e2.runtimeDigest runtimeDigest
+  reports ctx "scored" st out.id
+  let st ← runStages ctx Scripts.host st out.id Scripts.scoredStages
+  reports ctx "scored: after the stages" st out.id
+  pure (some ⟨out, st⟩)
+
+/-- The vetoed, exhausted, paired, assigned, allocation and predictable
+studies with their assertions and reports. -/
+def designSections (ctx : Ctx) : Async Unit := do
+  if let some ((id, e), st) ← both ctx "veto" Scripts.host (Store.initial [])
+      (Scripts.veto Mem) (Scripts.veto (Postgres Rat)) then
+    assertEq ctx "veto: decision" e.decision (.vetoed ["c1"])
+    assertEq ctx "veto: evidence" e.evidence (25 / 8)
+    reports ctx "veto" st id
+  if let some ((id, e2, e3), st) ← both ctx "exhausted" Scripts.host (Store.initial [])
+      (Scripts.exhausted Mem) (Scripts.exhausted (Postgres Rat)) then
+    assertEq ctx "exhausted: continue below the maximum" e2.decision .continue
+    assertEq ctx "exhausted: decision at the maximum" e3.decision .exhausted
+    reports ctx "exhausted" st id
+  if let some (out, st) ← both ctx "paired" Scripts.host (Store.initial [])
+      (Scripts.paired Mem) (Scripts.paired (Postgres Rat)) then
+    assertEq ctx "paired: admissions" out.admitted [none, some "negative", some "late"]
+    assertEq ctx "paired: candidate score clipped" (out.view.scores.map (·.value))
+      [0, 2, -1, 2, 0, 1, 0, 1]
+    assertEq ctx "paired: exclusions" (out.view.exclusions.map fun x => (x.unit.value, x.rule))
+      [("u2", "negative"), ("u3", "late")]
+    assertEq ctx "paired: admitted units" (out.view.admissions.map (·.unit.value)) ["u1", "u4"]
+    assertEq ctx "paired: evidence" out.e.evidence (39 / 16)
+    assertEq ctx "paired: decision" out.e.decision .rejectNull
+    assertEq ctx "paired: excluded unit reported again" out.again (some "negative")
+    reports ctx "paired" st out.id
+  if let some (out, st) ← both ctx "assigned" Scripts.host (Store.initial [])
+      (Scripts.assigned Mem memScript) (Scripts.assigned (Postgres Rat) (pgScript ctx)) then
+    let p : Rat := 6004799503160661 / 9007199254740992
+    assertEq ctx "assigned: first propensity" out.en1.propensity (some (1 / 2))
+    assertEq ctx "assigned: first arm" out.en1.arm (some .candidate)
+    assertEq ctx "assigned: first evidence" out.e1.evidence 2
+    assertEq ctx "assigned: second propensity" out.en2.propensity (some p)
+    assertEq ctx "assigned: second arm" out.en2.arm (some .baseline)
+    assertEq ctx "assigned: second ticket" out.en2.ticket.value (2 ^ 53 - 1)
+    assertEq ctx "assigned: second evidence" out.e2.evidence 1
+    reports ctx "assigned" st out.id
+  if let some ((a, b, en1, en2), st) ← both ctx "allocation" Scripts.host (Store.initial [])
+      (Scripts.allocation Mem memScript) (Scripts.allocation (Postgres Rat) (pgScript ctx)) then
+    assertEq ctx "allocation: scored records no arm" en1.arm none
+    assertEq ctx "allocation: paired records the arm" en2.arm (some .candidate)
+    assertEq ctx "allocation: paired records the propensity" en2.propensity (some (1 / 2))
+    reports ctx "allocation: scored" st a
+    reports ctx "allocation: paired" st b
+  if let some ((id, e), st) ← both ctx "predictable" Scripts.host (Store.initial [])
+      (Scripts.predictable Mem) (Scripts.predictable (Postgres Rat)) then
+    assertEq ctx "predictable: components" e.components [15 / 8]
+    assertEq ctx "predictable: evidence" e.evidence (15 / 8)
+    reports ctx "predictable" st id
+
+/-- The conditions study: through PostgreSQL the verdicts submitted out of
+name order are stored and returned in code-point order, the failing names
+of the decision with them, and the evaluation returned is the row `read`
+and `resume` yield; in memory with the verdicts submitted in that order the
+outcome is the same, and with the verdicts as submitted the in-memory
+runtime keeps submission order. -/
+def conditionsSection (ctx : Ctx) : Async Unit := do
+  match ← runBoth ctx Scripts.host (Store.initial [])
+      (Scripts.conditions Mem Scripts.sortedVerdicts)
+      (Scripts.conditions (Postgres Rat) Scripts.mixedVerdicts) with
+  | (.ok (mem, st), .ok pg) =>
+    assertEq ctx "conditions: unsorted verdicts through PostgreSQL equal sorted verdicts in memory"
+      pg mem
+    assertEq ctx "conditions: verdicts in code-point order" pg.e.verdicts Scripts.sortedVerdicts
+    assertEq ctx "conditions: the runtime's order" (sortVerdicts Scripts.mixedVerdicts)
+      Scripts.sortedVerdicts
+    assertEq ctx "conditions: decision" pg.e.decision (.vetoed ["a-2", "a2"])
+    assertEq ctx "conditions: read yields the returned evaluation" pg.view.evaluations [pg.e]
+    assertEq ctx "conditions: resume yields the returned evaluation" pg.resumed pg.e
+    assertEq ctx "conditions: study terminal" pg.view.study.terminalEvaluation (some pg.e.id)
+    reports ctx "conditions" st mem.id
+  | (.error e, _) => fail ctx s!"conditions: refused in memory with {repr e}"
+  | (_, .error e) => fail ctx s!"conditions: failed through PostgreSQL with {repr e}"
+  let (_, counter) ← ctx.tickets.get
+  match (InMemory.run (Scripts.conditions Mem Scripts.mixedVerdicts) Scripts.host
+      (Store.initial [])).run' ([], counter) with
+  | .ok (mem, _) =>
+    assertEq ctx "conditions: memory keeps submission order" mem.e.verdicts Scripts.mixedVerdicts
+    assertEq ctx "conditions: memory names in submission order" mem.e.decision
+      (.vetoed ["a2", "a-2"])
+  | .error e => fail ctx s!"conditions: refused in memory with {repr e}"
+
+/-- The refusals on a fresh store, the stages on a ratio study and the
+refusals under the other host. -/
+def refusalSections (ctx : Ctx) : Async Unit := do
+  for r in Scripts.freshRefusals do
+    refused ctx Scripts.host (Store.initial []) none r
+  refused ctx { Scripts.host with stakeRule := none } (Store.initial []) none
+    ⟨"no stake rule supplied", fun _ _ _ _ => do let _ ← Runtime.register Scripts.predictableSpec,
+      .stakeRuleMismatch⟩
+  refused ctx { Scripts.host with stakeRule := some ⟨Scripts.digest1, []⟩ } (Store.initial []) none
+    ⟨"stake rule without a component",
+      fun _ _ _ _ => do let _ ← Runtime.register Scripts.predictableSpec, .stakeRuleMismatch⟩
+  let some (id, st) ← both ctx "ratio" Scripts.host (Store.initial [])
+      (Runtime.register Scripts.ratioSpec) (Runtime.register Scripts.ratioSpec) | pure ()
+  let st ← runStages ctx Scripts.host st id Scripts.ratioStages
+  for r in Scripts.hostRefusals id do
+    refused ctx Scripts.otherHost st (some id) r
+  reports ctx "ratio" st id
+  let some (twin, st) ← both ctx "twin" Scripts.host st
+      (do memScript [2 ^ 52 + 1, 2 ^ 52 + 2, 2 ^ 52 + 3]; Runtime.register Scripts.scoredSpec)
+      (do pgScript ctx [2 ^ 52 + 1, 2 ^ 52 + 2, 2 ^ 52 + 3]; Runtime.register Scripts.scoredSpec) | pure ()
+  refused ctx Scripts.host st (some twin) ⟨"duplicate study",
+    fun _ _ _ script => do script [2 ^ 52 + 1, 2 ^ 52 + 2, 2 ^ 52 + 3]; let _ ← Runtime.register Scripts.scoredSpec,
+    .duplicateStudy⟩
+
+/-- The error budget: the account is created, two studies charge it and a
+third is refused. -/
+def budgetSection (ctx : Ctx) : Async Unit := do
+  match ← (createBudget ctx.conn ⟨Scripts.account, 1 / 10⟩).run with
+  | .error e => fail ctx s!"budget: creating the account failed with {repr e}"
+  | .ok () => pure ()
+  let some ((a, b), st) ← both ctx "budget" Scripts.host (Store.initial Scripts.budgets)
+      (Scripts.budget Mem) (Scripts.budget (Postgres Rat)) | pure ()
+  assertEq ctx "budget: charged" (st.charged Scripts.account) (1 / 10)
+  for r in Scripts.budgetRefusals do
+    refused ctx Scripts.host st none r
+  reports ctx "budget: first" st a
+  reports ctx "budget: second" st b
+  expectSqlState ctx "database: second charge of a study"
+    s!"insert into savi.error_budget_charges (account_id, study_id, alpha_numerator, alpha_denominator) values ('account', '{a.value}', 1, 20)"
+    "23505"
+
+/-- The direct study, whose outcome the fresh connection resumes. -/
+def directSection (ctx : Ctx) : Async (Option ((StudyId × Evaluation × StudyView) × Store)) := do
+  let some (out, st) ← both ctx "direct" Scripts.host (Store.initial [])
+      (Scripts.direct Mem) (Scripts.direct (Postgres Rat)) | pure none
+  let (id, e, view) := out
+  assertEq ctx "direct: components" e.components [3 / 2, 3 / 2]
+  assertEq ctx "direct: evidence" e.evidence (3 / 2)
+  assertEq ctx "direct: values stored as is" (view.scores.map (·.value)) [3, 1 / 2]
+  reports ctx "direct" st id
+  pure (some (out, st))
+
+/-- After a fresh connection: the resumption equals the stored evaluation,
+a further admission is evaluated by continuing the stored row, and the read
+view agrees. -/
+def freshSection (ctx : Ctx) (direct : (StudyId × Evaluation × StudyView) × Store) : Async Unit := do
+  let ((id, e, _), st) := direct
+  let some (resumed, _) ← both ctx "fresh: resume" Scripts.host st
+      (Runtime.resume id) (Runtime.resume id) | pure ()
+  assertEq ctx "fresh: resume equals the stored evaluation" resumed e
+  let some (e', st') ← both ctx "fresh: evaluate" Scripts.host st
+      (do let _ ← Scripts.admitScored id "u3" 1; Runtime.evaluate id Scripts.holds)
+      (do let _ ← Scripts.admitScored id "u3" 1; Runtime.evaluate id Scripts.holds) | pure ()
+  assertEq ctx "fresh: continued components" e'.components
+    (Scripts.directSpec.evaluate Scripts.directSpec.stakes.rules
+      [.direct 3, .direct (1 / 2), .direct 1])
+  assertEq ctx "fresh: continued evidence" e'.evidence (3 / 2)
+  let some _ ← both ctx "fresh: read" Scripts.host st' (Runtime.read id) (Runtime.read id) | pure ()
+  reports ctx "fresh" st' id
+
+/-- The rules the database enforces, each refused with its SQLSTATE. -/
+def databaseSection (ctx : Ctx) (scored : Scored) : Async Unit := do
+  let id := scored.out.id.value
+  let some _ ← pgOnly ctx "database: enroll a unit for the raw scores"
+      (Runtime.enroll scored.out.id (Scripts.unit "raw1") Scripts.plain) | pure ()
+  expectSqlState ctx "database: zero denominator"
+    s!"insert into savi.scores (study_id, unit_id, arm, value_numerator, value_denominator, clipped) values ('{id}', 'raw1', null, 1, 0, false)"
+    "23514"
+  expectSqlState ctx "database: negative denominator"
+    s!"insert into savi.scores (study_id, unit_id, arm, value_numerator, value_denominator, clipped) values ('{id}', 'raw1', null, 1, -1, false)"
+    "23514"
+  expectSqlState ctx "database: NaN denominator"
+    s!"insert into savi.scores (study_id, unit_id, arm, value_numerator, value_denominator, clipped) values ('{id}', 'raw1', null, 1, 'NaN', false)"
+    "23514"
+  expectSqlState ctx "database: infinite denominator"
+    s!"insert into savi.scores (study_id, unit_id, arm, value_numerator, value_denominator, clipped) values ('{id}', 'raw1', null, 1, 'Infinity', false)"
+    "23514"
+  expectSqlState ctx "database: arm without a propensity"
+    s!"insert into savi.enrollments (study_id, ordinal, unit_id, ticket, selected, arm, propensity_numerator, propensity_denominator) values ('{id}', 100, 'raw2', 0, true, 'candidate', null, null)"
+    "23514"
+  expectSqlState ctx "database: propensity without an arm"
+    s!"insert into savi.enrollments (study_id, ordinal, unit_id, ticket, selected, arm, propensity_numerator, propensity_denominator) values ('{id}', 100, 'raw2', 0, true, null, 1, 2)"
+    "23514"
+  expectSqlState ctx "database: zero propensity denominator"
+    s!"insert into savi.enrollments (study_id, ordinal, unit_id, ticket, selected, arm, propensity_numerator, propensity_denominator) values ('{id}', 100, 'raw2', 0, true, 'candidate', 1, 0)"
+    "23514"
+  expectSqlState ctx "database: ticket beyond the space"
+    s!"insert into savi.enrollments (study_id, ordinal, unit_id, ticket, selected, arm, propensity_numerator, propensity_denominator) values ('{id}', 100, 'raw2', 9007199254740992, true, null, null, null)"
+    "23514"
+  expectSqlState ctx "database: second evaluation at a prefix length"
+    s!"insert into savi.evaluations (id, study_id, prefix_length, prefix_digest, evidence_numerator, evidence_denominator, decision, runtime_digest, evaluated_at) values (gen_random_uuid(), '{id}', 1, {zeros}, 1, 1, 'continue', {bytea runtimeDigest}, now())"
+    "23505"
+  expectSqlState ctx "database: admission of a unit not enrolled"
+    s!"insert into savi.admissions (study_id, position, unit_id) values ('{id}', 9, 'nobody')"
+    "23503"
+  expectSqlState ctx "database: update of an enrollment"
+    s!"update savi.enrollments set selected = selected where study_id = '{id}'"
+    "23000"
+  expectSqlState ctx "database: update of a specification"
+    s!"update savi.studies set specification = '\{}' where id = '{id}'"
+    "23000"
+  expectSqlState ctx "database: status of a terminal study"
+    s!"update savi.studies set status = 'active', terminal_evaluation = null where id = '{id}'"
+    "23000"
+  expectSqlState ctx "database: study registered terminal"
+    s!"insert into savi.studies (id, specification, specification_digest, score_digest, status, terminal_evaluation, registered_at) values (gen_random_uuid(), '\{}', {zeros}, {zeros}, 'terminal', null, now())"
+    "23514"
+  match ← (DbM.query (MarkTerminal.run ctx.conn
+      { id, terminalEvaluation := scored.out.e2.id.value })).run with
+  | .ok result => assertEq ctx "database: mark_terminal a second time" result.tag "UPDATE 0"
+  | .error e => fail ctx s!"database: mark_terminal failed with {repr e}"
+
+/-- A study registered through PostgreSQL only, for corruption. -/
+def fresh (ctx : Ctx) (name : String) (spec : StudySpec) : Async (Option StudyId) :=
+  pgOnly ctx s!"corrupt: {name}: registration" (Runtime.register spec)
+
+/-- An enrollment row inserted raw. -/
+def rawEnrollment (id : StudyId) (ordinal : Nat) (unit : String) (ticket : Nat) (selected : Bool)
+    (arm num den : String) : String :=
+  s!"insert into savi.enrollments (study_id, ordinal, unit_id, ticket, selected, arm, propensity_numerator, propensity_denominator) values ('{id.value}', {ordinal}, '{unit}', {ticket}, {selected}, {arm}, {num}, {den})"
+
+/-- The values of a `vetoed` evaluation row inserted raw at a prefix
+length, with the all-zero prefix digest and evidence `1`. -/
+def rawVetoedRow (id : StudyId) (evaluation : String) (prefixLength : Nat) : String :=
+  s!"('{evaluation}', '{id.value}', {prefixLength}, {zeros}, 1, 1, 'vetoed', {bytea runtimeDigest}, now())"
+
+/-- The insertion of a `vetoed` evaluation row, to which further rows may be
+appended. -/
+def rawVetoed (id : StudyId) (evaluation : String) (prefixLength : Nat) : String :=
+  "insert into savi.evaluations (id, study_id, prefix_length, prefix_digest, evidence_numerator, evidence_denominator, decision, runtime_digest, evaluated_at) values " ++
+    rawVetoedRow id evaluation prefixLength
+
+/-- The values of verdict rows of an evaluation, each a condition name with
+whether it holds. -/
+def rawVerdictRows (evaluation : String) (verdicts : List (String × Bool)) : String :=
+  ", ".intercalate (verdicts.map fun (name, holds) =>
+    s!"('{evaluation}', '{name}', {holds}, {zeros})")
+
+/-- The insertion of verdict rows, to which further rows may be appended. -/
+def rawVerdicts (evaluation : String) (verdicts : List (String × Bool)) : String :=
+  "insert into savi.verdicts (evaluation_id, condition, holds, inputs_digest) values " ++
+    rawVerdictRows evaluation verdicts
+
+/-- Stores corrupted by rows the runtime never writes: the shipped queries
+agree with the predicates and the corrupted predicate fails; and stores
+holding `vetoed` rows the runtime never writes, on which the queries agree
+with the predicates whether they hold or fail. -/
+def corruptionSection (ctx : Ctx) (scored : Scored) : Async Unit := do
+  if let some id ← fresh ctx "enrollmentsDense" Scripts.scoredSpec then
+    exec ctx "corrupt: enrollmentsDense" (rawEnrollment id 7 "x" 0 true "null" "null" "null")
+    corrupted ctx "enrollmentsDense" id (·.enrollmentsDense)
+  if let some id ← fresh ctx "admissionsDense" Scripts.scoredSpec then
+    let some _ ← pgOnly ctx "corrupt: admissionsDense: unit"
+        (do let _ ← Runtime.enroll id (Scripts.unit "u1") Scripts.plain
+            Runtime.score id (Scripts.unit "u1") none 1) | pure ()
+    exec ctx "corrupt: admissionsDense"
+      s!"insert into savi.admissions (study_id, position, unit_id) values ('{id.value}', 5, 'u1')"
+    corrupted ctx "admissionsDense" id (·.admissionsDense)
+  if let some id ← fresh ctx "admittedNotExcluded" Scripts.scoredSpec then
+    let some _ ← pgOnly ctx "corrupt: admittedNotExcluded: unit"
+        (Scripts.admitScored id "u1" 1) | pure ()
+    exec ctx "corrupt: admittedNotExcluded"
+      s!"insert into savi.exclusions (study_id, unit_id, rule) values ('{id.value}', 'u1', 'late')"
+    corrupted ctx "admittedNotExcluded" id (·.admittedNotExcluded)
+  if let some id ← fresh ctx "selectionRecorded" Scripts.ratioSpec then
+    exec ctx "corrupt: selectionRecorded" (rawEnrollment id 0 "x" 0 false "null" "null" "null")
+    corrupted ctx "selectionRecorded" id (·.selectionRecorded)
+  if let some id ← fresh ctx "armsFromTickets" Scripts.scoredSpec then
+    exec ctx "corrupt: armsFromTickets"
+      (rawEnrollment id 0 "x" (2 ^ 53 - 1) true "'candidate'" "1" "4")
+    corrupted ctx "armsFromTickets" id (·.armsFromTickets)
+  if let some id ← fresh ctx "propensitiesOnGrid" Scripts.scoredSpec then
+    exec ctx "corrupt: propensitiesOnGrid" (rawEnrollment id 0 "x" 0 true "'candidate'" "1" "3")
+    corrupted ctx "propensitiesOnGrid" id (·.propensitiesOnGrid)
+  if let some id ← fresh ctx "propensitiesWithinFloor" Scripts.assignedSpec then
+    exec ctx "corrupt: propensitiesWithinFloor"
+      (rawEnrollment id 0 "x" 0 true "'candidate'" "1" "9007199254740992")
+    corrupted ctx "propensitiesWithinFloor" id (·.propensitiesWithinFloor)
+  if let some id ← fresh ctx "scoresBounded" Scripts.scoredSpec then
+    let some _ ← pgOnly ctx "corrupt: scoresBounded: unit"
+        (Runtime.enroll id (Scripts.unit "u1") Scripts.plain) | pure ()
+    exec ctx "corrupt: scoresBounded"
+      s!"insert into savi.scores (study_id, unit_id, arm, value_numerator, value_denominator, clipped) values ('{id.value}', 'u1', null, 5, 1, false)"
+    corrupted ctx "scoresBounded" id (·.scoresBounded)
+  if let some id ← fresh ctx "admissionsScored" Scripts.scoredSpec then
+    let some _ ← pgOnly ctx "corrupt: admissionsScored: unit"
+        (Runtime.enroll id (Scripts.unit "u1") Scripts.plain) | pure ()
+    exec ctx "corrupt: admissionsScored"
+      s!"insert into savi.admissions (study_id, position, unit_id) values ('{id.value}', 0, 'u1')"
+    corrupted ctx "admissionsScored" id (·.admissionsScored)
+    corrupted ctx "inputsComplete without scores" id (·.inputsComplete)
+  if let some id ← fresh ctx "inputsComplete" Scripts.assignedSpec then
+    exec ctx "corrupt: inputsComplete: enrollment"
+      (rawEnrollment id 0 "x" 0 true "null" "null" "null")
+    exec ctx "corrupt: inputsComplete: score"
+      s!"insert into savi.scores (study_id, unit_id, arm, value_numerator, value_denominator, clipped) values ('{id.value}', 'x', null, 1, 1, false)"
+    exec ctx "corrupt: inputsComplete: admission"
+      s!"insert into savi.admissions (study_id, position, unit_id) values ('{id.value}', 0, 'x')"
+    corrupted ctx "inputsComplete" id (·.inputsComplete)
+    match ← (check ctx.conn id).run with
+    | .ok r => assert ctx "corrupt: inputsComplete: admissionsScored passes" r.admissionsScored
+    | .error e => fail ctx s!"corrupt: inputsComplete: check failed with {repr e}"
+  if let some id ← fresh ctx "evaluationsSound" Scripts.scoredSpec then
+    exec ctx "corrupt: evaluationsSound: evaluation"
+      s!"insert into savi.evaluations (id, study_id, prefix_length, prefix_digest, evidence_numerator, evidence_denominator, decision, runtime_digest, evaluated_at) values ('11111111-1111-4111-8111-111111111111', '{id.value}', 0, {bytea (digest [])}, 5, 1, 'continue', {bytea runtimeDigest}, now())"
+    exec ctx "corrupt: evaluationsSound: components"
+      "insert into savi.evaluation_components (evaluation_id, component, wealth_numerator, wealth_denominator) values ('11111111-1111-4111-8111-111111111111', 0, 1, 1), ('11111111-1111-4111-8111-111111111111', 1, 1, 1)"
+    corrupted ctx "evaluationsSound" id (·.evaluationsSound)
+  if let some id ← fresh ctx "evaluationsDecided" Scripts.scoredSpec then
+    exec ctx "corrupt: evaluationsDecided: evaluation"
+      s!"insert into savi.evaluations (id, study_id, prefix_length, prefix_digest, evidence_numerator, evidence_denominator, decision, runtime_digest, evaluated_at) values ('22222222-2222-4222-8222-222222222222', '{id.value}', 0, {bytea (digest [])}, 1, 1, 'reject_null', {bytea runtimeDigest}, now())"
+    exec ctx "corrupt: evaluationsDecided: components"
+      "insert into savi.evaluation_components (evaluation_id, component, wealth_numerator, wealth_denominator) values ('22222222-2222-4222-8222-222222222222', 0, 1, 1), ('22222222-2222-4222-8222-222222222222', 1, 1, 1)"
+    corrupted ctx "evaluationsDecided" id (·.evaluationsDecided)
+    match ← (check ctx.conn id).run with
+    | .ok r => assert ctx "corrupt: evaluationsDecided: evaluationsSound passes" r.evaluationsSound
+    | .error e => fail ctx s!"corrupt: evaluationsDecided: check failed with {repr e}"
+  let digestless : StudyId := ⟨"33333333-3333-4333-8333-333333333333"⟩
+  exec ctx "corrupt: specificationDigestsRecorded: study"
+    s!"insert into savi.studies (id, specification, specification_digest, score_digest, status, terminal_evaluation, registered_at) values ('{digestless.value}', '{Json.specToText Scripts.scoredSpec}', {zeros}, {zeros}, 'active', null, now())"
+  corrupted ctx "specificationDigestsRecorded" digestless (·.specificationDigestsRecorded)
+  let valued : StudyId := ⟨"44444444-4444-4444-8444-444444444444"⟩
+  exec ctx "corrupt: valuationFixed: study"
+    s!"insert into savi.studies (id, specification, specification_digest, score_digest, status, terminal_evaluation, registered_at) values ('{valued.value}', '{Json.specToText Scripts.scoredSpec}', {bytea (specificationDigest Scripts.scoredSpec)}, {bytea Scripts.digest1}, 'active', null, now())"
+  corrupted ctx "valuationFixed" valued (·.valuationFixed)
+  match ← (check ctx.conn valued).run with
+  | .ok r =>
+    assert ctx "corrupt: valuationFixed: specificationDigestsRecorded passes"
+      r.specificationDigestsRecorded
+  | .error e => fail ctx s!"corrupt: valuationFixed: check failed with {repr e}"
+  exec ctx "corrupt: evaluationsAbsorbing: evaluation"
+    s!"insert into savi.evaluations (id, study_id, prefix_length, prefix_digest, evidence_numerator, evidence_denominator, decision, runtime_digest, evaluated_at) values ('55555555-5555-4555-8555-555555555555', '{scored.out.id.value}', 4, {zeros}, 1, 1, 'continue', {bytea runtimeDigest}, now())"
+  corrupted ctx "evaluationsAbsorbing" scored.out.id (·.evaluationsAbsorbing)
+  if let some id ← fresh ctx "evaluationsAbsorbing on vetoed rows" Scripts.conditionsSpec then
+    exec ctx "corrupt: evaluationsAbsorbing on vetoed rows: evaluations"
+      (rawVetoed id "66666666-6666-4666-8666-666666666666" 0 ++ ", " ++
+        rawVetoedRow id "77777777-7777-4777-8777-777777777777" 1)
+    exec ctx "corrupt: evaluationsAbsorbing on vetoed rows: verdicts"
+      (rawVerdicts "66666666-6666-4666-8666-666666666666" [("a2", false), ("C1", true), ("a-2", true)] ++
+        ", " ++ rawVerdictRows "77777777-7777-4777-8777-777777777777"
+          [("a2", true), ("C1", true), ("a-2", false)])
+    corrupted ctx "evaluationsAbsorbing on vetoed rows" id (·.evaluationsAbsorbing)
+  if let some id ← fresh ctx "evaluationsAbsorbing on vetoed rows alike" Scripts.conditionsSpec then
+    exec ctx "corrupt: evaluationsAbsorbing on vetoed rows alike: evaluations"
+      (rawVetoed id "88888888-8888-4888-8888-888888888888" 0 ++ ", " ++
+        rawVetoedRow id "99999999-9999-4999-8999-999999999999" 1)
+    exec ctx "corrupt: evaluationsAbsorbing on vetoed rows alike: verdicts"
+      (rawVerdicts "88888888-8888-4888-8888-888888888888" [("a2", false), ("C1", true), ("a-2", true)] ++
+        ", " ++ rawVerdictRows "99999999-9999-4999-8999-999999999999"
+          [("a2", false), ("C1", true), ("a-2", true)])
+    agree ctx "evaluationsAbsorbing on vetoed rows alike" id (·.evaluationsAbsorbing) true
+  if let some (id, e) ← pgOnly ctx "corrupt: evaluationsAbsorbing after a veto: study"
+      (Scripts.veto (Postgres Rat)) then
+    exec ctx "corrupt: evaluationsAbsorbing after a veto: evaluation"
+      (rawVetoed id "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" 3)
+    exec ctx "corrupt: evaluationsAbsorbing after a veto: verdicts"
+      (rawVerdicts "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" [("c1", true)])
+    agree ctx "evaluationsAbsorbing after a veto" id (·.evaluationsAbsorbing) true
+    match ← (load ctx.conn id).run with
+    | .ok st =>
+      assertEq ctx "corrupt: evaluationsAbsorbing after a veto: the terminal names are repeated"
+        ((st.evaluations id).map (·.decision)) [e.decision, e.decision]
+    | .error err => fail ctx s!"corrupt: evaluationsAbsorbing after a veto: load failed with {repr err}"
+  exec ctx "corrupt: budgetsNonneg: budget"
+    "insert into savi.error_budgets (id, bound_numerator, bound_denominator) values ('negative', -1, 1)"
+  corrupted ctx "budgetsNonneg" scored.out.id (·.budgetsNonneg)
+
+/-- Connects, replays the migrations and attaches. -/
+def connect (config : Pg.ConnectConfig) (migrations : Array String) (tickets : IO.Ref (List Nat × Nat))
+    (failures : IO.Ref (Array String)) : Async Ctx := do
+  let raw ← Pg.connect config
+  for path in migrations do
+    let sql ← IO.FS.readFile path
+    match ← raw.exec sql with
+    | .ok _ => pure ()
+    | .error e => throw (IO.userError s!"migration {path}: {repr e}")
+  match ← (attach raw).run with
+  | .ok conn => pure ⟨raw, conn, tickets, failures⟩
+  | .error e => throw (IO.userError s!"attach: {repr e}")
+
+/-- The whole test. -/
+def run (options : Options) : Async UInt32 := do
+  let config ← match Pg.ConnectConfig.parseUri options.url with
+    | .ok c => pure c
+    | .error e => throw (IO.userError s!"invalid PostgreSQL URL: {e}")
+  let failures ← IO.mkRef (#[] : Array String)
+  let tickets ← IO.mkRef (([] : List Nat), 1)
+  let ctx ← connect config options.migrations tickets failures
+  let scored ← scoredSection ctx
+  designSections ctx
+  conditionsSection ctx
+  refusalSections ctx
+  budgetSection ctx
+  let direct ← directSection ctx
+  ctx.raw.close
+  let ctx ← connect config #[] tickets failures
+  if let some direct := direct then
+    freshSection ctx direct
+  if let some scored := scored then
+    databaseSection ctx scored
+    corruptionSection ctx scored
+  ctx.raw.close
+  let fs ← failures.get
+  if fs.isEmpty then
+    IO.println "PASS lean-savi live test"
+    pure 0
+  else
+    for f in fs do
+      IO.eprintln s!"FAIL {f}"
+    pure 1
+
+/-- Parses the arguments and runs the test. -/
+def main (args : List String) : IO UInt32 :=
+  Async.block do
+    match parseOptions args with
+    | .error e =>
+      IO.eprintln e
+      pure 2
+    | .ok options =>
+      try run options
+      catch e =>
+        IO.eprintln s!"FAIL lean-savi live test: {e}"
+        pure 1
+
+end Savi.Store.LiveRunner
+
+def main (args : List String) : IO UInt32 := Savi.Store.LiveRunner.main args

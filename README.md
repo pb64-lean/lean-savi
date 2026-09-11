@@ -218,6 +218,73 @@ invariant the operations maintain. Every theorem is enumerated in
 Deviations of this layer are recorded under "Phase 4: runtime" in
 `docs/deviations.md`.
 
+### `Savi.Store`
+
+The PostgreSQL store: the schema of specification section 5 as the
+migrations under `sql/migrations` (the schema `savi`, its enumerated types,
+one table per file in dependency order, the trigger functions and triggers,
+the deferred foreign key), one query per runtime operation and per
+run-checkable predicate under `sql/queries`, the checked library `SaviDb`
+that lean-pgx generates from them, the codecs between the runtime's values
+and the schema's columns, the JSON encoding of the specification, the
+loader and the writer, the PostgreSQL runtime and the predicates evaluated
+on a persisted store. Every theorem is enumerated in
+`//lean/Savi/Store:store_assurance` and `store_axioms_test`.
+
+| theorem | statement |
+|---|---|
+| `Store.Decimal.nat?_natDigits`, `Store.Decimal.int?_int`, `Store.Decimal.parse?_string` | the decimal digits of a natural number, the signed digits of an integer and the decimal text of an integer read back as themselves. |
+| `Store.Hex.value?_digit`, `Store.Hex.decode_encode` | the hexadecimal digit of a value below 16 has that value; the hexadecimal digits of bytes decode to those bytes. |
+| `Digest.ofByteArray?_bytes`, `Digest.ofHexString?_toHexString` | the digest with the bytes of a digest is that digest; the hexadecimal text of a digest parses back as that digest. |
+| `Store.Codec.natOfGroups_append`, `Store.Codec.natOfGroups_groups`, `Store.Codec.length_groups_pos` | the base-10000 groups of a natural number read back as that number; a positive number has a group. |
+| `Store.Codec.intOfNumeric_mk`, `Store.Codec.intOfNumeric_numericOfNat`, `Store.Codec.intOfNumeric_numericOfInt` | the `numeric` value the encoder builds for a natural number, with either sign, and for an integer denotes it. |
+| `Store.Codec.ratOfPair_ratToPair` | the numerator and denominator pair of a rational reads back as that rational. |
+| `Store.Codec.natOfInt64?_ofNat`, `Store.Codec.natOfInt32?_ofNat`, `Ticket.ofInt64?_toInt64` | the `bigint` and `integer` column values of a natural number below the column's range, and of a ticket, read back as themselves. |
+| `Arm.ofDb_toDb`, `Arm.toDb_ofDb`, `Status.ofDb_toDb`, `Status.toDb_ofDb`, `Decision.ofLabel_toLabel` | the enumerated column values of an arm and a status read back as themselves and every column value is one; the label and failing names of a decision read back as that decision. |
+| `Store.Json.getObjVal?_mkObj`, `Store.Json.getObjVal?_mkObj_absent` | looking up a key of a JSON object built from pairs with distinct keys finds its value; a key absent from the pairs is not found. |
+| `Store.Json.decodeNat_encodeNat`, `decodeRat_encodeRat`, `decodeDigest_encodeDigest`, `decodeDesign_encodeDesign`, `decodeAccountId_encodeAccountId`, `decodeElems_map`, `decodeList_encodeList`, `decodeOption_encodeOption`, `decodeStakePolicy_encodeStakePolicy`, `decodeSelection_encodeSelection`, `decodeAllocation_encodeAllocation`, `decodeExclusionScope_encodeExclusionScope`, `decodeExclusionRule_encodeExclusionRule`, `decodeCondition_encodeCondition` | the JSON encoding of each part of a specification decodes to it. |
+| `Store.Json.encodeAllocation_ne_null`, `Store.Json.encodeAccountId_ne_null`, `Store.Json.keys_distinct`, `Store.Json.fields_keys`, `Store.Json.getObjVal?_encodeStudySpec`, `Store.Json.field_decodes` | the encodings that stand in for an optional value are never `null`; the thirteen keys of the specification's fields are distinct, and looking up a field of an encoded specification finds and decodes its value. |
+| `Store.Json.decodeStudySpec_encodeStudySpec` | the JSON encoding of a specification decodes to it. |
+| `Store.terminalMarks_self`, `Store.appended_self` | nothing separates a store from itself: a transition that changes nothing appends no row and marks no study terminal. |
+
+Deviations of this layer are recorded under "Phase 5: persistence" in
+`docs/deviations.md`.
+
+#### Enforced by
+
+The table of specification section 6, with the constraint, trigger or
+shipped check of the persistence layer that discharges each invariant next
+to the theorem or hypothesis attached to it. Constraint names are those of
+the migrations; `check_*.sql` names the query under `sql/queries` that
+evaluates the predicate of `Savi.Runtime.Checks` on a persisted store,
+except `check_specification_digests_recorded.sql` and
+`check_evaluations_sound.sql`, which return the rows the predicate reads
+for `Savi.Store.checkSql` to evaluate it, the canonical encoding, the
+SHA-256 and the exact fold not being restated in SQL.
+
+| table | theorem or hypothesis | enforced by |
+|---|---|---|
+| studies | `evaluation_binds_spec` | `studies_pkey`; `evaluations_study_id_fkey` (an identity without a study row has no evaluation); the trigger `studies_forward_once` (identity, specification and digests never updated); `check_specification_digests_recorded.sql` with `Savi.Store.checkSql` |
+| studies | `terminal_absorbing` | the trigger `studies_forward_once` (status `active` to `terminal` once, with the terminal evaluation); `studies_terminal_evaluation_fkey`; `check_evaluations_absorbing.sql` |
+| enrollments | `AssignmentExogenous`, consumed by `ipw_efactorNull` | `enrollments_pkey` (ordinal), `enrollments_study_id_unit_id_key`, `scores_study_id_unit_id_fkey` (no score row without its enrollment row), the trigger `enrollments_arm_propensity` (arm and propensity recorded together), `enrollments_ticket_check`; `check_enrollments_dense.sql`, `check_arms_from_tickets.sql`, `check_propensities_on_grid.sql` |
+| enrollments | `allocation_within_floor` | the trigger `enrollments_arm_propensity` (positive denominator); `check_propensities_within_floor.sql` |
+| enrollments | `selection_deterministic` | `enrollments_ticket_check`; `check_selection_recorded.sql` |
+| scores | `ValuationFixed` hypothesis of `anytime_typeI_le` | `scores_study_id_unit_id_arm_key` (one value per unit and arm); the trigger `studies_forward_once` (`score_digest` bound to the study); `check_valuation_fixed.sql` |
+| scores | `betFactor_nonneg` | the trigger `scores_positive_denominator`; the refusal `negativeEFactor` on entry; `check_scores_bounded.sql` |
+| admissions | `acceptedPrefix_append` | `admissions_pkey` (position), `admissions_study_id_unit_id_key`, `admissions_study_id_unit_id_fkey`, `admissions_position_check`; `check_admissions_dense.sql`, `check_admissions_scored.sql`, `check_inputs_complete.sql` |
+| exclusions | `admit_excludes_disjoint` | `admissions_study_id_unit_id_key` and `exclusions_pkey` (disjoint unique keys), `exclusions_study_id_unit_id_fkey`; the scope by the type of `Valuation.excludeByBaseline`; `check_admitted_not_excluded.sql` |
+| evaluations | `evidence_append`, `evaluate_cache_eq`, `resume_eq`, `anytime_typeI_le` | `evaluations_pkey`, `evaluations_study_id_prefix_length_runtime_digest_key` (keyed by prefix), the trigger `evaluations_positive_denominator`, `evaluations_prefix_length_check`; `check_evaluations_sound.sql` with `Savi.Store.checkSql` |
+| evaluation components | `componentWealth_append` | `evaluation_components_pkey`, `evaluation_components_evaluation_id_fkey`, `evaluation_components_component_check`, the trigger `evaluation_components_positive_denominator` |
+| verdicts | `rejectNull_implies_verdicts`, `rejectNull_implies_window` | `verdicts_pkey`, `verdicts_evaluation_id_fkey`; the decision function; `check_evaluations_decided.sql` |
+| error budget charges | `expected_falseRejections_le` | `error_budget_charges_study_id_key` (one charge per study), `error_budget_charges_pkey`, `error_budget_charges_account_id_fkey`, `error_budget_charges_study_id_fkey`, the triggers `error_budgets_positive_denominator` and `error_budget_charges_positive_denominator`; the refusal `budgetExceeded`; `check_budgets_distinct.sql`, `check_budgets_nonneg.sql` |
+
+The rows are appended and never updated, and the study status moves
+forward once, on every client: the triggers `<table>_append_only` refuse
+every update of the other nine tables and `studies_forward_once` refuses
+every update of a study row but the one move. The live tests `live_test`
+and `live_test_17` drive the runtime through the PostgreSQL store on
+PostgreSQL 18 and 17 against the in-memory runtime.
+
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE).

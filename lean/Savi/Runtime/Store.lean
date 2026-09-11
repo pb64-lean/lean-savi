@@ -616,6 +616,6 @@ structure StudyView where
   exclusions : List Exclusion
   /-- The evaluations, in row order. -/
   evaluations : List Evaluation
-deriving Repr
+deriving DecidableEq, Repr
 
 end Savi

@@ -16,6 +16,15 @@ import Savi.Runtime.Checks
 import Savi.Runtime.Invariant
 import Savi.Runtime.Preservation
 import Savi.Runtime.InMemory
+import Savi.Store.Basic
+import Savi.Store.Decimal
+import Savi.Store.Hex
+import Savi.Store.Codec
+import Savi.Store.Json
+import Savi.Store.Load
+import Savi.Store.Write
+import Savi.Store.Postgres
+import Savi.Store.Check
 import Savi.Theory.Basic
 import Savi.Theory.Tickets
 import Savi.Theory.EFactor

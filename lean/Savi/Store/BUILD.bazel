@@ -1,0 +1,310 @@
+load("@lean-pgx//bazel:defs.bzl", "lean_pg_library", "pg_compat_test", "pg_live_test", "pg_query_set")
+load("@rules_lean//lean:defs.bzl", "lean_assurance_test", "lean_binary", "lean_library", "lean_test")
+
+package(default_visibility = ["//visibility:public"])
+
+# The query set: one statement per file under sql/queries, described by
+# queries.json (Lean name, cardinality, parameters).
+pg_query_set(
+    name = "queries",
+    srcs = [
+        "//sql:queries/check_admissions_dense.sql",
+        "//sql:queries/check_admissions_scored.sql",
+        "//sql:queries/check_admitted_not_excluded.sql",
+        "//sql:queries/check_arms_from_tickets.sql",
+        "//sql:queries/check_budgets_distinct.sql",
+        "//sql:queries/check_budgets_nonneg.sql",
+        "//sql:queries/check_enrollments_dense.sql",
+        "//sql:queries/check_evaluations_absorbing.sql",
+        "//sql:queries/check_evaluations_decided.sql",
+        "//sql:queries/check_evaluations_sound.sql",
+        "//sql:queries/check_inputs_complete.sql",
+        "//sql:queries/check_propensities_on_grid.sql",
+        "//sql:queries/check_propensities_within_floor.sql",
+        "//sql:queries/check_scores_bounded.sql",
+        "//sql:queries/check_selection_recorded.sql",
+        "//sql:queries/check_specification_digests_recorded.sql",
+        "//sql:queries/check_valuation_fixed.sql",
+        "//sql:queries/insert_admission.sql",
+        "//sql:queries/insert_charge.sql",
+        "//sql:queries/insert_enrollment.sql",
+        "//sql:queries/insert_error_budget.sql",
+        "//sql:queries/insert_evaluation.sql",
+        "//sql:queries/insert_evaluation_component.sql",
+        "//sql:queries/insert_exclusion.sql",
+        "//sql:queries/insert_score.sql",
+        "//sql:queries/insert_study.sql",
+        "//sql:queries/insert_verdict.sql",
+        "//sql:queries/lock_budget.sql",
+        "//sql:queries/lock_study.sql",
+        "//sql:queries/mark_terminal.sql",
+        "//sql:queries/select_account_charges.sql",
+        "//sql:queries/select_admissions.sql",
+        "//sql:queries/select_budget.sql",
+        "//sql:queries/select_budgets.sql",
+        "//sql:queries/select_enrollments.sql",
+        "//sql:queries/select_evaluation_components.sql",
+        "//sql:queries/select_evaluations.sql",
+        "//sql:queries/select_exclusions.sql",
+        "//sql:queries/select_scores.sql",
+        "//sql:queries/select_study.sql",
+        "//sql:queries/select_verdicts.sql",
+    ],
+    manifest = "//sql:queries/queries.json",
+)
+
+# The generated database library: the schema of specification section 5
+# replayed from the ordered migrations into a transient PostgreSQL, the
+# queries described against it, and checked Lean types, rows and query
+# runners under the module prefix `SaviDb`.
+lean_pg_library(
+    name = "savi_db",
+    module_prefix = "SaviDb",
+    migrations = [
+        "//sql:migrations/0001_schema_and_types.sql",
+        "//sql:migrations/0002_studies.sql",
+        "//sql:migrations/0003_enrollments.sql",
+        "//sql:migrations/0004_scores.sql",
+        "//sql:migrations/0005_admissions.sql",
+        "//sql:migrations/0006_exclusions.sql",
+        "//sql:migrations/0007_evaluations.sql",
+        "//sql:migrations/0008_evaluation_components.sql",
+        "//sql:migrations/0009_verdicts.sql",
+        "//sql:migrations/0010_error_budgets.sql",
+        "//sql:migrations/0011_error_budget_charges.sql",
+        "//sql:migrations/0012_triggers.sql",
+        "//sql:migrations/0013_terminal_evaluation.sql",
+    ],
+    queries = ":queries",
+    schemas = ["savi"],
+)
+
+# The store: the codecs between the runtime's values and the schema's
+# columns with their round trips, the JSON encoding of the specification
+# with its round trip, the loader and the writer over the generated queries,
+# the PostgreSQL runtime and the run-checkable predicates evaluated on a
+# persisted store, on the loaded store and through the shipped queries.
+# Imports Runtime and the generated library, never Theory.
+lean_library(
+    name = "store",
+    srcs = [
+        "Basic.lean",
+        "Check.lean",
+        "Codec.lean",
+        "Decimal.lean",
+        "Hex.lean",
+        "Json.lean",
+        "Load.lean",
+        "Postgres.lean",
+        "Write.lean",
+    ],
+    strip_module_prefix = "lean",
+    deps = [
+        ":savi_db",
+        "//lean/Savi/Runtime:runtime",
+        "@pg_lean//:pg_lean",
+    ],
+)
+
+# Unit tests of the store layer that need no database: the codecs on exact
+# rationals and on the stripped forms PostgreSQL returns, the decimal and
+# hexadecimal text, the JSON encoding through its text form, the rows a
+# transition appends and the report of a store.
+lean_test(
+    name = "store_test",
+    size = "small",
+    srcs = ["Test/StoreTest.lean"],
+    strip_module_prefix = "lean",
+    deps = [
+        ":store",
+        "//lean/Test:scripts",
+    ],
+)
+
+# The axiom check of the store layer: every public theorem enumerated by
+# name.
+lean_test(
+    name = "store_axioms_test",
+    size = "small",
+    srcs = ["Test/AxiomsTest.lean"],
+    strip_module_prefix = "lean",
+    deps = [
+        ":store",
+        "//lean/Test:axiom_check",
+    ],
+)
+
+# The live test: the runner replays the migrations into the transient
+# database the test provides, attaches, and drives the runtime end to end
+# through the PostgreSQL store against the in-memory runtime.
+lean_binary(
+    name = "live_runner",
+    testonly = True,
+    srcs = ["Test/LiveRunner.lean"],
+    strip_module_prefix = "lean",
+    deps = [
+        ":store",
+        "//lean/Test:scripts",
+        "@pg_lean//:pg_lean",
+    ],
+)
+
+pg_live_test(
+    name = "live_test",
+    timeout = "short",
+    database = ":savi_db",
+    runner = ":live_runner",
+)
+
+# The same runner on the other supported PostgreSQL major.
+pg_live_test(
+    name = "live_test_17",
+    timeout = "short",
+    database = ":savi_db",
+    major = 17,
+    runner = ":live_runner",
+)
+
+# The generated contract compared across the supported PostgreSQL majors.
+pg_compat_test(
+    name = "compat_test",
+    size = "small",
+    database = ":savi_db",
+)
+
+# Every public theorem of the store layer with its axioms limited to the
+# three of the toolchain. Core, Spec, Runtime, pg-lean, lean-pgx, the
+# generated library and the TLS foundation beneath the connection are
+# audited by their own targets or pinned; the HACL* natives the TLS
+# foundation links are the expected native targets.
+lean_assurance_test(
+    name = "store_assurance",
+    size = "small",
+    policy_mode = "exact",
+    module_prefixes = ["Savi.Store"],
+    unaudited_module_prefixes = [
+        "Savi.Core",
+        "Savi.Spec",
+        "Savi.Runtime",
+        "Pg",
+        "Pgx",
+        "SaviDb",
+        "Tls",
+        "TLS13",
+        "HaclStar",
+    ],
+    principal_theorems = [
+        "Savi.Store.Decimal.nat?_natDigits",
+        "Savi.Store.Decimal.int?_int",
+        "Savi.Store.Decimal.parse?_string",
+        "Savi.Store.Hex.value?_digit",
+        "Savi.Store.Hex.decode_encode",
+        "Savi.Digest.ofByteArray?_bytes",
+        "Savi.Digest.ofHexString?_toHexString",
+        "Savi.Store.Codec.natOfGroups_append",
+        "Savi.Store.Codec.natOfGroups_groups",
+        "Savi.Store.Codec.length_groups_pos",
+        "Savi.Store.Codec.intOfNumeric_mk",
+        "Savi.Store.Codec.intOfNumeric_numericOfNat",
+        "Savi.Store.Codec.intOfNumeric_numericOfInt",
+        "Savi.Store.Codec.ratOfPair_ratToPair",
+        "Savi.Store.Codec.natOfInt64?_ofNat",
+        "Savi.Store.Codec.natOfInt32?_ofNat",
+        "Savi.Ticket.ofInt64?_toInt64",
+        "Savi.Arm.ofDb_toDb",
+        "Savi.Arm.toDb_ofDb",
+        "Savi.Status.ofDb_toDb",
+        "Savi.Status.toDb_ofDb",
+        "Savi.Decision.ofLabel_toLabel",
+        "Savi.Store.Json.getObjVal?_mkObj",
+        "Savi.Store.Json.getObjVal?_mkObj_absent",
+        "Savi.Store.Json.decodeNat_encodeNat",
+        "Savi.Store.Json.decodeRat_encodeRat",
+        "Savi.Store.Json.decodeDigest_encodeDigest",
+        "Savi.Store.Json.decodeDesign_encodeDesign",
+        "Savi.Store.Json.decodeAccountId_encodeAccountId",
+        "Savi.Store.Json.decodeElems_map",
+        "Savi.Store.Json.decodeList_encodeList",
+        "Savi.Store.Json.decodeOption_encodeOption",
+        "Savi.Store.Json.decodeStakePolicy_encodeStakePolicy",
+        "Savi.Store.Json.decodeSelection_encodeSelection",
+        "Savi.Store.Json.decodeAllocation_encodeAllocation",
+        "Savi.Store.Json.decodeExclusionScope_encodeExclusionScope",
+        "Savi.Store.Json.decodeExclusionRule_encodeExclusionRule",
+        "Savi.Store.Json.decodeCondition_encodeCondition",
+        "Savi.Store.Json.encodeAllocation_ne_null",
+        "Savi.Store.Json.encodeAccountId_ne_null",
+        "Savi.Store.Json.keys_distinct",
+        "Savi.Store.Json.fields_keys",
+        "Savi.Store.Json.getObjVal?_encodeStudySpec",
+        "Savi.Store.Json.field_decodes",
+        "Savi.Store.Json.decodeStudySpec_encodeStudySpec",
+        "Savi.Store.terminalMarks_self",
+        "Savi.Store.appended_self",
+    ],
+    principal_theorem_types = {
+        "Savi.Store.Decimal.nat?_natDigits": "∀ (n : Nat), Savi.Store.Decimal.nat? (Pg.natDigits n) = Option.some n",
+        "Savi.Store.Decimal.int?_int": "∀ (i : Int), Savi.Store.Decimal.int? (Savi.Store.Decimal.int i) = Option.some i",
+        "Savi.Store.Decimal.parse?_string": "∀ (i : Int), Savi.Store.Decimal.parse? (Savi.Store.Decimal.string i) = Option.some i",
+        "Savi.Store.Hex.value?_digit": "∀ {d : Nat}, d < 16 → Savi.Store.Hex.value? (Savi.Store.Hex.digit d) = Option.some d",
+        "Savi.Store.Hex.decode_encode": "∀ (l : List UInt8), Savi.Store.Hex.decode (Savi.Store.Hex.encode l) = Option.some l",
+        "Savi.Digest.ofByteArray?_bytes": "∀ (d : Savi.Digest), Savi.Digest.ofByteArray? d.bytes = Option.some d",
+        "Savi.Digest.ofHexString?_toHexString": "∀ (d : Savi.Digest), Savi.Digest.ofHexString? d.toHexString = Option.some d",
+        "Savi.Store.Codec.natOfGroups_append": "∀ (l : List UInt16) (g : UInt16), Savi.Store.Codec.natOfGroups (l ++ [g]) = Savi.Store.Codec.natOfGroups l * 10000 + g.toNat",
+        "Savi.Store.Codec.natOfGroups_groups": "∀ (n : Nat), Savi.Store.Codec.natOfGroups (Savi.Store.Codec.groups n) = n",
+        "Savi.Store.Codec.length_groups_pos": "∀ {n : Nat}, 0 < n → 0 < (Savi.Store.Codec.groups n).length",
+        "Savi.Store.Codec.intOfNumeric_mk": "∀ (n : Nat) (neg : Bool), Savi.Store.Codec.intOfNumeric { neg := neg, digits := (Savi.Store.Codec.groups n).toArray, weight := ↑(Savi.Store.Codec.groups n).length - 1 } = Option.some (if neg = Bool.true then -↑n else ↑n)",
+        "Savi.Store.Codec.intOfNumeric_numericOfNat": "∀ (n : Nat), Savi.Store.Codec.intOfNumeric (Savi.Store.Codec.numericOfNat n) = Option.some ↑n",
+        "Savi.Store.Codec.intOfNumeric_numericOfInt": "∀ (i : Int), Savi.Store.Codec.intOfNumeric (Savi.Store.Codec.numericOfInt i) = Option.some i",
+        "Savi.Store.Codec.ratOfPair_ratToPair": "∀ (q : Rat), Savi.Store.Codec.ratOfPair (Savi.Store.Codec.ratToPair q).fst (Savi.Store.Codec.ratToPair q).snd = Option.some q",
+        "Savi.Store.Codec.natOfInt64?_ofNat": "∀ {n : Nat}, n < 2 ^ 63 → Savi.Store.Codec.natOfInt64? (Int64.ofNat n) = Option.some n",
+        "Savi.Store.Codec.natOfInt32?_ofNat": "∀ {n : Nat}, n < 2 ^ 31 → Savi.Store.Codec.natOfInt32? (Int32.ofNat n) = Option.some n",
+        "Savi.Ticket.ofInt64?_toInt64": "∀ (t : Savi.Ticket), Savi.Ticket.ofInt64? t.toInt64 = Option.some t",
+        "Savi.Arm.ofDb_toDb": "∀ (a : Savi.Arm), Savi.Arm.ofDb a.toDb = a",
+        "Savi.Arm.toDb_ofDb": "∀ (a : SaviDb.Types.SaviArm), (Savi.Arm.ofDb a).toDb = a",
+        "Savi.Status.ofDb_toDb": "∀ (s : Savi.Status), Savi.Status.ofDb s.toDb = s",
+        "Savi.Status.toDb_ofDb": "∀ (s : SaviDb.Types.SaviStudyStatus), (Savi.Status.ofDb s).toDb = s",
+        "Savi.Decision.ofLabel_toLabel": "∀ (d : Savi.Decision), Savi.Decision.ofLabel d.toLabel d.failing = d",
+        "Savi.Store.Json.getObjVal?_mkObj": "∀ {l : List (String × Lean.Json)} {k : String} {v : Lean.Json}, List.Pairwise (fun x1 x2 ↦ x1 ≠ x2) (List.map Prod.fst l) → (k, v) ∈ l → (Lean.Json.mkObj l).getObjVal? k = Except.ok v",
+        "Savi.Store.Json.getObjVal?_mkObj_absent": "∀ {l : List (String × Lean.Json)} {k : String}, (List.map Prod.fst l).contains k = Bool.false → (Lean.Json.mkObj l).getObjVal? k = Except.error (ToString.toString \"property not found: \" ++ ToString.toString k)",
+        "Savi.Store.Json.decodeNat_encodeNat": "∀ (n : Nat), Savi.Store.Json.decodeNat (Savi.Store.Json.encodeNat n) = Except.ok n",
+        "Savi.Store.Json.decodeRat_encodeRat": "∀ (q : Rat), Savi.Store.Json.decodeRat (Savi.Store.Json.encodeRat q) = Except.ok q",
+        "Savi.Store.Json.decodeDigest_encodeDigest": "∀ (d : Savi.Digest), Savi.Store.Json.decodeDigest (Savi.Store.Json.encodeDigest d) = Except.ok d",
+        "Savi.Store.Json.decodeDesign_encodeDesign": "∀ (d : Savi.Design), Savi.Store.Json.decodeDesign (Savi.Store.Json.encodeDesign d) = Except.ok d",
+        "Savi.Store.Json.decodeAccountId_encodeAccountId": "∀ (a : Savi.AccountId), Savi.Store.Json.decodeAccountId (Savi.Store.Json.encodeAccountId a) = Except.ok a",
+        "Savi.Store.Json.decodeElems_map": "∀ {α : Type} {f : α → Lean.Json} {dec : Lean.Json → Except String α}, (∀ (x : α), dec (f x) = Except.ok x) → ∀ (l : List α), Savi.Store.Json.decodeElems dec (List.map f l) = Except.ok l",
+        "Savi.Store.Json.decodeList_encodeList": "∀ {α : Type} {f : α → Lean.Json} {dec : Lean.Json → Except String α}, (∀ (x : α), dec (f x) = Except.ok x) → ∀ (l : List α), Savi.Store.Json.decodeList dec (Savi.Store.Json.encodeList f l) = Except.ok l",
+        "Savi.Store.Json.decodeOption_encodeOption": "∀ {α : Type} {f : α → Lean.Json} {dec : Lean.Json → Except String α}, (∀ (x : α), dec (f x) = Except.ok x) → (∀ (x : α), f x ≠ Lean.Json.null) → ∀ (o : Option α), Savi.Store.Json.decodeOption dec (Savi.Store.Json.encodeOption f o) = Except.ok o",
+        "Savi.Store.Json.decodeStakePolicy_encodeStakePolicy": "∀ (p : Savi.StakePolicy), Savi.Store.Json.decodeStakePolicy (Savi.Store.Json.encodeStakePolicy p) = Except.ok p",
+        "Savi.Store.Json.decodeSelection_encodeSelection": "∀ (s : Savi.Selection), Savi.Store.Json.decodeSelection (Savi.Store.Json.encodeSelection s) = Except.ok s",
+        "Savi.Store.Json.decodeAllocation_encodeAllocation": "∀ (a : Savi.Allocation), Savi.Store.Json.decodeAllocation (Savi.Store.Json.encodeAllocation a) = Except.ok a",
+        "Savi.Store.Json.decodeExclusionScope_encodeExclusionScope": "∀ (s : Savi.ExclusionScope), Savi.Store.Json.decodeExclusionScope (Savi.Store.Json.encodeExclusionScope s) = Except.ok s",
+        "Savi.Store.Json.decodeExclusionRule_encodeExclusionRule": "∀ (r : Savi.ExclusionRule), Savi.Store.Json.decodeExclusionRule (Savi.Store.Json.encodeExclusionRule r) = Except.ok r",
+        "Savi.Store.Json.decodeCondition_encodeCondition": "∀ (c : Savi.Condition), Savi.Store.Json.decodeCondition (Savi.Store.Json.encodeCondition c) = Except.ok c",
+        "Savi.Store.Json.encodeAllocation_ne_null": "∀ (a : Savi.Allocation), Savi.Store.Json.encodeAllocation a ≠ Lean.Json.null",
+        "Savi.Store.Json.encodeAccountId_ne_null": "∀ (a : Savi.AccountId), Savi.Store.Json.encodeAccountId a ≠ Lean.Json.null",
+        "Savi.Store.Json.keys_distinct": "List.Pairwise (fun x1 x2 ↦ x1 ≠ x2) Savi.Store.Json.keys",
+        "Savi.Store.Json.fields_keys": "∀ (s : Savi.StudySpec), List.map Prod.fst (Savi.Store.Json.fields s) = Savi.Store.Json.keys",
+        "Savi.Store.Json.getObjVal?_encodeStudySpec": "∀ (s : Savi.StudySpec) {k : String} {v : Lean.Json}, (k, v) ∈ Savi.Store.Json.fields s → (Savi.Store.Json.encodeStudySpec s).getObjVal? k = Except.ok v",
+        "Savi.Store.Json.field_decodes": "∀ (s : Savi.StudySpec) {α : Type} {k : String} {v : Lean.Json} {dec : Lean.Json → Except String α} {a : α}, (k, v) ∈ Savi.Store.Json.fields s → dec v = Except.ok a → (Savi.Store.Json.encodeStudySpec s).getObjVal? k >>= dec = Except.ok a",
+        "Savi.Store.Json.decodeStudySpec_encodeStudySpec": "∀ (s : Savi.StudySpec), Savi.Store.Json.decodeStudySpec (Savi.Store.Json.encodeStudySpec s) = Except.ok s",
+        "Savi.Store.terminalMarks_self": "∀ (l : List Savi.Study), Savi.Store.terminalMarks l l = []",
+        "Savi.Store.appended_self": "∀ (st : Savi.Store), st.appended st = { studies := [], enrollments := [], scores := [], admissions := [], exclusions := [], evaluations := [], charges := [], terminal := [] }",
+    },
+    allowed_axioms = [
+        "propext",
+        "Classical.choice",
+        "Quot.sound",
+    ],
+    expected_unsafe_constants = [],
+    expected_partial_definitions = [],
+    expected_opaque_constants = [],
+    expected_implemented_by = {},
+    expected_extern_declarations = {},
+    expected_native_targets = [
+        "@tls13-lean++_repo_rules+hacl//:hacl",
+        "@tls13-lean+//HaclStar:hacl_shim",
+        "@tls13-lean+//HaclStar:lean_runtime_headers",
+    ],
+    deps = [":store"],
+)
