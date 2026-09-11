@@ -1,0 +1,206 @@
+load("@rules_lean//lean:defs.bzl", "lean_assurance_test", "lean_library", "lean_test")
+
+package(default_visibility = ["//visibility:public"])
+
+# The transport-agnostic service: the request and response types of the
+# seven calls with their JSON encoding (exact rationals as decimal numerator
+# and denominator strings, digests as hexadecimal) and round trips, and the
+# dispatch through any `Runtime`. Imports Runtime and the store's JSON codec
+# of the specification, never Theory.
+lean_library(
+    name = "service",
+    srcs = [
+        "Calls.lean",
+        "Encoding.lean",
+    ],
+    strip_module_prefix = "lean",
+    deps = [
+        "//lean/Savi/Runtime:runtime",
+        "//lean/Savi/Store:store",
+    ],
+)
+
+# The binding over the toolchain's HTTP/1.1 server `Std.Http.Server`: one
+# route per call, JSON bodies. A consumer of the encoding alone does not
+# link it.
+lean_library(
+    name = "http",
+    srcs = ["Http.lean"],
+    strip_module_prefix = "lean",
+    deps = [":service"],
+)
+
+# Unit tests of the encoding on concrete values through their text form,
+# the rejection of malformed input, the acceptances the decoders make, and
+# the dispatch through the in-memory runtime.
+lean_test(
+    name = "service_test",
+    size = "small",
+    srcs = ["Test/EncodingTest.lean"],
+    strip_module_prefix = "lean",
+    deps = [
+        ":service",
+        "//lean/Test:scripts",
+    ],
+)
+
+# The axiom check of the layer: every public theorem enumerated by name.
+lean_test(
+    name = "service_axioms_test",
+    size = "small",
+    srcs = ["Test/AxiomsTest.lean"],
+    strip_module_prefix = "lean",
+    deps = [
+        ":http",
+        "//lean/Test:axiom_check",
+    ],
+)
+
+# The loopback test: the application served on 127.0.0.1 over the in-memory
+# runtime and driven through the seven routes by a minimal HTTP/1.1 client
+# over TCP sockets, with the exact rationals of the evaluation asserted.
+lean_test(
+    name = "loopback_test",
+    size = "small",
+    srcs = ["Test/LoopbackTest.lean"],
+    strip_module_prefix = "lean",
+    deps = [
+        ":http",
+        "//lean/Test:scripts",
+    ],
+)
+
+# Every public theorem of the service layer with its axioms limited to the
+# three of the toolchain; the binding holds no theorem and is audited by the
+# same target. Core, Spec, Runtime, Store, pg-lean, lean-pgx, the generated
+# library and the TLS foundation beneath the store's connection are audited
+# by their own targets or pinned; the HACL* natives the TLS foundation links
+# are the expected native targets.
+lean_assurance_test(
+    name = "service_assurance",
+    size = "small",
+    policy_mode = "exact",
+    module_prefixes = ["Savi.Service"],
+    unaudited_module_prefixes = [
+        "Savi.Core",
+        "Savi.Spec",
+        "Savi.Runtime",
+        "Savi.Store",
+        "Pg",
+        "Pgx",
+        "SaviDb",
+        "Tls",
+        "TLS13",
+        "HaclStar",
+    ],
+    principal_theorems = [
+        "Savi.Service.error_roundtrip",
+        "Savi.Service.Json.getObjVal?_bind_mkObj",
+        "Savi.Service.Json.getObjVal?_mkObj_single_ne",
+        "Savi.Service.Json.getObjVal?_mkObj_single",
+        "Savi.Service.Json.bool_roundtrip",
+        "Savi.Service.Json.string_roundtrip",
+        "Savi.Service.Json.encodeString_ne_null",
+        "Savi.Service.Json.encodeRat_ne_null",
+        "Savi.Service.Json.ticket_roundtrip",
+        "Savi.Service.Json.arm_roundtrip",
+        "Savi.Service.Json.encodeArm_ne_null",
+        "Savi.Service.Json.studyId_roundtrip",
+        "Savi.Service.Json.unitId_roundtrip",
+        "Savi.Service.Json.evaluationId_roundtrip",
+        "Savi.Service.Json.encodeEvaluationId_ne_null",
+        "Savi.Service.Json.status_roundtrip",
+        "Savi.Service.Json.attribute_roundtrip",
+        "Savi.Service.Json.enrollmentData_roundtrip",
+        "Savi.Service.Json.enrollment_roundtrip",
+        "Savi.Service.Json.verdict_roundtrip",
+        "Savi.Service.Json.decision_roundtrip",
+        "Savi.Service.Json.evaluation_roundtrip",
+        "Savi.Service.Json.study_roundtrip",
+        "Savi.Service.Json.score_roundtrip",
+        "Savi.Service.Json.admission_roundtrip",
+        "Savi.Service.Json.exclusion_roundtrip",
+        "Savi.Service.Json.studyView_roundtrip",
+        "Savi.Service.call_name_roundtrip",
+        "Savi.Service.registerRequest_roundtrip",
+        "Savi.Service.enrollRequest_roundtrip",
+        "Savi.Service.scoreRequest_roundtrip",
+        "Savi.Service.admitRequest_roundtrip",
+        "Savi.Service.evaluateRequest_roundtrip",
+        "Savi.Service.resumeRequest_roundtrip",
+        "Savi.Service.readRequest_roundtrip",
+        "Savi.Service.registerResponse_roundtrip",
+        "Savi.Service.enrollResponse_roundtrip",
+        "Savi.Service.scoreResponse_roundtrip",
+        "Savi.Service.admitResponse_roundtrip",
+        "Savi.Service.evaluateResponse_roundtrip",
+        "Savi.Service.resumeResponse_roundtrip",
+        "Savi.Service.readResponse_roundtrip",
+        "Savi.Service.request_ofCall_untagged",
+        "Savi.Service.request_roundtrip",
+        "Savi.Service.response_roundtrip",
+    ],
+    principal_theorem_types = {
+        "Savi.Service.error_roundtrip": "∀ (e : Savi.Service.Error), Savi.Service.Error.fromJson? e.toJson = Except.ok e",
+        "Savi.Service.Json.getObjVal?_bind_mkObj": "∀ {l : List (String × Lean.Json)} {α : Type} {k : String} {v : Lean.Json} {dec : Lean.Json → Except String α} {a : α}, List.Pairwise (fun (x1 x2 : String) => x1 ≠ x2) (List.map Prod.fst l) → (k, v) ∈ l → dec v = Except.ok a → (Lean.Json.mkObj l).getObjVal? k >>= dec = Except.ok a",
+        "Savi.Service.Json.getObjVal?_mkObj_single_ne": "∀ {k k' : String} {v : Lean.Json}, k' ≠ k → (Lean.Json.mkObj [(k, v)]).getObjVal? k' = Except.error (ToString.toString \"property not found: \" ++ ToString.toString k')",
+        "Savi.Service.Json.getObjVal?_mkObj_single": "∀ (k : String) (v : Lean.Json), (Lean.Json.mkObj [(k, v)]).getObjVal? k = Except.ok v",
+        "Savi.Service.Json.bool_roundtrip": "∀ (b : Bool), Savi.Service.Json.decodeBool (Savi.Service.Json.encodeBool b) = Except.ok b",
+        "Savi.Service.Json.string_roundtrip": "∀ (s : String), Savi.Service.Json.decodeString (Savi.Service.Json.encodeString s) = Except.ok s",
+        "Savi.Service.Json.encodeString_ne_null": "∀ (s : String), Savi.Service.Json.encodeString s ≠ Lean.Json.null",
+        "Savi.Service.Json.encodeRat_ne_null": "∀ (q : Rat), Savi.Store.Json.encodeRat q ≠ Lean.Json.null",
+        "Savi.Service.Json.ticket_roundtrip": "∀ (t : Savi.Ticket), Savi.Service.Json.decodeTicket (Savi.Service.Json.encodeTicket t) = Except.ok t",
+        "Savi.Service.Json.arm_roundtrip": "∀ (a : Savi.Arm), Savi.Service.Json.decodeArm (Savi.Service.Json.encodeArm a) = Except.ok a",
+        "Savi.Service.Json.encodeArm_ne_null": "∀ (a : Savi.Arm), Savi.Service.Json.encodeArm a ≠ Lean.Json.null",
+        "Savi.Service.Json.studyId_roundtrip": "∀ (id : Savi.StudyId), Savi.Service.Json.decodeStudyId (Savi.Service.Json.encodeStudyId id) = Except.ok id",
+        "Savi.Service.Json.unitId_roundtrip": "∀ (u : Savi.UnitId), Savi.Service.Json.decodeUnitId (Savi.Service.Json.encodeUnitId u) = Except.ok u",
+        "Savi.Service.Json.evaluationId_roundtrip": "∀ (e : Savi.EvaluationId), Savi.Service.Json.decodeEvaluationId (Savi.Service.Json.encodeEvaluationId e) = Except.ok e",
+        "Savi.Service.Json.encodeEvaluationId_ne_null": "∀ (e : Savi.EvaluationId), Savi.Service.Json.encodeEvaluationId e ≠ Lean.Json.null",
+        "Savi.Service.Json.status_roundtrip": "∀ (s : Savi.Status), Savi.Service.Json.decodeStatus (Savi.Service.Json.encodeStatus s) = Except.ok s",
+        "Savi.Service.Json.attribute_roundtrip": "∀ (a : String × String), Savi.Service.Json.decodeAttribute (Savi.Service.Json.encodeAttribute a) = Except.ok a",
+        "Savi.Service.Json.enrollmentData_roundtrip": "∀ (d : Savi.EnrollmentData), Savi.Service.Json.decodeEnrollmentData (Savi.Service.Json.encodeEnrollmentData d) = Except.ok d",
+        "Savi.Service.Json.enrollment_roundtrip": "∀ (e : Savi.Enrollment), Savi.Service.Json.decodeEnrollment (Savi.Service.Json.encodeEnrollment e) = Except.ok e",
+        "Savi.Service.Json.verdict_roundtrip": "∀ (v : Savi.Verdict), Savi.Service.Json.decodeVerdict (Savi.Service.Json.encodeVerdict v) = Except.ok v",
+        "Savi.Service.Json.decision_roundtrip": "∀ (d : Savi.Decision), Savi.Service.Json.decodeDecision (Savi.Service.Json.encodeDecision d) = Except.ok d",
+        "Savi.Service.Json.evaluation_roundtrip": "∀ (e : Savi.Evaluation), Savi.Service.Json.decodeEvaluation (Savi.Service.Json.encodeEvaluation e) = Except.ok e",
+        "Savi.Service.Json.study_roundtrip": "∀ (s : Savi.Study), Savi.Service.Json.decodeStudy (Savi.Service.Json.encodeStudy s) = Except.ok s",
+        "Savi.Service.Json.score_roundtrip": "∀ (r : Savi.Score), Savi.Service.Json.decodeScore (Savi.Service.Json.encodeScore r) = Except.ok r",
+        "Savi.Service.Json.admission_roundtrip": "∀ (a : Savi.Admission), Savi.Service.Json.decodeAdmission (Savi.Service.Json.encodeAdmission a) = Except.ok a",
+        "Savi.Service.Json.exclusion_roundtrip": "∀ (x : Savi.Exclusion), Savi.Service.Json.decodeExclusion (Savi.Service.Json.encodeExclusion x) = Except.ok x",
+        "Savi.Service.Json.studyView_roundtrip": "∀ (v : Savi.StudyView), Savi.Service.Json.decodeStudyView (Savi.Service.Json.encodeStudyView v) = Except.ok v",
+        "Savi.Service.call_name_roundtrip": "∀ (c : Savi.Service.Call), Savi.Service.Call.ofName? c.name = Option.some c",
+        "Savi.Service.registerRequest_roundtrip": "∀ (r : Savi.Service.RegisterRequest), Savi.Service.RegisterRequest.fromJson? r.toJson = Except.ok r",
+        "Savi.Service.enrollRequest_roundtrip": "∀ (r : Savi.Service.EnrollRequest), Savi.Service.EnrollRequest.fromJson? r.toJson = Except.ok r",
+        "Savi.Service.scoreRequest_roundtrip": "∀ (r : Savi.Service.ScoreRequest), Savi.Service.ScoreRequest.fromJson? r.toJson = Except.ok r",
+        "Savi.Service.admitRequest_roundtrip": "∀ (r : Savi.Service.AdmitRequest), Savi.Service.AdmitRequest.fromJson? r.toJson = Except.ok r",
+        "Savi.Service.evaluateRequest_roundtrip": "∀ (r : Savi.Service.EvaluateRequest), Savi.Service.EvaluateRequest.fromJson? r.toJson = Except.ok r",
+        "Savi.Service.resumeRequest_roundtrip": "∀ (r : Savi.Service.ResumeRequest), Savi.Service.ResumeRequest.fromJson? r.toJson = Except.ok r",
+        "Savi.Service.readRequest_roundtrip": "∀ (r : Savi.Service.ReadRequest), Savi.Service.ReadRequest.fromJson? r.toJson = Except.ok r",
+        "Savi.Service.registerResponse_roundtrip": "∀ (r : Savi.Service.RegisterResponse), Savi.Service.RegisterResponse.fromJson? r.toJson = Except.ok r",
+        "Savi.Service.enrollResponse_roundtrip": "∀ (r : Savi.Service.EnrollResponse), Savi.Service.EnrollResponse.fromJson? r.toJson = Except.ok r",
+        "Savi.Service.scoreResponse_roundtrip": "∀ (r : Savi.Service.ScoreResponse), Savi.Service.ScoreResponse.fromJson? r.toJson = Except.ok r",
+        "Savi.Service.admitResponse_roundtrip": "∀ (r : Savi.Service.AdmitResponse), Savi.Service.AdmitResponse.fromJson? r.toJson = Except.ok r",
+        "Savi.Service.evaluateResponse_roundtrip": "∀ (r : Savi.Service.EvaluateResponse), Savi.Service.EvaluateResponse.fromJson? r.toJson = Except.ok r",
+        "Savi.Service.resumeResponse_roundtrip": "∀ (r : Savi.Service.ResumeResponse), Savi.Service.ResumeResponse.fromJson? r.toJson = Except.ok r",
+        "Savi.Service.readResponse_roundtrip": "∀ (r : Savi.Service.ReadResponse), Savi.Service.ReadResponse.fromJson? r.toJson = Except.ok r",
+        "Savi.Service.request_ofCall_untagged": "∀ (r : Savi.Service.Request), Savi.Service.Request.ofCall? r.call r.untagged = Except.ok r",
+        "Savi.Service.request_roundtrip": "∀ (r : Savi.Service.Request), Savi.Service.Request.fromJson? r.toJson = Except.ok r",
+        "Savi.Service.response_roundtrip": "∀ (r : Savi.Service.Response), Savi.Service.Response.fromJson? r.toJson = Except.ok r",
+    },
+    allowed_axioms = [
+        "propext",
+        "Classical.choice",
+        "Quot.sound",
+    ],
+    expected_unsafe_constants = [],
+    expected_partial_definitions = [],
+    expected_opaque_constants = [],
+    expected_implemented_by = {},
+    expected_extern_declarations = {},
+    expected_native_targets = [
+        "@tls13-lean++_repo_rules+hacl//:hacl",
+        "@tls13-lean+//HaclStar:hacl_shim",
+        "@tls13-lean+//HaclStar:lean_runtime_headers",
+    ],
+    deps = [":http"],
+)

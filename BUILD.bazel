@@ -11,3 +11,11 @@ alias(
     name = "savi",
     actual = "//lean:savi",
 )
+
+# The binding of the service over the toolchain's HTTP/1.1 server, kept
+# apart from the facade so that a consumer of the encoding alone does not
+# link the server.
+alias(
+    name = "service_http",
+    actual = "//lean/Savi/Service:http",
+)

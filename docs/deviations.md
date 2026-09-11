@@ -1655,3 +1655,121 @@ or section 7 and why.
   `getObjVal?_encodeStudySpec`, `field_decodes`,
   `decodeStudySpec_encodeStudySpec`); and `terminalMarks_self` and
   `appended_self` on the rows a transition appends.
+
+## Phase 6: service
+
+The service layer is written over the Runtime and Store layers as the
+request and response encoding `Savi.Service.Encoding`, the dispatch
+`Savi.Service.Calls` and the binding `Savi.Service.Http` over the
+toolchain's HTTP/1.1 server. Section 7 names the seven calls, states that
+requests and responses carry exact rationals as decimal numerator and
+denominator strings and digests as hexadecimal, and leaves the transport,
+the shape of every other value and the answers to a malformed request
+open. Each entry names what the layer decides beyond the literal section 7
+and why.
+
+- Transport: no pb64-lean transport dependency is added. The binding is an
+  instance of `Std.Http.Server.Handler` served by the toolchain's
+  `Std.Http.Server.serve` (module `Std.Http`, shipped with the registered
+  Lean release), because the pb64-lean HTTP/1.1 library is not a public
+  repository and cannot be pinned by commit and integrity as the module's
+  dependencies are; the HTTP/2 library's server and client are scoped to
+  Extended CONNECT tunnels, not request and response; the gRPC library
+  needs the proto toolchain; and the toolchain's server is what a consumer
+  of the library would use. The need the binding meets is a host process
+  that owns outcomes and calls the runtime from another process. The
+  binding is the separate target `//lean/Savi/Service:http` (root alias
+  `//:service_http`), so a consumer of the encoding alone does not link the
+  server; the facade imports the encoding and the dispatch only.
+- Numbers, strings and the values the section leaves open: a rational is
+  `{"num": "<decimal integer>", "den": "<decimal natural>"}`, the reduced
+  form with a positive denominator, the store's codec of the
+  `specification` column (section 7's "decimal numerator and denominator
+  strings", two strings; the `Rat` of the toolchain is reduced, so the
+  encoder emits the reduced pair); a natural number (ordinals, positions,
+  prefix lengths, window bounds, grid exponents, tickets) is a JSON number
+  without a fractional part or a sign, every such count lying below `2^53`,
+  the range every JSON consumer carries exactly, while the unbounded
+  numerator and denominator of a rational travel as strings; a digest is 64
+  lowercase hexadecimal digits, either case accepted; an identity (`StudyId`,
+  `UnitId`, `AccountId`, `EvaluationId`) is its text; a closed set
+  (`Design`, `Arm`, `Status`, `ExclusionScope`, the constant decisions) is
+  its constructor name, a constructor with fields a one-key object
+  (`{"vetoed": [...]}`, `{"constantGrid": [...]}`, `{"ratio": ...}`); an
+  optional value is `null` or the value; an object has named keys, which
+  `Lean.Json.compress` renders in sorted order. The decoders accept
+  uppercase hexadecimal, an unreduced pair (`{"num": "6", "den": "14"}`
+  decodes to `3 / 7`), leading zeros and `-0` in a decimal string, a JSON
+  number the parser normalizes to an integer (`1e3`), a duplicated key (the
+  parser keeps the last value) and keys they do not read; they refuse a
+  zero or negative denominator, a numerator or denominator that is not
+  `-?[0-9]+` (`+3`, ` 3`, `1e3`, the empty string, `-`) or is a JSON number,
+  a digest of another length or with a character outside `[0-9a-fA-F]`, a
+  number with a fractional part (`2.0`) or a sign where a natural is
+  expected, a ticket at or above `2^53`, an unknown constructor name, a
+  missing field, a value of another kind, and text that is not JSON. The
+  round trips are proved at the `Lean.Json` tree level and tested through
+  the text level.
+- `Register` refuses a `predictable` stake policy with the code
+  `predictablePolicy` and the reason that the wire encoding cannot carry a
+  stake rule, a function of the accepted prefix; a predictable policy is
+  bound in-process at registration (the review decision on stake policies
+  after phases 1 and 2). The dispatch decides on the stake policy alone,
+  before the runtime validates the specification, so a predictable policy
+  is refused as such even when the specification is otherwise invalid.
+- `Score` carries `valueDigest`, the identity of the value function that
+  produced the value, and the dispatch reads the study and refuses a digest
+  other than the study's `scoreDigest` with the code `scoreDigestMismatch`
+  before the runtime is called, section 7's "refuses a value digest other
+  than the study's" at the wire boundary; the runtime's own check of the
+  in-process host's valuation stays as recorded under Phase 4. The `Runtime`
+  class carries no accessor for a study's digest, so the dispatch performs a
+  `Read`; the study's digest never changes (`specification_immutable`), so
+  the read and the score need no atomicity. The check precedes the runtime,
+  so a foreign digest is refused before `notEnrolled`, `alreadyScored` or
+  any other refusal of the unit.
+- Routes: one route per call, `POST /register`, `/enroll`, `/score`,
+  `/admit`, `/evaluate`, `/resume` and `/read`, the seven names in
+  lowercase, every parameter in the JSON body, the reads included, so that
+  every request has one shape (a body decoded by the call's `fromJson?`)
+  and no study identity travels in a path segment, where it would need
+  percent-decoding and a second decoder. The specification names the calls
+  and leaves the transport open.
+- Statuses: 200 with the untagged response object when the call returned;
+  422 Unprocessable Content with an `Error` object for every refusal, the
+  runtime's or the dispatch's, the code in the body telling them apart;
+  400 Bad Request (`malformedRequest`) when the body is not JSON or is not
+  the route's request; 404 Not Found (`unknownRoute`) when the path is none
+  of the seven; 405 Method Not Allowed (`methodNotAllowed`) for a route
+  requested with a method other than `POST`; 500 Internal Server Error
+  (`failure`) when the host's run raised something that is not a refusal.
+  A request the toolchain's server rejects before the handler (a malformed
+  message, a body over its `maxBodySize`, an unsupported version) is
+  answered by the server itself with an empty body and is the transport's,
+  outside the service's contract.
+- Responses: a scalar return is wrapped in a one-field object named after
+  what it is (`{"study": ...}` for `Register`, `{"rule": ...}` for `Admit`,
+  `{}` for `Score`), a structure return is sent as its object (`Enroll`,
+  `Evaluate` and `Resume` return the enrollment or evaluation object);
+  `Read` returns the `StudyView` object, section 7's "specification,
+  enrollments, scores, admissions, exclusions, evaluations and verdicts",
+  the verdicts and components nested in the evaluations as the Runtime's
+  `StudyView` nests them.
+- The tagged forms `Request` and `Response` (one-key objects keyed by the
+  call's name, `{"admit": {...}}`, or by `refused`) exist for a transport
+  that multiplexes calls on one channel; the HTTP binding sends and receives
+  the untagged bodies, the route carrying the tag.
+- `Application.call` runs in `IO`, and the host's `run` parameter of
+  `Application.ofRuntime` is where the host's monad meets `IO` and where its
+  refusals are translated to the wire `Error` (`Error.ofRuntime` maps a
+  `Savi.Error` to its constructor name as the code); the two `Runtime`
+  instances raise different types (`Savi.Error` in the in-memory runtime,
+  `Savi.Store.Error` in the PostgreSQL runtime), so the transport-agnostic
+  dispatch neither catches nor translates them. A failure that is not a
+  refusal is answered 500. The toolchain serves connections concurrently,
+  so `Application.call` may run concurrently; the PostgreSQL runtime
+  serializes writers by its row locks, and the in-memory runner of the
+  loopback test serializes through a reference.
+- Verdict order on the wire is the array's order; the in-memory runtime
+  keeps it and the PostgreSQL runtime sorts by name (Phase 5), so a
+  `vetoed` decision's names may come back in name order from the latter.

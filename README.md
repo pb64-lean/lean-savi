@@ -32,12 +32,16 @@ computes with exact rationals throughout.
 | `lean/Savi/Theory` | `Savi.Theory` | The nulls, supermartingale and anytime-validity theorems (Mathlib) |
 | `lean/Savi/Runtime` | `Savi.Runtime` | The store relations, the operations, the evaluation cache, digests |
 | `lean/Savi/Store` | `Savi.Store` | The PostgreSQL store over the migrations and queries in `sql/` |
-| `lean/Savi/Service` | `Savi.Service` | The transport-agnostic request and response encoding |
+| `lean/Savi/Service` | `Savi.Service` | The request and response encoding of the seven calls, the dispatch, and the binding over the toolchain's HTTP/1.1 server |
 | `lean/Test` | | Cross-package tests and fixtures |
 | `integration/downstream` | | A separate Bazel root that consumes the module |
 
 The dependency direction is Core ← Spec ← Theory and
-Core ← Spec ← Runtime ← Store ← Service.
+Core ← Spec ← Runtime ← Store ← Service. The facade imports the encoding
+and the dispatch of the service; its binding over the toolchain's HTTP/1.1
+server is the separate target `//lean/Savi/Service:http` (alias
+`//:service_http`), so a consumer of the encoding alone does not link the
+server.
 Bazel is the authoritative build; the Lake project mirrors the layout for
 editors.
 
@@ -284,6 +288,78 @@ every update of the other nine tables and `studies_forward_once` refuses
 every update of a study row but the one move. The live tests `live_test`
 and `live_test_17` drive the runtime through the PostgreSQL store on
 PostgreSQL 18 and 17 against the in-memory runtime.
+
+### `Savi.Service`
+
+The service surface of specification section 7: the request and response
+types of the seven calls (`Register`, `Enroll`, `Score`, `Admit`,
+`Evaluate`, `Resume`, `Read`) with their JSON encoding in
+`Savi.Service.Encoding` (exact rationals as objects of decimal numerator and
+denominator strings, digests as 64 hexadecimal digits, identities as
+strings, natural numbers as JSON numbers, each closed set by its constructor
+name, a refusal as its code and message), the tagged forms `Request` and
+`Response` for a transport that multiplexes calls, the transport-agnostic
+dispatch `Savi.Service.call` through any `Runtime` in `Savi.Service.Calls`,
+and the binding `Savi.Service.Http` over the toolchain's `Std.Http.Server`
+with one route per call. Every theorem is enumerated in
+`//lean/Savi/Service:service_assurance` and `service_axioms_test`; every
+round trip is unconditional, the well-formedness of a digest and of a
+ticket being carried by the value.
+
+| theorem | statement |
+|---|---|
+| `Service.Json.getObjVal?_bind_mkObj`, `Service.Json.getObjVal?_mkObj_single`, `Service.Json.getObjVal?_mkObj_single_ne` | looking up a key of a JSON object built from pairs with distinct keys and decoding it yields what the key's value decodes to; looking up the key of a one-key object finds its value, and looking it up under another key fails. |
+| `Service.Json.bool_roundtrip`, `string_roundtrip`, `ticket_roundtrip`, `arm_roundtrip`, `studyId_roundtrip`, `unitId_roundtrip`, `evaluationId_roundtrip`, `status_roundtrip` | the JSON encoding of a Boolean, a string, a ticket, an arm, each identity and a status decodes to it. |
+| `Service.Json.encodeString_ne_null`, `encodeRat_ne_null`, `encodeArm_ne_null`, `encodeEvaluationId_ne_null` | the encodings that stand in for an optional value are never `null`. |
+| `Service.Json.attribute_roundtrip`, `enrollmentData_roundtrip`, `enrollment_roundtrip`, `verdict_roundtrip`, `decision_roundtrip`, `evaluation_roundtrip`, `study_roundtrip`, `score_roundtrip`, `admission_roundtrip`, `exclusion_roundtrip`, `studyView_roundtrip` | the JSON encoding of enrollment data and its attributes, an enrollment, a verdict, a decision, an evaluation, a study row, a score row, an admission, an exclusion and a study with its relations decodes to it. |
+| `Service.error_roundtrip`, `Service.call_name_roundtrip` | the JSON encoding of a refusal decodes to it; the name of a call names that call. |
+| `Service.registerRequest_roundtrip`, `enrollRequest_roundtrip`, `scoreRequest_roundtrip`, `admitRequest_roundtrip`, `evaluateRequest_roundtrip`, `resumeRequest_roundtrip`, `readRequest_roundtrip` | the JSON encoding of the request of each call decodes to it. |
+| `Service.registerResponse_roundtrip`, `enrollResponse_roundtrip`, `scoreResponse_roundtrip`, `admitResponse_roundtrip`, `evaluateResponse_roundtrip`, `resumeResponse_roundtrip`, `readResponse_roundtrip` | the JSON encoding of what each call returns decodes to it. |
+| `Service.request_ofCall_untagged`, `Service.request_roundtrip`, `Service.response_roundtrip` | the untagged object of a request, read as a request of its call, is that request; the tagged forms of a request and of a response decode to them. |
+
+Deviations of this layer are recorded under "Phase 6: service" in
+`docs/deviations.md`.
+
+#### Routes
+
+The binding serves one route per call, `POST /<call>` with a JSON body,
+and answers with the response object of the call. Rationals are
+`{"num": "<decimal>", "den": "<decimal>"}`, digests 64 hexadecimal digits,
+identities strings, natural numbers JSON numbers; `<StudySpec>` is the
+store's encoding of the specification, `<Enrollment>`, `<Evaluation>` and
+`<StudyView>` the objects of `Savi.Service.Encoding`.
+
+| Call | Route | Request body | 200 body | Refusal codes beyond the runtime's |
+| --- | --- | --- | --- | --- |
+| Register | `POST /register` | `{"specification": <StudySpec>}` | `{"study": "<StudyId>"}` | `predictablePolicy` |
+| Enroll | `POST /enroll` | `{"study", "unit", "data": {"attributes": [{"name", "value"}, …]}}` | `<Enrollment>` | |
+| Score | `POST /score` | `{"study", "unit", "arm": null \| "baseline" \| "candidate", "value": <Rat>, "valueDigest": <Digest>}` | `{}` | `scoreDigestMismatch` (before the runtime) |
+| Admit | `POST /admit` | `{"study", "unit"}` | `{"rule": null \| "<rule>"}` | |
+| Evaluate | `POST /evaluate` | `{"study", "verdicts": [{"name", "holds", "inputsDigest"}, …]}` | `<Evaluation>` | |
+| Resume | `POST /resume` | `{"study"}` | `<Evaluation>` | |
+| Read | `POST /read` | `{"study"}` | `<StudyView>` | |
+
+| Outcome | Status | Body |
+| --- | --- | --- |
+| the call returned | 200 | the response object |
+| a refusal, the runtime's or the dispatch's | 422 Unprocessable Content | `{"code", "message"}` with the refusal's code |
+| the body is not JSON or is not the route's request | 400 Bad Request | `{"code": "malformedRequest", …}` |
+| the path is none of the seven | 404 Not Found | `{"code": "unknownRoute", …}` |
+| a route requested with a method other than `POST` | 405 Method Not Allowed | `{"code": "methodNotAllowed", …}` |
+| the host's run raised a failure that is not a refusal | 500 Internal Server Error | `{"code": "failure", …}` |
+
+The refusal codes are the constructor names of `Savi.Error`
+(`invalidSpecification`, `scoreDigestMismatch`, `stakeRuleMismatch`,
+`duplicateStudy`, `unknownStudy`, `unknownAccount`, `budgetExceeded`,
+`duplicateUnit`, `notEnrolled`, `notSelected`, `unregisteredRule`,
+`armRequired`, `armNotAllowed`, `alreadyScored`, `negativeEFactor`,
+`alreadyAdmitted`, `scoresIncomplete`, `verdictsMismatch`,
+`alreadyEvaluated`, `duplicateEvaluation`) and the dispatch's
+`predictablePolicy`. A host serves the application with
+`Savi.Service.Http.serve address (Application.ofRuntime run)`, where `run`
+executes the host's runtime monad in `IO` and translates its refusals; the
+loopback test `//lean/Savi/Service:loopback_test` serves the in-memory
+runtime and drives a study through the seven routes.
 
 ## License
 

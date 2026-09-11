@@ -187,6 +187,39 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   shipped queries against the predicates on corrupted stores) and the
   compatibility test `compat_test` across PostgreSQL 17 and 18; the test
   scripts `lean/Test/Scripts.lean`.
+- The service layer `Savi.Service`: the request and response types of the
+  seven calls (`Register`, `Enroll`, `Score`, `Admit`, `Evaluate`, `Resume`,
+  `Read`) with their JSON encoding in `Savi.Service.Encoding` (exact
+  rationals as objects of decimal numerator and denominator strings,
+  digests as 64 hexadecimal digits, identities as strings, natural numbers
+  as JSON numbers, each closed set by its constructor name, a refusal as
+  its code and message), the tagged forms `Request` and `Response`, the
+  text forms through `Lean.Json.compress` and `Lean.Json.parse`, and the
+  unconditional round-trip theorems of every value (`error_roundtrip`, the
+  `Savi.Service.Json` round trips from `bool_roundtrip` to
+  `studyView_roundtrip` with the lookup lemmas `getObjVal?_bind_mkObj`,
+  `getObjVal?_mkObj_single` and `getObjVal?_mkObj_single_ne`,
+  `call_name_roundtrip`, the fourteen request and response round trips,
+  `request_ofCall_untagged`, `request_roundtrip` and `response_roundtrip`);
+  the transport-agnostic dispatch `Savi.Service.call` through any
+  `Runtime` in `Savi.Service.Calls`, refusing a predictable stake policy at
+  `Register` (`predictablePolicy`: the wire encoding cannot carry a stake
+  rule) and a value digest other than the study's at `Score`
+  (`scoreDigestMismatch`) before the runtime; and the binding
+  `Savi.Service.Http` over the toolchain's `Std.Http.Server` (target
+  `//lean/Savi/Service:http`, alias `//:service_http`, kept apart from the
+  facade) with `Application`, `Application.ofRuntime`, its
+  `Std.Http.Server.Handler` instance routing `POST /<call>` with JSON
+  bodies and answering 200, 422, 400, 404, 405 or 500, and `serve`. Tests:
+  `service_test` (every value through its text form on concrete values,
+  the exact text of a rational, a digest and the empty response, the
+  rejection of malformed input, the acceptances the decoders make, and the
+  dispatch through the in-memory runtime), `loopback_test` (the
+  application served on `127.0.0.1` over the in-memory runtime and driven
+  through the seven routes by a minimal HTTP/1.1 client over TCP sockets,
+  the exact rationals of the evaluation asserted), `service_axioms_test`
+  naming every public theorem of the layer, and the assurance target
+  `service_assurance`; the facade imports the encoding and the dispatch.
 
 ### Changed
 

@@ -83,3 +83,19 @@ lean_exe «store_axioms_test» where
 lean_exe «live_runner» where
   srcDir := "lean"
   root := `Savi.Store.Test.LiveRunner
+
+-- `Savi.Service` imports the store's JSON codec of the specification and,
+-- for the binding, the toolchain's `Std.Http`; the store builds under Bazel
+-- only, so the three `Savi.Service` modules and these three executables
+-- build under Bazel only.
+lean_exe «service_test» where
+  srcDir := "lean"
+  root := `Savi.Service.Test.EncodingTest
+
+lean_exe «service_axioms_test» where
+  srcDir := "lean"
+  root := `Savi.Service.Test.AxiomsTest
+
+lean_exe «loopback_test» where
+  srcDir := "lean"
+  root := `Savi.Service.Test.LoopbackTest
