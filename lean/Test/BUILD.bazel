@@ -1,4 +1,4 @@
-load("@rules_lean//lean:defs.bzl", "lean_test")
+load("@rules_lean//lean:defs.bzl", "lean_library", "lean_test")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -31,4 +31,36 @@ lean_test(
     srcs = ["SpecTest.lean"],
     strip_module_prefix = "lean",
     deps = ["//lean/Savi/Spec:spec"],
+)
+
+# The axiom check: a command that enumerates every public theorem of a layer
+# by name and fails the build of the test unless each depends on no axiom
+# outside propext, Classical.choice and Quot.sound, and unless every public
+# theorem of the layer is enumerated.
+lean_library(
+    name = "axiom_check",
+    srcs = ["AxiomCheck.lean"],
+    strip_module_prefix = "lean",
+)
+
+lean_test(
+    name = "core_axioms_test",
+    size = "small",
+    srcs = ["CoreAxiomsTest.lean"],
+    strip_module_prefix = "lean",
+    deps = [
+        ":axiom_check",
+        "//lean/Savi/Core:core",
+    ],
+)
+
+lean_test(
+    name = "spec_axioms_test",
+    size = "small",
+    srcs = ["SpecAxiomsTest.lean"],
+    strip_module_prefix = "lean",
+    deps = [
+        ":axiom_check",
+        "//lean/Savi/Spec:spec",
+    ],
 )

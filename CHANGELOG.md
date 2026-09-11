@@ -33,3 +33,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `armOf_candidate_count`, `propensity_grid`, `propensity_pos_lt_one` and
   `allocation_within_floor`; unit tests and an axiom check naming every
   public theorem of the layer.
+- The axiom check `lean/Test/AxiomCheck.lean`: a command that enumerates every
+  public theorem of a layer by name and fails the build of its test unless
+  each depends on no axiom outside `propext`, `Classical.choice` and
+  `Quot.sound` and every public theorem of the layer is enumerated; one
+  `lean_test` per layer (`core_axioms_test`, `spec_axioms_test`).

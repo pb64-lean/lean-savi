@@ -231,3 +231,44 @@ no statement and is not repeated below.
   it under that hypothesis alone, and `allocation_within_floor` follows from
   it through `Valid.floor`, the only conjunct it uses. The state is the
   evidence at enrollment, as under `propensity`.
+
+## Review decisions after phases 1 and 2
+
+Three decisions taken on review of the first two checkpoints; each names the
+declarations it governs.
+
+- Axiom check (`lean/Test/AxiomCheck.lean`, `core_axioms_test`,
+  `spec_axioms_test` and one such test per later layer): every public
+  theorem of a layer is enumerated by name in a `lean_test` that fails unless
+  each enumerated theorem exists, is a theorem and depends on no axiom outside
+  `propext`, `Classical.choice` and `Quot.sound`, and fails when a public
+  theorem of the layer is absent from the enumeration. The brief's "exactly
+  these three axioms" is read as "no axiom outside exactly these three": a
+  theorem proved by reflexivity or by a structure field depends on none of
+  them, and a theorem proved by decidable computation depends on `propext`
+  alone, so equality with the three-element set is not a property every
+  theorem can have. The check prints each theorem's actual axiom set. The
+  `lean_assurance_test` targets of `rules_lean` stay alongside: they audit
+  the whole imported environment for `sorry`, unsafe, partial, opaque,
+  `implemented_by`, extern and native reachability, which the enumeration
+  does not.
+- `efactor` (assigned design): the correction recorded under Phase 1 is
+  accepted. Betting against the range of the inverse-propensity-weighted
+  score, `bound / min p (1 - p)`, rather than against `bound` is the
+  construction the library keeps; `betFactor_ipwScore_counterexample`
+  stays as the named counterexample to the specification's form, and the
+  Phase 1 entry is the record.
+- Stake policies: evaluation is generalized so that each component's wealth
+  is the product over the steps of the accepted prefix of the bet factor at
+  that step's stake, the stake being a function of the accepted prefix
+  before the step (`componentWealthWith`, `evidenceWith`); the constant grid
+  is the special case whose stake function is constant, and
+  `evidenceWith_const` states that the generalized evaluation on a constant
+  grid equals `evidence`. In the Lean library a predictable policy is
+  supplied in-process at registration as a stake rule (`StakeRule`: the
+  rule's digest and its component functions) and is bound to the study like
+  the valuation: registration refuses a `predictable` policy whose digest
+  is not the supplied rule's, and evaluation applies the rule. The service
+  surface refuses `predictable` policies at `Register` with the stated
+  reason that a wire encoding cannot carry a function. `betFactor_efactorNull`
+  quantifies over predictable stakes, so the theory covers both paths.
