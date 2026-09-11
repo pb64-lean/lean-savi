@@ -26,10 +26,10 @@ archive_override(
 
 archive_override(
     module_name = "lean-pgx",
-    integrity = "sha256-gz8H/FY/59fdlN5DkhYVdb/Hmhd8npMVKbaNn4lXN/Q=",
-    strip_prefix = "lean-pgx-64fca7e1c9f15a5ae7aca09427b80e203653e9a2",
+    integrity = "sha256-pfR9ZIX2asVxo2F2OqcT5JiliVgbxBOx/bnkfBzRe24=",
+    strip_prefix = "lean-pgx-a6d8e63a8be714554bcace8c11d4231076921531",
     urls = [
-        "https://github.com/pb64-lean/lean-pgx/archive/64fca7e1c9f15a5ae7aca09427b80e203653e9a2.tar.gz",
+        "https://github.com/pb64-lean/lean-pgx/archive/a6d8e63a8be714554bcace8c11d4231076921531.tar.gz",
     ],
 )
 
