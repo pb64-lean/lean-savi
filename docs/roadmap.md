@@ -8,12 +8,16 @@ statements the phase had to restate are recorded in
 
 ## Phase 0: scaffold
 
+Landed: commit aff0b11 (Phase 0).
+
 The Bazel module with its public dependency pins, the Lean release chosen by
 the Mathlib pin, the Mathlib cache materialized without a source fallback, an
 empty facade, continuous integration, community files and repository
 guidance.
 
 ## Phase 1: core mathematics
+
+Landed: commit 74aba48 (Phase 1).
 
 `clip`, `betFactor`, the designs, the per-unit input, `efactor`,
 `componentWealth`, `evidence`, verdicts, decisions and `decide`, with the
@@ -24,6 +28,8 @@ exact rationals.
 
 ## Phase 2: specification
 
+Landed: commit 32e27eb (Phase 2).
+
 The study specification, its validity as a proposition and as a decidable
 check that agrees with it, the stake policies including the constant grid,
 selection, allocation, exclusion scopes and rules, conditions, the host's
@@ -32,6 +38,8 @@ valuation and ticket source, and the assignment functions, with
 `armOf_ticket_bound`.
 
 ## Phase 3: theory
+
+Landed: commit 7702ecb, c872ae5, ecba9de, 2fa566d and the review ceee9ae (Phase 3).
 
 The nulls for e-factor sequences, score designs and counterfactual designs,
 assignment exogeneity, and the theorems `betFactor_efactorNull`,
@@ -45,6 +53,8 @@ are made explicit under the specification's names.
 
 ## Phase 4: runtime
 
+Landed: commit fdb5c3d and the review bff0bad (Phase 4).
+
 The store relations, an in-memory store, the operations `register`,
 `enroll`, `score`, `admit`, `evaluate`, `resume` and `read`, the digest-keyed
 evaluation cache, canonical serialization and digests, with
@@ -55,6 +65,8 @@ evaluation cache, canonical serialization and digests, with
 
 ## Phase 5: persistence
 
+Landed: commit b2007e9 (Phase 5).
+
 The schema of the specification as migrations, one query per operation and
 per run-checkable predicate, a generated checked database library, a
 PostgreSQL store, and a live test driving the runtime end to end against a
@@ -63,12 +75,16 @@ each one discharges.
 
 ## Phase 6: service
 
+Landed: commit 6338350 (Phase 6).
+
 The seven calls as a transport-agnostic request and response encoding with
 exact rationals as decimal numerator and denominator strings and digests as
 hexadecimal, round-trip theorems and tests, and one thin binding over a
 transport a consumer would actually use.
 
 ## Phase 7: assurance and documentation
+
+Landed: the final commit of the series.
 
 The consolidated axiom check over the whole facade, the README theorem
 inventory and deviations, the downstream fixture and the changelog.

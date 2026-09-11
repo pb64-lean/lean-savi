@@ -99,3 +99,8 @@ lean_exe «service_axioms_test» where
 lean_exe «loopback_test» where
   srcDir := "lean"
   root := `Savi.Service.Test.LoopbackTest
+
+lean_exe «facade_axioms_test» where
+  srcDir := "lean"
+  root := `Test.FacadeAxiomsTest
+

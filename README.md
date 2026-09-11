@@ -33,7 +33,8 @@ computes with exact rationals throughout.
 | `lean/Savi/Runtime` | `Savi.Runtime` | The store relations, the operations, the evaluation cache, digests |
 | `lean/Savi/Store` | `Savi.Store` | The PostgreSQL store over the migrations and queries in `sql/` |
 | `lean/Savi/Service` | `Savi.Service` | The request and response encoding of the seven calls, the dispatch, and the binding over the toolchain's HTTP/1.1 server |
-| `lean/Test` | | Cross-package tests and fixtures |
+| `sql/migrations`, `sql/queries` | | The persistence schema as ordered migrations and the checked queries the store and its predicates run |
+| `lean/Test` | | Cross-package tests and fixtures, the axiom check command, and the consolidated axiom check over the facade |
 | `integration/downstream` | | A separate Bazel root that consumes the module |
 
 The dependency direction is Core ← Spec ← Theory and
@@ -65,16 +66,62 @@ to the module roots the theory imports.
 
 ## Status
 
-See [`docs/roadmap.md`](docs/roadmap.md) for the phases and
-[`docs/deviations.md`](docs/deviations.md) for every place where a statement
-of the specification is kept under its name in a corrected form. The theorem
-inventory is consolidated in this file as the phases land.
+Every phase of [`docs/roadmap.md`](docs/roadmap.md) has landed. `bazel test
+//...` runs, for each layer, its unit tests, its `lean_assurance_test` in
+exact mode and its axiom check, plus the live PostgreSQL tests of the store
+on PostgreSQL 17 and 18, the loopback test of the service binding, and the
+two consolidated checks over the facade: `//lean:savi_assurance` and
+`//lean/Test:facade_axioms_test`, which enumerates every public theorem of
+every layer (478 at this writing) and fails when one is missing or depends
+on an axiom outside the three of the toolchain. The consumer fixture under
+`integration/downstream` drives a study through the in-memory runtime,
+round-trips a service request, and applies a theorem of the theory.
+
+## Deviations
+
+Every statement of the specification that could not be stated or proved as
+written is kept under its name in the nearest provable form, and
+[`docs/deviations.md`](docs/deviations.md) records each change with its
+reason, one entry per declaration, together with the review decisions and
+the open items. In outline:
+
+- Core: `efactor`, `componentWealth`, `evidence` and `decide` take the
+  study's numbers explicitly because `StudySpec` lives in the layer above;
+  the assigned design bets against the range of the inverse-propensity
+  weighted score rather than the raw bound, with a named counterexample to
+  the specification's form; evaluation is generalized to per-step stake
+  rules with the constant grid as the constant case.
+- Spec: `StudySpec.Valid` gains four conjuncts (fixed allocations inside
+  `(0, 1)`, selection ratios inside `(0, 1]`, a nonempty grid, and every
+  unit selected under the assigned design); `propensity` is defined on the
+  ticket grid and `allocation_within_floor` needs validity; the baseline
+  exclusion rule reads the stored baseline score.
+- Theory: the nulls are structures carrying measurability, boundedness and
+  integrability; assignment exogeneity is a conditional probability given
+  the past and both arms' scores, derived from uniform independent tickets;
+  the anytime guarantee is over any input process with instances per design
+  and stake-rule forms; the error budget is a domination statement with a
+  stake-rule form; the crossing index is truncated at the maximum and the
+  exhaustion bound needs a growth condition and standard Borel outcomes.
+- Runtime: the cache theorems take the soundness of the cached components
+  and keep their keys load-bearing; the theorems of the invariants table
+  hold under the store invariant the operations maintain, each checkable
+  hypothesis shipped as a predicate with its query.
+- Store: the schema lives in the `savi` schema with enumerated types for
+  the closed sets and row triggers where the generator models no check;
+  every constraint of the specification is enforced.
+- Service: the transport is the toolchain's HTTP/1.1 server; predictable
+  policies are refused on the wire; texts are admitted within a depth
+  bound and without fractions or exponents.
 
 ## Theorem inventory
 
-Every public theorem is named in the `lean_assurance_test` of its package,
-and its axioms are among `propext`, `Classical.choice` and `Quot.sound` (the
-check admits these three and no other; a theorem may use fewer).
+Every public theorem is named in the `lean_assurance_test` of its package
+and in the axiom check of its layer, and its axioms are among `propext`,
+`Classical.choice` and `Quot.sound` (the checks admit these three and no
+other; a theorem may use fewer). The facade check `facade_axioms_test`
+enumerates all of them together, and `savi_assurance` audits the facade in
+exact mode with the theorems the specification names as its principal ones.
 
 ### `Savi.Core`
 
@@ -148,7 +195,7 @@ expectation or on a distribution is one.
 | `expected_falseRejections_le` | Across the studies charged to one account, each valid, the number of studies whose null holds and which reject it is dominated at every outcome by a measurable function whose integral is at most the sum of their `alpha`, so every reading of its expectation is bounded, with no measurability of the verdicts assumed |
 | `expected_falseRejections_le_rules` | The error budget under stake rules: across the studies charged to one account, each rejecting on the evidence under its own stake rules (the host's rules for a predictable policy, the constant rules of a constant grid), the number of studies whose null holds and which reject it is dominated at every outcome by a measurable function whose integral is at most the sum of their `alpha`; the constant-grid statement is its instance |
 | `Theory.rejectionSetWith_subset_crossingSetWith`, `Theory.measurableSet_rejectionSetWith`, `Theory.measurableSet_crossingSetWith`, `Theory.measure_crossingSetWith_le`, `Theory.evidenceProcessWith_eq_cast`, `Theory.evidenceProcessWith_measurable`, `Theory.evidenceProcessOf_eq_evidenceProcessWith`, `Theory.crossingSet_eq_crossingSetWith`, `Theory.rejectionSet_eq_rejectionSetWith` | The evidence process under stake rules: its cast to the evidence over the accepted prefix, its measurability, the crossing and rejection sets under rules, the Ville bound on crossing under rules, and the constant grid as the instance at its constant rules |
-| `Theory.falseEventCount_measurable`, `Theory.ofReal_sum_indicator_le_falseEventCount`, `Theory.lintegral_falseEventCount_le`, `Theory.falseCrossingCountWith_measurable`, `Theory.falseCrossingCount_eq_falseCrossingCountWith`, `Theory.falseRejectionCountWith_le_falseCrossingCountWith`, `Theory.lintegral_falseCrossingCountWith_le`, `Theory.lintegral_falseRejectionCountWith_le`, `Theory.integral_falseRejectionCountWith_le` | The counting lemmas beneath both error budgets: a count of measurable events is measurable with lower integral at most the sum of their probabilities, the false crossings under rules dominate the false rejections under rules, and the lower-integral and Bochner forms of the budget under rules |
+| `Theory.falseEventCount_measurable`, `Theory.ofReal_sum_indicator_le_falseEventCount`, `Theory.lintegral_falseEventCount_le`, `Theory.falseCrossingCountWith_measurable`, `Theory.falseCrossingCount_eq_falseCrossingCountWith`, `Theory.falseRejectionCount_eq_falseRejectionCountWith`, `Theory.falseRejectionCountWith_le_falseCrossingCountWith`, `Theory.lintegral_falseCrossingCountWith_le`, `Theory.lintegral_falseRejectionCountWith_le`, `Theory.integral_falseRejectionCountWith_le` | The counting lemmas beneath both error budgets: a count of measurable events is measurable with lower integral at most the sum of their probabilities, the false crossings under rules dominate the false rejections under rules, and the lower-integral and Bochner forms of the budget under rules |
 | `anytime_typeI_le_paired_rules` | Anytime Type I control under stake rules for the paired design, over paired inputs |
 | `crossingIndex_expectation_le` | Under conditional drift `δ` with positive growth rate through a grid component `stake ≤ 1/2`, the expected first crossing index, truncated at `maxAdmitted`, is at most `waldBound s δ stake` |
 | `notCrossed_by_max_le` | Under the same drift, with `2 log (K / alpha) ≤ maxAdmitted · growthRate`, which makes the growth rate positive, and standard Borel outcomes, the evidence stays below `1 / alpha` through `maxAdmitted` with probability at most `exp (-(azumaExponent s δ stake) · maxAdmitted)` |
@@ -343,9 +390,9 @@ store's encoding of the specification, `<Enrollment>`, `<Evaluation>` and
 | --- | --- | --- |
 | the call returned | 200 | the response object |
 | a refusal, the runtime's or the dispatch's | 422 Unprocessable Content | `{"code", "message"}` with the refusal's code |
-| the body is not JSON or is not the route's request | 400 Bad Request | `{"code": "malformedRequest", …}` |
+| the body is not JSON, exceeds the bracket depth bound, carries a fraction or exponent in a number, or is not the route's request | 400 Bad Request | `{"code": "malformedRequest", …}` |
 | the path is none of the seven | 404 Not Found | `{"code": "unknownRoute", …}` |
-| a route requested with a method other than `POST` | 405 Method Not Allowed | `{"code": "methodNotAllowed", …}` |
+| a route requested with a method other than `POST` | 405 Method Not Allowed, `Allow: POST` | `{"code": "methodNotAllowed", …}` |
 | the host's run raised a failure that is not a refusal | 500 Internal Server Error | `{"code": "failure", …}` |
 
 The refusal codes are the constructor names of `Savi.Error`

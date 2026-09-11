@@ -9,8 +9,9 @@ one request value with one response value in `IO`, served as a
 `Std.Http.Server.Handler` with one route per call, `POST /<call>` with a
 JSON body, and the untagged response object in the body of the answer. A
 refusal is answered with status 422, a request that is not the route's with
-400, a path that is none of the seven with 404, a method other than `POST`
-with 405, and a failure of the host's run that is not a refusal with 500.
+400, as is a body that `admissible` refuses, a path that is none of the seven
+with 404, a method other than `POST` with 405 and an `Allow` header, and a
+failure of the host's run that is not a refusal with 500.
 -/
 
 namespace Savi.Service.Http
@@ -53,7 +54,7 @@ def jsonResponse (status : Std.Http.Status) (j : Json) :
   Std.Http.Response.withStatus status |>.json j.compress
 
 /-- One request through the application: the route decides the call, the
-body decodes as its request, the dispatch answers. -/
+body is admitted and decodes as its request, the dispatch answers. -/
 def Application.handle (app : Application) (req : Std.Http.Request Std.Http.Body.Stream) :
     ContextAsync (Std.Http.Response Std.Http.Body.Any) := do
   let path := toString req.line.uri.path
@@ -61,14 +62,15 @@ def Application.handle (app : Application) (req : Std.Http.Request Std.Http.Body
   | none => jsonResponse .notFound (Error.unknownRoute path).toJson
   | some c =>
     if req.line.method ≠ .post then
-      jsonResponse .methodNotAllowed (Error.methodNotAllowed path).toJson
+      Std.Http.Response.withStatus .methodNotAllowed |>.header! "Allow" "POST"
+        |>.json (Error.methodNotAllowed path).toJson.compress
     else
       let text : Except String String ← do
         try
           let t : String ← req.body.readAll
           pure (Except.ok t)
         catch e => pure (Except.error (toString e))
-      match text >>= Json.parse >>= Request.ofCall? c with
+      match text >>= parseAdmitted >>= Request.ofCall? c with
       | .error msg => jsonResponse .badRequest (Error.malformedRequest msg).toJson
       | .ok request =>
         let answer : Except String Response ← do

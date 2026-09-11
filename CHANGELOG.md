@@ -194,7 +194,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   digests as 64 hexadecimal digits, identities as strings, natural numbers
   as JSON numbers, each closed set by its constructor name, a refusal as
   its code and message), the tagged forms `Request` and `Response`, the
-  text forms through `Lean.Json.compress` and `Lean.Json.parse`, and the
+  text forms through `Lean.Json.compress` and `Lean.Json.parse` behind the
+  admission `admissible` (a bracket depth bound and no fraction or exponent
+  in a number), and the
   unconditional round-trip theorems of every value (`error_roundtrip`, the
   `Savi.Service.Json` round trips from `bool_roundtrip` to
   `studyView_roundtrip` with the lookup lemmas `getObjVal?_bind_mkObj`,
@@ -221,7 +223,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   naming every public theorem of the layer, and the assurance target
   `service_assurance`; the facade imports the encoding and the dispatch.
 
+- Assurance and documentation: the consolidated axiom check
+  `facade_axioms_test` enumerating every public theorem of every layer, the
+  facade audit `savi_assurance` with the specification's named theorems as
+  its principal ones, the consumer fixture driving a study through the
+  in-memory runtime and the service encoding, the README status, deviations
+  outline and theorem inventory, and the open items recorded in
+  `docs/deviations.md`.
+
 ### Changed
+
+- Statements of the specification restated in their nearest provable form,
+  each under its name and recorded with its reason in `docs/deviations.md`:
+  the explicit parameters of the core functions, the assigned e-factor's
+  range, the added conjuncts of `StudySpec.Valid`, the structured nulls and
+  the conditional-probability form of assignment exogeneity, the general
+  input process of `anytime_typeI_le`, the domination form of
+  `expected_falseRejections_le`, the truncated crossing index and the growth
+  hypotheses of `crossingIndex_expectation_le` and `notCrossed_by_max_le`,
+  the soundness hypothesis of `evaluate_cache_eq` and `resume_eq`, and the
+  invariant hypothesis of `admit_excludes_disjoint`, `terminal_absorbing`
+  and `evaluation_binds_spec`.
 
 - `Savi.Rational.sum_map_one` is stated over a list of any type, not only
   a list of rationals.

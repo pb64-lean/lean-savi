@@ -226,6 +226,27 @@ def rejectionTests : Check Unit := do
     (refused (RegisterRequest.fromJson?
       (json ((RegisterRequest.toJson ⟨scoredSpec⟩).compress.replace "\"scored\"" "\"other\""))))
 
+def admissionTests : Check Unit := do
+  for r in requests do
+    check s!"admit: request {r.call.name}" (admissible r.toText)
+  for r in responses do
+    check s!"admit: response {r.tag}" (admissible r.toText)
+  check "admit: brackets inside a string" (admissible "\"[[[[[[[[[[[[[[[[[[[[[[[[\"")
+  check "admit: escaped quote then brackets inside a string"
+    (admissible "\"\\\"[[[[[[[[[[[[[[[[[[[[[[\"")
+  check "admit: depth at the bound" (admissible (repeated 16 '[' ++ repeated 16 ']'))
+  check "refuse: depth above the bound" (!admissible (repeated 17 '[' ++ repeated 17 ']'))
+  check "refuse: 40 levels" (!admissible (repeated 40 '['))
+  check "refuse: 100000 levels" (!admissible (repeated 100000 '['))
+  check "refuse: exponent" (!admissible "{\"n\":1e999999999}")
+  check "refuse: fraction" (!admissible "{\"n\":2.5}")
+  check "refuse: negative exponent" (!admissible "[-1E3]")
+  check "admit: exponent letters outside a number" (admissible "[true,false,null]")
+  check "text: deep request refused" (refused (Request.ofText? (repeated 40 '[')))
+  check "text: exponent request refused" (refused (Request.ofText? "{\"read\":{\"study\":1e999999999}}"))
+  check "text: number split by a space is refused by the parser"
+    (refused (Request.ofText? "{\"read\":{\"study\":1 e3}}"))
+
 def acceptanceTests : Check Unit := do
   checkEq "accept: uppercase hexadecimal"
     (decodeDigest (.str (digest1.toHexString.map Char.toUpper))) (.ok digest1)
@@ -359,6 +380,7 @@ def tests : Check Unit := do
   roundTripTests
   textTests
   rejectionTests
+  admissionTests
   acceptanceTests
   dispatchTests
 

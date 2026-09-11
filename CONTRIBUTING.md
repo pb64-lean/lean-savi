@@ -22,6 +22,10 @@ bazel build //...
 bazel test //...
 ```
 
+The test run includes every layer's assurance target and axiom check, the
+live PostgreSQL tests of the store, the loopback test of the service
+binding, and the consolidated checks over the facade.
+
 Changes to module metadata, toolchain ownership, public Bazel labels or the
 import facade must also pass the separately rooted consumer fixture (excluded
 from the parent workspace by `.bazelignore`):

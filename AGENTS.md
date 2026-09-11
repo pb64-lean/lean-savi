@@ -21,6 +21,8 @@ nothing about any application domain, and no domain is assumed or named.
   `sql/queries`. It imports Runtime.
 - `lean/Savi/Service` holds the request and response encoding and the
   transport binding. It imports Runtime and Store.
+- `sql/migrations` and `sql/queries` hold the persistence schema and the
+  checked queries the store generates its database library from.
 - `lean/Test/` holds cross-package tests and fixtures. Code used only by tests
   belongs there, never in a production target.
 - Each Lean source directory owns its `BUILD.bazel`. Parent packages depend on
@@ -71,6 +73,13 @@ bazel build //...
 bazel test //...
 (cd integration/downstream && bazel test //... --lockfile_mode=error)
 ```
+
+`bazel test //...` covers, for each layer, its unit tests, its
+`lean_assurance_test` and its axiom check, the live PostgreSQL tests of the
+store, the loopback test of the service binding, and the consolidated
+`//lean:savi_assurance` and `//lean/Test:facade_axioms_test` over the facade.
+A new public theorem is added to its layer's assurance list, its layer's
+axiom check and the facade check.
 
 The downstream fixture is a separate Bazel root excluded from the parent
 workspace. Run it for changes to module metadata, toolchain ownership, public

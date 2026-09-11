@@ -87,3 +87,17 @@ lean_test(
         "//lean/Savi/Theory:theory",
     ],
 )
+
+# The consolidated axiom check over the whole facade: every public theorem
+# of every layer, enumerated by name.
+lean_test(
+    name = "facade_axioms_test",
+    size = "small",
+    srcs = ["FacadeAxiomsTest.lean"],
+    strip_module_prefix = "lean",
+    deps = [
+        ":axiom_check",
+        "//lean:savi",
+    ],
+)
+

@@ -260,6 +260,12 @@ def transport (f : Failures) (addr : Std.Net.SocketAddress) (id : StudyId) : Asy
   let (s15c, b15c) ← post addr "/enroll" "not json"
   checkEq f "not json: status" s15c .badRequest
   checkEq f "not json: code" (← codeOf b15c) "malformedRequest"
+  let (s15d, b15d) ← post addr "/register" (String.ofList (List.replicate 40 '['))
+  checkEq f "deep nesting: status" s15d .badRequest
+  checkEq f "deep nesting: code" (← codeOf b15d) "malformedRequest"
+  let (s15e, b15e) ← post addr "/read" "{\"study\":1e999999999}"
+  checkEq f "exponent: status" s15e .badRequest
+  checkEq f "exponent: code" (← codeOf b15e) "malformedRequest"
   let (s16, b16) ← post addr "/nowhere" "{}"
   checkEq f "unknown route: status" s16 .notFound
   checkEq f "unknown route: code" (← codeOf b16) "unknownRoute"

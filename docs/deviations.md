@@ -1773,3 +1773,55 @@ and why.
 - Verdict order on the wire is the array's order; the in-memory runtime
   keeps it and the PostgreSQL runtime sorts by name (Phase 5), so a
   `vetoed` decision's names may come back in name order from the latter.
+- `admissible`, `parseAdmitted`, `Request.ofText?`, `Response.ofText?`,
+  `Application.handle`: section 7 says nothing about the text a call may
+  carry. The toolchain's parser recurses without a depth bound and expands
+  a positive exponent into its digits, so a small request could cost the
+  serving process its stack or memory. The binding and the text entry points
+  therefore admit a text only after one pass over it (`admissible`): no
+  bracket depth above `depthBound` (16, against the five levels of the
+  deepest wire shape) and no fraction or exponent inside a number token,
+  with string literals and their escapes tracked so that nothing inside a
+  string counts. A refused text is answered 400 with `malformedRequest`.
+  Every number the service reads is a natural written in digits, and the
+  encoders render naturals as digits, so every text the encoders produce is
+  admitted; that acceptance is established by the tests on every request
+  and response value the test suite encodes, not by a theorem, because the
+  toolchain states no lemma about the shape of `Lean.Json.compress`.
+- `Application.handle` answers a method other than `POST` with 405 and an
+  `Allow: POST` header, as a 405 requires.
+
+## Open items
+
+Advisory findings of the reviews that were not acted on, recorded here so
+that they are not lost. None affects a proved statement.
+
+- Service: the 500 answer carries the text of whatever the host's run
+  raised; a host serving publicly may prefer a fixed message.
+- Service: the tagged forms `Request` and `Response` (`request_roundtrip`,
+  `response_roundtrip`, the text forms) have no consumer in the repository;
+  the binding sends and receives untagged bodies. They stay for a transport
+  that multiplexes calls.
+- Service: `Register` refuses every `predictable` policy, including one
+  whose digest the serving process's host does carry; the in-process host's
+  valuation digest and exclusion rules still bind wire calls, as recorded
+  under Phase 4, so the wire and the library differ only in that the wire
+  cannot name a stake rule.
+- Service: `decodeNat` accepts `-0` and naturals of any magnitude; the
+  service emits naturals below 2^53 and states no input bound.
+- Service: a multi-key tagged object decodes by the first matching key in
+  call order; an optional value is sent as `null`, never omitted.
+- Service: only the scored design crosses the dispatch and the wire end to
+  end in the tests; the other designs are covered by the codec round trips
+  and by the runtime and store tests.
+- Service: `loopback_test` needs loopback TCP inside the sandbox; a runner
+  that forbids sandbox networking would need it tagged `requires-network`.
+- Tests: the scripted ticket source and the run abbreviation are restated
+  in three test modules.
+- Review coverage: each layer was reviewed adversarially from three
+  perspectives and its blocking findings fixed. The confirming rounds that
+  never ran are the third Runtime round, the second Theory round after its
+  fixes, and the second Service round after the text admission; the fixes
+  of those rounds were verified by the checks and by one further reading,
+  not by another review.
+

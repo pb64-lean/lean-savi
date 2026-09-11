@@ -12,7 +12,9 @@ identities as strings, natural numbers as JSON numbers, each closed set by
 its constructor name, and a refusal as its stable code with a message. The
 encoders produce a `Lean.Json` value and the decoders consume one; the
 round trip of every value is proved at that level, and the text forms go
-through `Lean.Json.compress` and `Lean.Json.parse`. The codecs of the
+through `Lean.Json.compress` and `Lean.Json.parse`, the parse admitting a
+text only within a bracket depth bound and without fractions or exponents
+(`admissible`). The codecs of the
 specification's parts are the store's, whose round trips are proved there.
 -/
 
@@ -1184,18 +1186,74 @@ theorem response_roundtrip (r : Response) : Response.fromJson? (Response.toJson 
     admitResponse_roundtrip, evaluateResponse_roundtrip, resumeResponse_roundtrip,
     readResponse_roundtrip, error_roundtrip]
 
+/-! ### Admission of text -/
+
+/-- The bound on the bracket depth of an admitted text. The deepest wire
+shape, a `StudyView` holding evaluations holding verdicts, is five levels
+deep; the bound leaves room for a transport that wraps a call. -/
+def depthBound : Nat := 16
+
+/-- The state of one pass over a text: whether the pass is inside a string
+and after a backslash, the bracket depth, and whether it is inside a number
+token. -/
+structure Scan where
+  /-- Inside a string literal. -/
+  inString : Bool := false
+  /-- After a backslash inside a string literal. -/
+  escaped : Bool := false
+  /-- The number of open brackets and braces. -/
+  depth : Nat := 0
+  /-- Inside a number token. -/
+  inNumber : Bool := false
+
+/-- One character of the pass: `none` when the text is refused. Inside a
+string only the closing quote and escapes matter; outside, a bracket or
+brace deepens or shallows, a digit or a minus sign starts a number token,
+and a fraction or exponent inside a number token refuses the text, as does
+a depth above `depthBound`. -/
+def Scan.step (s : Scan) (c : Char) : Option Scan :=
+  if s.inString then
+    if s.escaped then some { s with escaped := false }
+    else if c = '\\' then some { s with escaped := true }
+    else if c = '"' then some { s with inString := false }
+    else some s
+  else if c = '"' then some { s with inString := true, inNumber := false }
+  else if c = '{' ∨ c = '[' then
+    if depthBound ≤ s.depth then none
+    else some { s with depth := s.depth + 1, inNumber := false }
+  else if c = '}' ∨ c = ']' then some { s with depth := s.depth - 1, inNumber := false }
+  else if c.isDigit ∨ c = '-' then some { s with inNumber := true }
+  else if s.inNumber ∧ (c = '.' ∨ c = 'e' ∨ c = 'E') then none
+  else some { s with inNumber := false }
+
+/-- Whether a text is admitted to the parser: no bracket depth above
+`depthBound` and no fraction or exponent in a number token, decided in one
+pass that tracks string literals and their escapes. Every number the service
+reads is a natural written in digits, and the toolchain's parser recurses
+without a depth bound and expands a positive exponent into its digits, so a
+text refused here would cost the parser stack or memory in proportion to its
+nesting or its exponent rather than to its length. -/
+def admissible (t : String) : Bool :=
+  (t.foldl (fun (acc : Option Scan) c => acc.bind fun s => s.step c) (some {})).isSome
+
+/-- The parse of an admitted text: the toolchain's parse when `admissible`,
+otherwise a refusal naming the reason. -/
+def parseAdmitted (t : String) : Except String Json :=
+  if admissible t then Json.parse t
+  else .error "the text exceeds the bracket depth bound or carries a fraction or exponent in a number"
+
 /-! ### Text -/
 
 /-- The text of a request: the compressed rendering of its tagged form. -/
 def Request.toText (r : Request) : String := (Request.toJson r).compress
 
-/-- A request from the text of its tagged form. -/
-def Request.ofText? (t : String) : Except String Request := Json.parse t >>= Request.fromJson?
+/-- A request from the text of its tagged form, admitted by `admissible`. -/
+def Request.ofText? (t : String) : Except String Request := parseAdmitted t >>= Request.fromJson?
 
 /-- The text of a response: the compressed rendering of its tagged form. -/
 def Response.toText (r : Response) : String := (Response.toJson r).compress
 
-/-- A response from the text of its tagged form. -/
-def Response.ofText? (t : String) : Except String Response := Json.parse t >>= Response.fromJson?
+/-- A response from the text of its tagged form, admitted by `admissible`. -/
+def Response.ofText? (t : String) : Except String Response := parseAdmitted t >>= Response.fromJson?
 
 end Savi.Service
