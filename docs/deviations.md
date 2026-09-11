@@ -72,3 +72,162 @@ no statement and is not repeated below.
 - `clip_abs_le`: the magnitude is written `(clip bound x).abs`, the core
   toolchain's `Rat.abs`, because the `|·|` notation belongs to Mathlib, which
   Core does not import.
+
+## Phase 2: specification
+
+- `AccountId`: the specification uses `AccountId` without defining it. The
+  library defines it as a structure over the account's text identity.
+- `StudyId`: the specification uses `StudyId` without defining it. The
+  library defines it as a structure over the study's text identity, the
+  canonical text the runtime mints at registration.
+- `UnitId`: the specification uses `UnitId` without defining it. The library
+  defines it as a structure over the host's text identity of the unit.
+- `EnrollmentData`: the specification applies `EnrollmentData` in
+  `Valuation.excludeAtEnrollment` and `enroll` without defining it. The
+  library defines it as the host's attributes of the unit, a list of name
+  and value pairs of strings. An exclusion rule of enrollment scope reads
+  nothing else, so this representation bounds what such a rule can decide
+  on.
+- `StakePolicy.components`: the specification describes the components of a
+  constant grid in a comment on `constantGrid` and defines no function
+  producing them. The library's `components` maps each exponent `e` of a
+  constant grid to `1 / 2 ^ e` and is `[]` for a predictable policy, whose
+  stake at each step is a function of the accepted prefix before it and not
+  a constant. The empty list is not the policy's stakes: `evidence` over
+  `[]` is `0`, so the stakes of a predictable policy are never read from
+  `components`. The specification gives a predictable policy no evaluation
+  path: its `evidence s λs pre` takes one constant stake per component over
+  the whole prefix, and its `Runtime` class has no argument through which
+  the host supplies a per-step rule. Providing that path, or refusing such a
+  policy at registration, is an obligation on the Runtime layer.
+- `StudySpec.efactor`: the specification's signature `efactor (s : StudySpec)
+  (λ : ℚ)` is provided under the `StudySpec` namespace, reading `s.bound` and
+  `s.margin` and applying Core's `efactor`, because Core owns the bare name
+  with the parameters explicit (Phase 1). Its assigned case is Core's and
+  inherits Core's deviation: it bets against `bound / min p (1 - p)`, the
+  range of the inverse-propensity-weighted score, not against `bound` as the
+  specification writes.
+- `StudySpec.componentWealth`: the specification's `componentWealth s λ pre`
+  under the `StudySpec` namespace, applying Core's `componentWealth` to
+  `s.bound` and `s.margin`, for the reason given under `StudySpec.efactor`.
+- `StudySpec.evidence`: the specification's `evidence s λs pre` under the
+  `StudySpec` namespace, applying Core's `evidence` to `s.bound` and
+  `s.margin`, for the reason given under `StudySpec.efactor`.
+- `StudySpec.decide`: the specification's `decide s n e v` under the
+  `StudySpec` namespace, applying Core's `decide` to `s.minAdmitted`,
+  `s.maxAdmitted` and `s.alpha`, for the reason given under
+  `StudySpec.efactor`. The order of its tests is Core's, recorded under
+  `decide` in Phase 1.
+- `StudySpec.componentWealth_append`: the specification's statement over a
+  `StudySpec`, under the `StudySpec` namespace for the reason given under
+  `StudySpec.efactor`; it is Core's `componentWealth_append` applied to
+  `s.bound` and `s.margin`.
+- `StudySpec.evidence_append`: the specification's statement over a
+  `StudySpec`, under the `StudySpec` namespace; Core's `evidence_append`
+  applied to `s.bound` and `s.margin`.
+- `StudySpec.rejectNull_implies_verdicts`: the specification's statement
+  over a `StudySpec`, under the `StudySpec` namespace; Core's
+  `rejectNull_implies_verdicts` applied to `s.minAdmitted`, `s.maxAdmitted`
+  and `s.alpha`.
+- `StudySpec.rejectNull_implies_window`: the specification's statement over
+  a `StudySpec`, under the `StudySpec` namespace; Core's
+  `rejectNull_implies_window` applied to `s.minAdmitted`, `s.maxAdmitted`
+  and `s.alpha`. The conclusion `s.minAdmitted ≤ n ∧ 1 / s.alpha ≤ e` is the
+  specification's.
+- `StudySpec.decide_exhausted_iff`: the specification's statement over a
+  `StudySpec`, under the `StudySpec` namespace; Core's
+  `decide_exhausted_iff` applied to `s.minAdmitted`, `s.maxAdmitted` and
+  `s.alpha`.
+- `StudySpec.Valid`: keeps the specification's six conjuncts as written and
+  gains four, `fixed`, `selection`, `stakes` and `assignedSelection`, each
+  recorded below under its name.
+- `StudySpec.Valid.fixed`: a fixed allocation lies strictly between `0` and
+  `1`. The library records every propensity as `k / 2^53` with `k` kept
+  inside `[1, 2^53 - 1]` (`propensity_grid`, `propensity_pos_lt_one`) and
+  assigns both arms by the recorded value, so a registered `fixed 0` or
+  `fixed 1`, which names a single arm, would be honoured as an allocation
+  that draws both arms; validity refuses it. Every other registration is
+  honoured as the recorded value described under `propensity`, which differs
+  from the registered value whenever that is not `k / 2^53` for a `k` in
+  `[1, 2^53 - 1]`. The conjunct is not what keeps the inverse-propensity
+  weights finite: those weights take the recorded propensity, not the
+  registered value, and are finite for every registration.
+- `StudySpec.Valid.selection`: a selection ratio lies in `(0, 1]`, which the
+  specification states only in a comment on `Selection.ratio`.
+- `StudySpec.Valid.stakes`: a constant grid has at least one exponent,
+  because the evidence divides by the number of components and the
+  specification's `evidence` is `0`, not `1`, over an empty grid.
+- `StudySpec.Valid.assignedSelection`: the `assigned` design selects every
+  enrolled unit, because one ticket decides both selection and arm, and the
+  two threshold events on the same ticket are not independent, which would
+  break the assignment exogeneity `ipw_efactorNull` relies on among selected
+  units.
+- `StudySpec.validate`: the specification has `Register` check
+  `StudySpec.Valid` (section 7) and names no check function; the roadmap
+  (`roadmap.md`, phase 2) lists a decidable check that agrees with the
+  proposition, and the library names it `StudySpec.validate`. It is
+  `Except String Unit`, succeeding exactly when the specification is valid
+  (`validate_ok_iff_valid`) and otherwise naming the first failing
+  requirement in the order of the conjuncts of `StudySpec.Valid`; the
+  instance `StudySpec.decidableValid` decides `s.Valid` by running it.
+- `ExclusionScope.baselineOutcome`: the specification's comment reads "the
+  baseline arm's outcome only (paired design)"; the library's reads that
+  outcome as its stored clipped score, for the reason given under
+  `Valuation.excludeByBaseline`.
+- `Valuation.excludeByBaseline`: reads the stored score of the baseline
+  arm's outcome (`ℚ`), not the outcome, because outcomes never cross the
+  runtime boundary and the runtime applies the rule at admission from stored
+  data. A rule of this scope therefore reads nothing the clipped score does
+  not carry: whatever of the outcome the host's valuation and the clipping
+  discard is invisible to it. The candidate outcome is still not an
+  argument, so the declared scope is enforced by the type as the
+  specification requires.
+- `selection_deterministic`: the specification's ratio branch is the
+  proposition `(t : ℚ) < p * 2 ^ 53`; `selected` is `Bool`-valued, so the
+  branch is `Decidable.decide ((t.value : ℚ) < p * 2 ^ 53)`, and the ticket
+  enters through its value. The statement is the definition of `selected`
+  and the proof is by reflexivity. The invariant the specification's table
+  attaches to the name, that the stored selection is decided by the
+  enrollment ticket, is a statement about `enroll`: establishing the
+  equation between the stored `Enrollment.selected` and `selected s ticket`
+  is an obligation on the Runtime layer.
+- `armOf`: the specification applies `armOf p t` in `AssignmentExogenous`
+  and `arms_from_tickets` without defining it. The library defines it as
+  `candidate` exactly when the ticket is below `p · 2^53`, the convention
+  the specification states for `Selection.ratio`.
+- `armOf_ticket_bound`: the specification applies `armOf` in
+  `AssignmentExogenous` and `arms_from_tickets` but states no theorem about
+  it; the name is a phase-2 deliverable of the roadmap (`roadmap.md`),
+  listed there without a statement. The library states it for the
+  propensities `k / 2^53`: for a natural `k`,
+  `armOf (k / 2 ^ 53) t = candidate ↔ t.value < k`. The companions
+  `armOf_candidate_iff`, `armOf_baseline_iff`, `armOf_of_nonpos`,
+  `armOf_of_one_le` and the exact count `armOf_candidate_count` (the
+  propensity `k / 2^53` with `k ≤ 2^53` assigns the candidate arm to exactly
+  `k` of the `2^53` tickets, listed by `Ticket.below Ticket.space`) are
+  stated alongside.
+- `propensity`: the specification applies `propensity s state` without
+  defining it or its state. The library takes as state the evidence of the
+  accepted prefix at enrollment and returns `k / 2^53` with `k` kept inside
+  `[1, 2^53 - 1]`, so that each arm is assigned to at least one ticket
+  (`propensity_grid`, `propensity_pos_lt_one`); exactly `k` of the `2^53`
+  tickets are assigned the candidate arm (`armOf_candidate_count`). Without
+  an allocation `k` is `2^52`, the propensity `1 / 2`. A fixed allocation
+  `c` takes `k = ⌈c · 2^53⌉` before it is kept inside `[1, 2^53 - 1]`: for
+  `c` in `(0, (2^53 - 1) / 2^53]` the propensity is the least `k / 2^53` at
+  or above `c`, and outside that interval it is `1 / 2^53` for `c ≤ 0` and
+  `(2^53 - 1) / 2^53`, which lies below `c`, for `c` above
+  `(2^53 - 1) / 2^53`. An adaptive allocation with floor `f` takes the `k`
+  nearest to `e / (1 + e) · 2^53`, ties rounding up, kept inside
+  `[⌈f · 2^53⌉, ⌊(1 - f) · 2^53⌋]` and then inside `[1, 2^53 - 1]`:
+  evidence `1` gives `1 / 2`, and growing evidence moves the propensity
+  toward the candidate arm. The specification fixes no adaptive rule; this
+  one is the library's.
+- `allocation_within_floor`: takes `s.Valid` in addition to
+  `s.allocation = some (.adaptive f)`, because the specification's statement
+  is false exactly when `f > 1 / 2`: the interval `[f, 1 - f]` is then empty.
+  For every `f ≤ 1 / 2` the statement holds, for a negative `f` because the
+  propensity lies in `(0, 1)`; `allocation_within_floor_of_le_half` states
+  it under that hypothesis alone, and `allocation_within_floor` follows from
+  it through `Valid.floor`, the only conjunct it uses. The state is the
+  evidence at enrollment, as under `propensity`.

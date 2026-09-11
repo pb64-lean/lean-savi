@@ -29,3 +29,6 @@ lean_exe «core_test» where
   srcDir := "lean"
   root := `Test.CoreTest
 
+lean_exe «spec_test» where
+  srcDir := "lean"
+  root := `Test.SpecTest

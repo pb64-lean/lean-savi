@@ -24,3 +24,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `betFactor_ipwScore_counterexample` to the specification's assigned
   e-factor; the arithmetic helpers `Savi.Rational`; unit tests on exact
   rationals and an axiom check naming every public theorem of the layer.
+- The specification layer `Savi.Spec`: `StudySpec`, `StudySpec.Valid`, the
+  check `StudySpec.validate` with `validate_ok_iff_valid` and a `Decidable`
+  instance, the stake policies, the host boundary (`Valuation`,
+  `EnrollmentData`, `pairedScore`, `TicketSource`), the evaluation functions
+  read through a specification, and `selected`, `armOf` and `propensity`
+  with `selection_deterministic`, `armOf_ticket_bound`,
+  `armOf_candidate_count`, `propensity_grid`, `propensity_pos_lt_one` and
+  `allocation_within_floor`; unit tests and an axiom check naming every
+  public theorem of the layer.

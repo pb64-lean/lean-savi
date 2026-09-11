@@ -93,6 +93,25 @@ check admits these three and no other; a theorem may use fewer).
 | `Savi.Rational.abs_div_le` | A quotient of a bounded numerator by a denominator at least `m > 0` has magnitude at most `bound / m` |
 | `Savi.Rational.sum_map_one` | The sum of a list of ones is the length of the list |
 
+### `Savi.Spec`
+
+| Theorem | Statement |
+| --- | --- |
+| `StudySpec.Valid.alpha`, `.bound`, `.window`, `.allocation`, `.floor`, `.names`, `.fixed`, `.selection`, `.stakes`, `.assignedSelection` | The conjuncts of validity, each a projection of `StudySpec.Valid` |
+| `validate_ok_iff_valid` | `s.validate = .ok ()` exactly when `s.Valid` |
+| `Validation.ensure_ok_iff`, `Validation.bind_ok_iff` | A check succeeds exactly when its proposition holds; two checks in sequence succeed exactly when both do |
+| `StakePolicy.mem_components`, `StudySpec.components_ne_nil` | Every constant grid component lies in `(0, 1]`; a valid constant grid has a component |
+| `StudySpec.componentWealth_append`, `StudySpec.evidence_append` | The Core statements read through a specification |
+| `StudySpec.rejectNull_implies_verdicts`, `StudySpec.rejectNull_implies_window`, `StudySpec.decide_exhausted_iff` | The Core statements read through a specification |
+| `StudySpec.efactor_nonneg` | Under a valid specification of a non-`direct` design, the e-factor is nonnegative under the Core hypotheses |
+| `selection_deterministic` | Selection is the registered function of the ticket alone |
+| `armOf_candidate_iff`, `armOf_baseline_iff`, `armOf_of_nonpos`, `armOf_of_one_le` | The arm is `candidate` exactly when the ticket is below `p · 2^53`; a propensity at most `0` or at least `1` fixes the arm |
+| `armOf_ticket_bound` | `armOf (k / 2^53) t = candidate ↔ t.value < k` |
+| `armOf_candidate_count`, `Ticket.countP_below`, `Ticket.length_below`, `Counting.countP_range_lt` | For `k ≤ 2^53`, the propensity `k / 2^53` assigns the candidate arm to exactly `k` of the `2^53` tickets |
+| `clampIndex_pos`, `clampIndex_lt`, `clampIndex_eq`, `clampIndex_intCast` | `clampIndex k` lies in `[1, 2^53 - 1]`, is `k` there, and is `max 1 (min k (2^53 - 1))` |
+| `propensity_grid`, `propensity_pos_lt_one`, `armOf_propensity_iff` | The propensity is `k / 2^53` with `0 < k < 2^53`, lies strictly between `0` and `1`, and assigns the candidate arm exactly to the tickets below `k` |
+| `allocation_within_floor_of_le_half`, `allocation_within_floor` | With an adaptive floor `f ≤ 1/2`, and so under a valid specification, the propensity lies in `[f, 1 - f]` |
+
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE).

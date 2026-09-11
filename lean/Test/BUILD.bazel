@@ -24,3 +24,11 @@ lean_test(
     deps = ["//lean/Savi/Core:core"],
 )
 
+# Unit tests of the specification layer on exact rationals.
+lean_test(
+    name = "spec_test",
+    size = "small",
+    srcs = ["SpecTest.lean"],
+    strip_module_prefix = "lean",
+    deps = ["//lean/Savi/Spec:spec"],
+)

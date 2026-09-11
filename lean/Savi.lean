@@ -3,6 +3,10 @@ import Savi.Core.Rat
 import Savi.Core.Bet
 import Savi.Core.Evidence
 import Savi.Core.Decide
+import Savi.Spec.Study
+import Savi.Spec.Evaluate
+import Savi.Spec.Host
+import Savi.Spec.Assign
 
 /-!
 # lean-savi
