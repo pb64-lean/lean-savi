@@ -44,3 +44,7 @@ lean_exe «core_axioms_test» where
 lean_exe «spec_axioms_test» where
   srcDir := "lean"
   root := `Test.SpecAxiomsTest
+
+lean_exe «theory_axioms_test» where
+  srcDir := "lean"
+  root := `Test.TheoryAxiomsTest

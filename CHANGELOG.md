@@ -49,6 +49,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   each depends on no axiom outside `propext`, `Classical.choice` and
   `Quot.sound` and every public theorem of the layer is enumerated; one
   `lean_test` per layer (`core_axioms_test`, `spec_axioms_test`).
+- The theory layer `Savi.Theory` over Mathlib: the nulls `EFactorNull`,
+  `ScoreNull` and `CounterfactualNull` and the assignment exogeneity
+  `AssignmentExogenous` as named modeling assumptions; the input processes
+  of the four designs, the e-factor, wealth, mixture and evidence processes
+  with their connection to the evidence over the accepted prefix of an input
+  process; the first crossing index, the growth rate, `waldBound` and
+  `azumaExponent`; the theorems `betFactor_efactorNull`, `ipw_efactorNull`,
+  `product_supermartingale`, `mixture_supermartingale`, `ville`,
+  `anytime_typeI_le` over an arbitrary input process with its instances
+  `anytime_typeI_le_score`, `anytime_typeI_le_paired`,
+  `anytime_typeI_le_assigned` and `anytime_typeI_le_direct` and its
+  stake-rule forms `anytime_typeI_le_rules` and
+  `anytime_typeI_le_score_rules`, `expected_falseRejections_le` on the lower
+  integral with `Theory.integral_falseRejectionCount_le` on the Bochner
+  integral, `crossingIndex_expectation_le` and `notCrossed_by_max_le` with
+  their supporting lemmas; the assurance test `theory_assurance` and the
+  axiom check `theory_axioms_test` naming every public theorem of the layer;
+  the facade imports the layer.
 
 ### Changed
 

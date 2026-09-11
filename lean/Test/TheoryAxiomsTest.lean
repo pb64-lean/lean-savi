@@ -3,6 +3,7 @@ import Savi.Theory.EFactor
 import Savi.Theory.Martingale
 import Savi.Theory.Ville
 import Savi.Theory.Drift
+import Savi.Theory.Anytime
 import Savi.Theory.Crossing
 import Savi.Theory.Exhaustion
 import Test.AxiomCheck
@@ -115,6 +116,23 @@ axiom_check "Savi.Theory" theorems [
   Savi.Theory.log_efactorSeq_le,
   Savi.Theory.log_one_sub_le_log_efactorSeq,
   Savi.Theory.growthRate_le_condExp_log,
+  Savi.Theory.rejectionSet_subset_crossingSet,
+  Savi.Theory.mixture_measurable,
+  Savi.Theory.evidenceProcessOf_measurable,
+  Savi.Theory.evidenceProcess_measurable,
+  Savi.Theory.measurableSet_crossingSet,
+  Savi.Theory.measurableSet_rejectionSet,
+  Savi.Theory.measure_mean_crossing_le,
+  Savi.Theory.measure_crossingSet_le,
+  Savi.anytime_typeI_le,
+  Savi.anytime_typeI_le_score,
+  Savi.anytime_typeI_le_paired,
+  Savi.anytime_typeI_le_assigned,
+  Savi.anytime_typeI_le_direct,
+  Savi.anytime_typeI_le_rules,
+  Savi.anytime_typeI_le_score_rules,
+  Savi.expected_falseRejections_le,
+  Savi.Theory.integral_falseRejectionCount_le,
   Savi.Theory.wealth_efactorSeq_pos,
   Savi.Theory.wealth_efactorSeq_adapted,
   Savi.Theory.logWealth_zero,

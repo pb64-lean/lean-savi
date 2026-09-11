@@ -338,3 +338,411 @@ declarations it governs.
   surface refuses `predictable` policies at `Register` with the stated
   reason that a wire encoding cannot carry a function. `betFactor_efactorNull`
   quantifies over predictable stakes, so the theory covers both paths.
+
+## Phase 3: theory
+
+Throughout Theory the specification's binder `λ` is written `stake`, as in
+Core, and its `prefix` is written `prefixInputs`, because `prefix` is a
+reserved token in Lean 4. Processes are real-valued: the core functions on
+exact rationals enter the statements through the cast to the reals. The
+named theorems live in `namespace Savi`; the helper lemmas of the layer live
+in `Savi.Theory`, are statements of the library and not of the
+specification, and are recorded here only where they carry a definition the
+named theorems depend on. Every hypothesis on a conditional expectation or on
+a distribution is a modeling assumption that stored data cannot check; the
+docstrings name them as such.
+
+- `EFactorNull`: the specification defines it as the proposition that the
+  conditional expectation of `E (n + 1)` given `F n` is at most one, for a
+  rational-valued `E`. The library defines it as a structure over a
+  real-valued `E : ℕ → Ω → ℝ` with four fields: `nonneg`, `bounded` (each
+  e-factor is bounded above), `stronglyMeasurable` (the e-factor of unit
+  `n + 1` is measurable at time `n + 1`) and `null` (the specification's
+  inequality). Mathlib's conditional expectation is `0` on a non-integrable
+  function, so the specification's bare inequality is vacuous for
+  non-integrable e-factors and carries no supermartingale; nonnegativity and
+  measurability at admission are what `product_supermartingale` needs, and
+  boundedness is what makes the wealth integrable, since a product of
+  integrable factors is not integrable in general. For bet factors all four
+  hold by construction (`betFactor_efactorNull`, `ipw_efactorNull`); for the
+  `direct` design they are modeling assumptions on the host's e-factors, and
+  `bounded` excludes a host e-factor that is integrable but unbounded, which
+  the runtime accepts as any nonnegative rational. The fields carry content
+  on a finite measure, where a bounded measurable e-factor is integrable; on
+  an infinite measure the `null` field can hold trivially for the reason just
+  given, and every theorem drawn from the null assumes a finite or
+  probability measure. Real-valued because the e-factor sequences of the
+  library are the casts of Core's rational functions.
+  `EFactorNull.integrable`, that every e-factor is integrable on a finite
+  measure, is stated in the `Savi` namespace so that it projects from the
+  structure.
+- `ScoreNull`: the specification defines it as the proposition that the
+  conditional mean of the cast clipped score of unit `n + 1` given `F n` is
+  at most the margin. The library defines it as a structure with that
+  inequality as its `null` field and a `measurable` field, the score of unit
+  `n + 1` measurable at time `n + 1` (rationals carry the discrete
+  σ-algebra), without which the inequality is vacuous for the reason given
+  under `EFactorNull` and the bet factor is not adapted. As under
+  `EFactorNull`, the inequality carries content on a finite measure.
+- `CounterfactualNull`: the specification applies `CounterfactualNull μ F s D`
+  in `ipw_efactorNull` without defining it, over one score process. The
+  library defines it over both arms' scores `Yc Yb : ℕ → Ω → ℚ` of every
+  unit: each measurable at the unit's admission, and the conditional mean
+  given the past of the candidate arm's clipped score minus the baseline
+  arm's clipped score at most the margin. This is the reading recorded under
+  `efactor` in Phase 1; only the observed arm's score is ever stored, the
+  other arm's is the modeling assumption's, and the observed score is
+  `observedScore A Yc Yb`. A single score process cannot express the null on
+  the counterfactual difference.
+- `AssignmentExogenous`: the specification defines it on the filtration
+  alone, as `A (n + 1) = armOf (P n) (T n)` with `P n` and a ticket `T n`
+  both `F n`-measurable. A ticket measurable at time `n` makes the arm of
+  unit `n + 1` predictable, and inverse-propensity weighting is then biased,
+  so that form does not yield `ipw_efactorNull`. The library defines it on
+  the measure, as a structure: the propensity `P n` is `F n`-measurable, the
+  arm `A (n + 1)` is `F (n + 1)`-measurable, and given `pastAndScores F Yc Yb
+  n`, the past together with both arms' scores of unit `n + 1`, the
+  candidate arm is assigned with conditional probability `P n`
+  (`candidateIndicator`). It is the hypothesis the proof uses, and it is
+  intended to be delivered by a ticket drawn fresh at enrollment,
+  independent of the past and of the unit's outcomes, through `armOf`
+  (`armOf_candidate_count`); the layer states it as a modeling assumption
+  and does not derive it from a distribution of tickets, so the bridge from
+  the stored-data invariant `arms_from_tickets`, the equation
+  `A = armOf P T` over stored tickets established by the Runtime layer, to
+  this hypothesis is prose and not a theorem of the library. The two helper
+  definitions `pastAndScores`
+  (the σ-algebra `F n ⊔ comap (Yc (n + 1)) ⊤ ⊔ comap (Yb (n + 1)) ⊤`) and
+  `candidateIndicator` (the indicator of the candidate arm, as a real) are
+  the library's.
+- `efactorSeq`: the specification applies `efactorSeq s Λ D` in
+  `anytime_typeI_le` without defining it. The library defines it as the cast
+  `fun n ω => ((betFactor s.bound s.margin (Λ (n - 1) ω) (D n ω) : ℚ) : ℝ)`,
+  the process the specification writes out in `betFactor_efactorNull`. Index
+  `0` is unused. It is the e-factor sequence of the scored inputs, and also
+  of the paired inputs, of `D` (`efactorSeq_eq_efactorSeqOf`,
+  `efactorSeq_eq_efactorSeqOf_paired`, both by definition).
+- `scoredInputs`, `pairedInputs`, `directInputs`, `assignedInputs`,
+  `efactorSeqOf`: the specification has no such declarations. They are the
+  input processes of the four designs, each the per-unit `Input` the runtime
+  builds for an admitted unit (`inputOf` of the Runtime layer: `.direct e`,
+  `.scored d`, `.paired (c - b)`, `.assigned a p d`), as processes:
+  `scoredInputs D n` is `.scored (D n)`, `pairedInputs D n` is
+  `.paired (D n)`, `directInputs E n` is `.direct (E n)`, and
+  `assignedInputs A P D n` is `.assigned (A n) (P (n - 1)) (D n)`, the arm
+  of unit `n`, the propensity recorded at its enrollment and its observed
+  score. `efactorSeqOf s Λ X n` is the cast of `s.efactor (Λ (n - 1)) (X n)`,
+  the e-factor sequence of an arbitrary input process `X` at the predictable
+  stakes `Λ`; the specification's `efactorSeq` is its instance at the scored
+  inputs, the e-factor sequence of the assigned design its instance at the
+  assigned inputs, and at the direct inputs it is the host's e-factor process
+  itself at every stake (`efactorSeqOf_directInputs`). The anytime guarantee
+  is stated over `efactorSeqOf` so that every design's accepted prefix, as
+  the runtime stores it, is covered.
+- `observedScore`, `assignedEfactorSeq`: the specification has no such
+  declarations. `observedScore A Yc Yb n` is the assigned arm's score of unit
+  `n`, and `assignedEfactorSeq s Λ A P D` is the cast of Core's `efactor` of
+  the assigned input `(A n, P (n - 1), D n)` at the stake `Λ (n - 1)`: the
+  e-factor sequence of the assigned design, whose bet is Core's, against
+  `bound / min p (1 - p)` (Phase 1). It is `efactorSeqOf s Λ (assignedInputs
+  A P D)` by definition (`assignedEfactorSeq_eq_efactorSeqOf`).
+- `wealth`, `mixture`, `evidenceProcess`, `evidenceProcessOf`,
+  `StudySpec.threshold`: the specification has no such declarations; it
+  writes the wealth out as `∏ i ∈ range n, E (i + 1)` and the mixture as
+  `(λs.map ...).sum / λs.length`. The library names them: `wealth E n` is
+  that product, `mixture components W n` that mean over a list of components
+  of any type, stakes or stake rules, `evidenceProcessOf s X` is the mean over
+  the constant grid `s.stakes.components` of the wealth of `efactorSeqOf s
+  (fun _ _ => stake) X`, `evidenceProcess s D` is its instance at the scored
+  inputs (`evidenceProcess_eq_evidenceProcessOf`), and `s.threshold` is
+  `1 / (s.alpha : ℝ)`. The evidence process at `n` is the cast of the
+  specification's `evidence` over the accepted prefix of length `n`
+  (`evidenceProcessOf_eq_cast`, `evidenceProcess_eq_cast`).
+- `prefixOf`, `prefixInputs`: the specification applies `prefix D n ω` in
+  `anytime_typeI_le` and `notCrossed_by_max_le` without defining it. The
+  library defines `prefixOf X n ω` as the accepted prefix of length `n` of an
+  input process `X`, the inputs of the first `n` admitted units in admission
+  order, and `prefixInputs D` as `prefixOf (scoredInputs D)`, the accepted
+  prefix of a score design; the paired design's accepted prefix is
+  `prefixOf (pairedInputs D)`, over which the evidence is the same
+  (`evidence_paired_eq_scored`), and the assigned and direct designs' are
+  `prefixOf` of their input processes. The name avoids the reserved token,
+  as noted above.
+- `crossingIndex`: the specification applies `crossingIndex s D` without
+  defining it. The library defines it as the first prefix length at most
+  `maxAdmitted` at which the evidence process reaches the threshold, and
+  `maxAdmitted` when there is none (`hittingBtwn (evidenceProcess s D)
+  (Set.Ici s.threshold) 0 s.maxAdmitted`). The truncation is the study's:
+  it is exhausted at `maxAdmitted`, and an untruncated first crossing need
+  not be integrable.
+- `growthRate`: the specification has no such declaration. `growthRate s δ
+  stake := stake * (δ - margin) / (bound + margin) - stake ^ 2` is the lower
+  bound on the conditional mean of one log-wealth increment of the component
+  with stake `stake` under conditional drift `δ` (`Theory.growthRate_le_condExp_log`,
+  from `x - x ^ 2 ≤ log (1 + x)` for `x ≥ -1/2`, `Theory.log_one_add_ge_sub_sq`);
+  `waldBound` and `azumaExponent` are stated through it.
+- `waldBound`: the specification applies `waldBound s δ` without defining
+  it. The library's `waldBound s δ stake := (log (K / alpha) + log (1 +
+  stake)) / growthRate s δ stake`, `K` the number of components, names the
+  component the bound goes through: the specification's form names no
+  component and no constant, and the Wald-type expression needs the
+  log-growth rate of a specific bet. The component's wealth must reach
+  `K / alpha` for the mean over the `K` components to reach `1 / alpha`, and
+  the overshoot of one step is at most one e-factor, at most `1 + stake`.
+- `azumaExponent`: the specification applies `azumaExponent s δ` without
+  defining it. The library's `azumaExponent s δ stake := growthRate s δ
+  stake ^ 2 / (2 * log ((1 + stake) / (1 - stake)) ^ 2)` names the
+  component, for the reason given under `waldBound`; the denominator is
+  twice the squared width of the range `[log (1 - stake), log (1 + stake)]`
+  of one log-wealth increment.
+- `rejectionSet`, `falseRejectionCount`: the specification applies
+  `falseRejectionCount studies` without defining it. The library defines
+  `rejectionSet s X V` as the outcomes on which `s.decide` on the constant
+  grid's evidence over the accepted prefix of the input process `X`, with
+  the verdicts `V`, is `rejectNull` at some prefix length, and
+  `falseRejectionCount studies NullHolds X V ω` as the sum over
+  `i : Fin studies.length` of the indicator of `NullHolds i ∧ ω ∈
+  rejectionSet (studies.get i) (X i) (V i)`: each study has its own input
+  process `X i`, of whichever design, and verdict process `V i`, and
+  `NullHolds : Fin studies.length → Prop` is the named modeling assumption of
+  which nulls hold.
+- `Arm.instFintype`, `Arm.instMeasurableSpace`: the specification has no
+  such declarations. Arms are finite and carry the discrete σ-algebra, so
+  that the arm process is measurable exactly when its level sets are.
+- `betFactor_efactorNull`: `hdesign : s.design ≠ .direct` is added, because
+  validity gives `0 ≤ margin < bound` only for non-`direct` designs and the
+  bet factor is not an e-factor without it; `[IsFiniteMeasure μ]` is added
+  for the conditional expectation of constants; `ScoreNull` and
+  `EFactorNull` are the structures above; the conclusion is
+  `EFactorNull μ F (efactorSeq s Λ D)`, definitionally the specification's
+  process cast to the reals. The stake process `Λ` is predictable and in
+  `[0, 1]` as the specification states, so a predictable stake rule's
+  components are covered as well as the constant grid.
+- `product_supermartingale`: the specification's `hE : Adapted F (fun n ω =>
+  (E n ω : ℝ))` and `hnn : ∀ n ω, 0 ≤ E n ω` are fields of `EFactorNull`,
+  together with the `bounded` field that makes the wealth integrable;
+  `E : ℕ → Ω → ℝ` is real-valued; `[IsFiniteMeasure μ]` is added. The
+  conclusion is the specification's product, definitionally
+  `Supermartingale (wealth E) F μ`.
+- `mixture_supermartingale`: the specification's `hne : λs ≠ []` is dropped:
+  for the empty list the process is `0 / 0 = 0` in the reals, the zero
+  process, a supermartingale, so the statement holds without it and is
+  stronger. No finiteness of the measure is assumed: the zero martingale and
+  the sum and nonnegative scaling of supermartingales need none. It is the
+  instance at a list of stakes of `Theory.mean_supermartingale`, the same
+  statement over a list of components of any type, which the stake-rule form
+  of the anytime guarantee applies to a list of rules.
+- `ville`: `[IsProbabilityMeasure μ]` is added. The specification's bound
+  `1 / a` is `μ Ω / a` in general and equals `1 / a` exactly for a
+  probability measure; the specification's guarantees are probabilities.
+  Otherwise the statement is the specification's. Within a finite horizon
+  the bound is `Theory.measure_crossing_within_le`: optional stopping at
+  the first crossing and Markov's inequality; the full event is the
+  monotone union over horizons.
+- `Theory.mixture_crossing_le`: a statement of the library, not of the
+  specification: Ville's inequality for the mean over a nonempty list of
+  components, stakes or stake rules, of component processes each starting at
+  one and nonnegative, when the mean is a supermartingale. Through
+  `Theory.measure_mean_crossing_le`, which adds the case of the empty list
+  and the threshold `1 / alpha` of a valid specification, it is what
+  `anytime_typeI_le` applies to the evidence process and
+  `anytime_typeI_le_rules` to the evidence under stake rules; the
+  supermartingale property of the mean comes from
+  `Theory.mean_supermartingale`.
+- `anytime_typeI_le`: the specification's rejection set is over `evidence s
+  (Λ n ω) (prefix D n ω)`, a stake list per time and a score process, under
+  the single null `EFactorNull μ F (efactorSeq s Λ D)`; in the specification
+  that form covers every design because its `efactor` of an assigned input
+  is a bet factor on the weighted score, which the corrected `efactor` of
+  Phase 1 is not (`betFactor_ipwScore_counterexample`), so no score process
+  makes the specification's form cover the assigned design's accepted
+  prefix. The library therefore states the theorem over an arbitrary input
+  process `X : ℕ → Ω → Input`: the set is over the constant grid's evidence
+  `s.evidence s.stakes.components (prefixOf X n ω)`, the evidence the runtime
+  evaluates over the accepted prefix it stores, whatever the design, under
+  the e-factor null of the e-factor sequence `efactorSeqOf s (fun _ _ =>
+  stake) X` of every component `stake` of the grid: each component is its
+  own e-process, and a single stake process does not describe the grid
+  mixture. The designs instantiate it: `anytime_typeI_le_score` (scored
+  inputs, under `ScoreNull`), `anytime_typeI_le_paired` (paired inputs,
+  under `ScoreNull` of the paired score), `anytime_typeI_le_assigned`
+  (assigned inputs of the observed scores, under the hypotheses of
+  `ipw_efactorNull`) and `anytime_typeI_le_direct` (direct inputs, under
+  `EFactorNull` of the host's e-factor process, the modeling assumption of
+  that design). The verdicts `verdicts : ℕ → Ω → List Verdict` are an
+  arbitrary process, since conditions only prevent rejection;
+  `[IsProbabilityMeasure μ]` is added for Ville's bound. The set is over the
+  specification's `decide`, so it counts rejection at every prefix length at
+  or above `minAdmitted`, including lengths beyond `maxAdmitted` (Phase 1,
+  `decide`); the runtime's stored rejections are a subset. For a predictable
+  policy the grid has no components, the evidence over it is `0` and the set
+  is empty, so this statement is vacuous for it; that policy's guarantee is
+  `anytime_typeI_le_rules`, over the evidence under stake rules. The
+  specification's table names `ValuationFixed` as a hypothesis of this
+  theorem; the theorem is stated on the input process as given, and
+  fixedness of the valuation is the run-checkable `valuationFixed` of the
+  Runtime layer.
+- `anytime_typeI_le_score`, `anytime_typeI_le_paired`: statements of the
+  library, not of the specification: `anytime_typeI_le` at the scored and at
+  the paired inputs of a score process under `ScoreNull`, through
+  `betFactor_efactorNull` at every constant stake of the grid, which lies in
+  `(0, 1]` by `StakePolicy.mem_components`; a paired input has the e-factor
+  of the scored input carrying the same score, so one proof serves both, and
+  the set of the paired form is over the `.paired` inputs the runtime stores
+  for that design.
+- `anytime_typeI_le_assigned`: a statement of the library, not of the
+  specification, and the assigned design's anytime guarantee, which the
+  specification's `anytime_typeI_le` at `D := ipwScore ...` was to provide:
+  under the hypotheses of `ipw_efactorNull`, the decision on the constant
+  grid's evidence over `prefixOf (assignedInputs A P (observedScore A Yc
+  Yb))`, the `.assigned` inputs the runtime stores, is `rejectNull` at some
+  length with probability at most `alpha`. It is `anytime_typeI_le` at the
+  assigned inputs, whose per-component e-factor null is `ipw_efactorNull` at
+  the constant stake (`assignedEfactorSeq_eq_efactorSeqOf`).
+- `anytime_typeI_le_direct`: a statement of the library, not of the
+  specification: `anytime_typeI_le` at the direct inputs of the host's
+  e-factor process `E`, under `EFactorNull μ F (fun n ω => (E n ω : ℝ))`, the
+  named modeling assumption of the direct design, which is at every stake the
+  e-factor sequence of those inputs (`efactorSeqOf_directInputs`).
+- `anytime_typeI_le_rules`, `anytime_typeI_le_score_rules`: statements of
+  the library, not of the specification, for a predictable policy, whose
+  stakes are the host's stake rules and whose evidence the runtime evaluates
+  through `evidenceWith` (Phase 1 and the stake-policies decision). Under a
+  valid specification and the e-factor null of `efactorSeqOf s (fun i ω =>
+  rule (prefixOf X i ω)) X` for every rule, the rule's stake at each step
+  being the rule applied to the accepted prefix before it, the decision on
+  `s.evidenceWith rules (prefixOf X n ω)` is `rejectNull` at some length with
+  probability at most `alpha`; the evidence under the rules is the mean over
+  the rules of their wealth processes (`Theory.evidenceWith_prefixOf_cast`),
+  to which `Theory.measure_mean_crossing_le` applies. For a score design
+  under `ScoreNull` and rules with stakes in `[0, 1]`, the rules applied to
+  the accepted prefix are predictable (`Theory.measurable_comp_prefixInputs`)
+  and `betFactor_efactorNull` gives the per-rule null; the constant grid is
+  the case of constant rules (`StudySpec.evidenceWith_const`).
+- `ipw_efactorNull`: the exogeneity hypothesis is `AssignmentExogenous μ F A
+  P Yc Yb` as defined above, on the measure; `CounterfactualNull` takes both
+  arms' scores; `hf : 0 < f` is added, because `hfloor` alone allows `f ≤ 0`,
+  where propensities may vanish and the weights are unbounded; `hs : s.Valid`
+  is added for `0 ≤ margin < bound`, and with it `hdesign : s.design =
+  .assigned`, the design the theorem is about, of which the proof uses only
+  that the design is not `direct` (where `betFactor_efactorNull` takes
+  `s.design ≠ .direct` itself); `hΛ` and `[IsFiniteMeasure μ]` are added as
+  under `betFactor_efactorNull`. The conclusion is `EFactorNull μ F
+  (assignedEfactorSeq s Λ A P (observedScore A Yc Yb))`, Core's e-factor of
+  the assigned input, which bets against `bound / min p (1 - p)`, and not
+  the specification's `betFactor s.bound s.margin λ (ipwScore ...)`, which
+  `betFactor_ipwScore_counterexample` refutes under this reading of the null
+  (Phase 1). Because of that correction the conclusion is not the e-factor
+  null of any `efactorSeq s Λ D'`, so it cannot enter the specification's
+  form of `anytime_typeI_le`; it is `EFactorNull μ F (efactorSeqOf s Λ
+  (assignedInputs A P (observedScore A Yc Yb)))` by definition, which at
+  constant stakes is the hypothesis of the library's `anytime_typeI_le`, and
+  `anytime_typeI_le_assigned` is the assigned design's anytime guarantee so
+  obtained. The proof is the tower argument through `pastAndScores`: given
+  the past and both arms' scores, the candidate arm has conditional
+  probability the propensity, which cancels the weight of either arm
+  (`Theory.condExp_ipwScore_observedScore`).
+- `crossingIndex_expectation_le`: the specification's `hdrift` and `hδ :
+  s.margin < δ` bound `μ[crossingIndex s D] ≤ waldBound s δ`. The library's
+  statement goes through one component `stake` of the grid (`hstake : stake
+  ∈ s.stakes.components`) with `hhalf : stake ≤ 1 / 2`, so that `x - x ^ 2 ≤
+  log (1 + x)` applies to every log-increment, and with the positive growth
+  rate `hgrowth : 0 < growthRate s δ stake`, the quantitative form of `hδ`,
+  which it implies since every grid component is positive; `hδ` is dropped
+  as redundant. `hs : s.Valid` and `hdesign : s.design ≠ .direct` are added
+  for `0 ≤ margin < bound` and `0 < alpha < 1`; `hD : ∀ n, Measurable[F (n +
+  1)] (D (n + 1))` is added so that the wealth processes are adapted and the
+  crossing is a stopping time; `[IsProbabilityMeasure μ]` is added for
+  optional stopping and the integral of a constant; `δ : ℝ`, and the drift
+  hypothesis is written as `≤ᵐ[μ]` of functions. The expectation is
+  Mathlib's Bochner integral of the truncated index cast to the reals. The
+  proof: the log-wealth of the component less the growth rate per admission
+  is a submartingale (`Theory.logWealth_sub_growth_submartingale`), optional
+  stopping at the first time, at most `maxAdmitted`, at which the
+  component's wealth reaches `K / alpha` bounds the expected stopping time,
+  and the evidence reaches `1 / alpha` no later than that
+  (`Theory.crossingIndex_le_hittingBtwn`).
+- `notCrossed_by_max_le`: the changes recorded under
+  `crossingIndex_expectation_le` (the component `stake`, `hhalf`, `hs`,
+  `hdesign`, `hD`, `δ : ℝ`, `[IsProbabilityMeasure μ]`), and further:
+  `[StandardBorelSpace Ω]` is added because Mathlib's conditional
+  sub-Gaussian machinery (`HasCondSubgaussianMGF`, `condExpKernel`) is
+  stated for standard Borel spaces; `hmax : 2 * log (K / alpha) ≤
+  maxAdmitted * growthRate s δ stake` is added in place of `hδ`, and
+  `hgrowth` is not taken, since `hmax` implies `0 < growthRate` (`K / alpha
+  > 1` for a valid specification, so the left side is positive). `hmax` is
+  needed because the proof bounds the shortfall of the component's log-wealth
+  below `log (K / alpha)` by the Azuma–Hoeffding inequality on the deviation
+  `maxAdmitted * growthRate - log (K / alpha)` of the sum of its increments
+  from their conditional means, which must be nonnegative to be a deviation
+  and at least half of `maxAdmitted * growthRate` for the bound to take the
+  form of a constant exponent times `maxAdmitted`; without a lower bound on
+  `maxAdmitted` the constant-exponent form is false (with `maxAdmitted = 1`
+  and `1 + stake < 1 / alpha` no crossing is possible, the probability is
+  `1`, and the bound is below `1`). The growth rate is only a lower bound on
+  the conditional mean log-increment, so a crossing can occur below the
+  bound `hmax` names. The exponent is `azumaExponent s δ stake` as defined
+  above; the event is the specification's with the constant grid's evidence
+  in place of `evidence s (Λ n ω) (prefix D n ω)`, over the scored inputs of
+  the score process, the paired design having the same evidence
+  (`evidence_paired_eq_scored`). The proof centers each log e-factor at a version
+  of its conditional mean, shows the centered increment conditionally
+  sub-Gaussian by Hoeffding's lemma under the conditional expectation
+  kernel (`Theory.hasCondSubgaussianMGF_sub_of_mem_Icc`), and applies the
+  Azuma–Hoeffding inequality (`Theory.measureReal_sum_sub_ge_le`).
+- `expected_falseRejections_le`: the count is `falseRejectionCount studies
+  NullHolds X V` as defined above; the studies share one probability space,
+  the account's, each with its own filtration `F i`, input process `X i` and
+  verdict process `V i`; the null hypothesis is, for every study whose null
+  holds, the per-component `EFactorNull` of `anytime_typeI_le` over its
+  input process; `hvalid : ∀ i, (studies.get i).Valid` is added, for `alpha
+  > 0` in the threshold and `alpha ≥ 0` in the bound; `[IsProbabilityMeasure
+  μ]` is added; the sum is the specification's. The expectation is the lower
+  integral `∫⁻ ω, ENNReal.ofReal (count ω) ∂μ`, bounded by `ENNReal.ofReal
+  (∑ alpha)`, and not Mathlib's Bochner integral: membership in a study's
+  rejection set depends on the arbitrary verdict process through the
+  verdicts holding, so without a measurability hypothesis on the verdicts
+  the count need not be measurable, and the Bochner integral of a
+  non-integrable function is `0`, which would make the specification's
+  form trivially true exactly there. The lower integral is defined for every
+  function and is never trivial, and the bound on it is proved by dominating
+  the count by the sum of the indicators of the measurable events that a
+  study's evidence reaches its threshold, each of probability at most its
+  `alpha` (`Theory.measure_crossingSet_le`). The specification's form on the
+  Bochner integral is `Theory.integral_falseRejectionCount_le`, under the
+  added hypothesis that at every prefix length of every study the event that
+  every submitted verdict holds is measurable, which makes each rejection
+  set (`Theory.measurableSet_rejectionSet`) and the count measurable; it
+  follows from the lower integral bound since the count is nonnegative.
+- Helper lemmas of `Savi.Theory`: statements of the library, not of the
+  specification. Casts and bounds of the core functions (`clip_cast`,
+  `betFactor_cast`, `threshold_cast`, `betFactor_le_one_add`,
+  `one_sub_le_betFactor`, `betFactor_le_two`, the `efactorSeq_*` bounds);
+  measurability of rational-valued processes, of the e-factor sequences and
+  of functions of the accepted prefix (`measurable_comp_prefixInputs`); the
+  wealth (`wealth_zero`, `wealth_succ`, `wealth_nonneg`,
+  `wealth_stronglyMeasurable`, `wealth_bounded`, `wealth_integrable`,
+  `condExp_wealth_succ_le`); the mean over components
+  (`sum_supermartingale`, `mean_supermartingale`, `mixture_zero`,
+  `mixture_nonneg`, `mixture_measurable`); the identities between the input
+  processes' e-factor sequences and prefixes (`efactorSeq_eq_efactorSeqOf`,
+  `efactorSeq_eq_efactorSeqOf_paired`, `assignedEfactorSeq_eq_efactorSeqOf`,
+  `efactorSeqOf_directInputs`, `evidenceProcess_eq_evidenceProcessOf`,
+  `prefixInputs_eq_prefixOf`, `evidence_paired_eq_scored`); the connection
+  of the evidence process to the evidence over the accepted prefix under
+  constant stakes and under stake rules, for an input process and for a
+  score design (`prefixOf_zero`, `prefixOf_succ`,
+  `componentWealth_prefixOf_cast`, `evidence_prefixOf_cast`,
+  `evidenceProcessOf_eq_cast`, `componentWealthWith_prefixOf_cast`,
+  `evidenceWith_prefixOf_cast`, and their `prefixInputs` instances); the
+  pull-out of a predictable coefficient (`condExp_one_add_mul_sub_le`); the
+  drift bounds (`log_one_add_ge_sub_sq`, `efactorSeq_pos`,
+  `log_efactorSeq_le`, `log_one_sub_le_log_efactorSeq`,
+  `growthRate_le_condExp_log`); the crossing set and its measure
+  (`crossingSet`, `rejectionSet_subset_crossingSet`,
+  `measurableSet_crossingSet`, `measurableSet_rejectionSet`,
+  `measure_mean_crossing_le`, `measure_crossingSet_le`); the error budget on
+  the Bochner integral (`integral_falseRejectionCount_le`); the log-wealth
+  (`logWealth`) and its submartingale; and the Azuma–Hoeffding lemmas over
+  the centered increments (`centeredIncrement`,
+  `ae_ae_condExpKernel_eq_of_stronglyMeasurable`, `condExp_ae_eq_clamp`).
