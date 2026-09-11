@@ -1,0 +1,100 @@
+import Savi.Theory.Basic
+import Savi.Theory.EFactor
+import Test.AxiomCheck
+
+/-!
+Axiom check of `Savi.Theory`: every public theorem of the layer, including the
+Prop-valued fields of the nulls and of assignment exogeneity, is enumerated
+here by name, and the check fails unless each depends on no axiom outside
+`propext`, `Classical.choice` and `Quot.sound` and unless every public theorem
+of the layer is enumerated.
+-/
+
+axiom_check "Savi.Theory" theorems [
+  Savi.EFactorNull.nonneg,
+  Savi.EFactorNull.bounded,
+  Savi.EFactorNull.stronglyMeasurable,
+  Savi.EFactorNull.null,
+  Savi.EFactorNull.integrable,
+  Savi.ScoreNull.measurable,
+  Savi.ScoreNull.null,
+  Savi.CounterfactualNull.candidate_measurable,
+  Savi.CounterfactualNull.baseline_measurable,
+  Savi.CounterfactualNull.null,
+  Savi.AssignmentExogenous.propensity_measurable,
+  Savi.AssignmentExogenous.arm_measurable,
+  Savi.AssignmentExogenous.exogenous,
+  Savi.Theory.clip_cast,
+  Savi.Theory.betFactor_cast,
+  Savi.Theory.threshold_cast,
+  Savi.Theory.neg_le_clip_cast,
+  Savi.Theory.clip_cast_le,
+  Savi.Theory.abs_clip_cast_le,
+  Savi.Theory.clip_sub_margin_div_mem,
+  Savi.Theory.betFactor_le_one_add,
+  Savi.Theory.one_sub_le_betFactor,
+  Savi.Theory.betFactor_le_two,
+  Savi.Theory.abs_betFactor_le_two,
+  Savi.Theory.efactorSeq_nonneg,
+  Savi.Theory.efactorSeq_le_one_add,
+  Savi.Theory.one_sub_le_efactorSeq,
+  Savi.Theory.efactorSeq_le_two,
+  Savi.Theory.measurable_of_preimage_singleton,
+  Savi.Theory.measurable_ratCast,
+  Savi.Theory.measurable_of_ratCast,
+  Savi.Theory.measurable_comp_rat,
+  Savi.Theory.measurable_comp₂_rat,
+  Savi.Theory.stronglyMeasurable_ratCast,
+  Savi.Theory.efactorSeq_stronglyMeasurable,
+  Savi.Theory.observedScore_measurable,
+  Savi.Theory.assignedEfactorSeq_stronglyMeasurable,
+  Savi.Theory.candidateIndicator_stronglyMeasurable,
+  Savi.Theory.le_pastAndScores,
+  Savi.Theory.measurable_candidate_pastAndScores,
+  Savi.Theory.measurable_baseline_pastAndScores,
+  Savi.Theory.pastAndScores_le_succ,
+  Savi.Theory.pastAndScores_le,
+  Savi.Theory.wealth_zero,
+  Savi.Theory.wealth_succ,
+  Savi.Theory.wealth_nonneg,
+  Savi.Theory.wealth_stronglyMeasurable,
+  Savi.Theory.prefixOf_zero,
+  Savi.Theory.prefixOf_succ,
+  Savi.Theory.prefixInputs_eq_prefixOf,
+  Savi.Theory.prefixInputs_zero,
+  Savi.Theory.prefixInputs_succ,
+  Savi.Theory.efactorSeq_eq_efactorSeqOf,
+  Savi.Theory.efactorSeq_eq_efactorSeqOf_paired,
+  Savi.Theory.assignedEfactorSeq_eq_efactorSeqOf,
+  Savi.Theory.efactorSeqOf_directInputs,
+  Savi.Theory.evidenceProcess_eq_evidenceProcessOf,
+  Savi.Theory.componentWealth_prefixOf_cast,
+  Savi.Theory.componentWealth_prefixInputs_cast,
+  Savi.Theory.evidence_prefixOf_cast,
+  Savi.Theory.evidence_prefixInputs_cast,
+  Savi.Theory.evidenceProcessOf_eq_cast,
+  Savi.Theory.evidenceProcess_eq_cast,
+  Savi.Theory.evidence_paired_eq_scored,
+  Savi.Theory.componentWealthWith_prefixOf_cast,
+  Savi.Theory.componentWealthWith_prefixInputs_cast,
+  Savi.Theory.evidenceWith_prefixOf_cast,
+  Savi.Theory.evidenceWith_prefixInputs_cast,
+  Savi.Theory.measurable_comp_prefixInputs,
+  Savi.Theory.crossingIndex_le,
+  Savi.Theory.margin_lt_bound,
+  Savi.Theory.integrable_ratCast_of_bound,
+  Savi.Theory.condExp_one_add_mul_sub_le,
+  Savi.Theory.abs_clip_le,
+  Savi.Theory.abs_div_le_of_le,
+  Savi.Theory.abs_ipwScore_le,
+  Savi.Theory.bound_le_div_min,
+  Savi.Theory.abs_ratCast_le,
+  Savi.Theory.ipwScore_observedScore_eq,
+  Savi.Theory.condExp_ipwScore_observedScore,
+  Savi.betFactor_efactorNull,
+  Savi.ipw_efactorNull
+]
+
+def main : IO UInt32 := do
+  IO.println "PASS: axiom check of Savi.Theory"
+  return 0

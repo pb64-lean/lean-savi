@@ -64,3 +64,14 @@ lean_test(
         "//lean/Savi/Spec:spec",
     ],
 )
+
+lean_test(
+    name = "theory_axioms_test",
+    size = "small",
+    srcs = ["TheoryAxiomsTest.lean"],
+    strip_module_prefix = "lean",
+    deps = [
+        ":axiom_check",
+        "//lean/Savi/Theory:theory",
+    ],
+)
