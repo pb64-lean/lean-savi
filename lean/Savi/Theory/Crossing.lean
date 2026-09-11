@@ -1,5 +1,6 @@
 import Savi.Theory.Basic
 import Savi.Theory.Drift
+import Savi.Theory.Anytime
 
 /-!
 # The expected first crossing index
@@ -44,6 +45,37 @@ theorem wealth_efactorSeq_adapted {F : Filtration ℕ mΩ} (s : StudySpec) {D : 
   (wealth_stronglyMeasurable (fun n =>
     efactorSeq_stronglyMeasurable s (Λ := fun _ _ => stake) (n := n) measurable_const (hD n))
     n).measurable
+
+/-- The evidence process of a score design under the constant grid is
+adapted when the score of every unit is measurable at the unit's admission:
+it is the mean of the adapted component wealths. -/
+theorem evidenceProcess_adapted {F : Filtration ℕ mΩ} (s : StudySpec) {D : ℕ → Ω → ℚ}
+    (hD : ∀ n, Measurable[F (n + 1)] (D (n + 1))) : Adapted F (evidenceProcess s D) := fun n =>
+  mixture_measurable fun stake _ => wealth_efactorSeq_adapted s hD stake n
+
+/-- The first crossing index is a stopping time of the filtration when the
+score of every unit is measurable at the unit's admission: it is the first
+time, at most `maxAdmitted`, at which the adapted evidence process reaches
+the threshold. -/
+theorem crossingIndex_isStoppingTime {F : Filtration ℕ mΩ} (s : StudySpec) {D : ℕ → Ω → ℚ}
+    (hD : ∀ n, Measurable[F (n + 1)] (D (n + 1))) :
+    IsStoppingTime F fun ω => ((crossingIndex s D ω : ℕ) : ℕ∞) :=
+  (evidenceProcess_adapted s hD).isStoppingTime_hittingBtwn measurableSet_Ici
+
+/-- The first crossing index is measurable when the score of every unit is
+measurable at the unit's admission, so that its expectation in
+`crossingIndex_expectation_le` is the integral of a measurable, bounded
+function: each of its level sets is measurable, as it is a stopping time. -/
+theorem crossingIndex_measurable {F : Filtration ℕ mΩ} (s : StudySpec) {D : ℕ → Ω → ℚ}
+    (hD : ∀ n, Measurable[F (n + 1)] (D (n + 1))) : Measurable (crossingIndex s D) := by
+  refine measurable_to_countable' fun k => ?_
+  have h := (crossingIndex_isStoppingTime s hD).measurableSet_eq k
+  have hset : crossingIndex s D ⁻¹' {k} =
+      {ω | ((crossingIndex s D ω : ℕ) : ℕ∞) = (k : ℕ∞)} := by
+    ext ω
+    simp
+  rw [hset]
+  exact F.le _ _ h
 
 /-! ### The log-wealth -/
 
@@ -286,15 +318,19 @@ variable {Ω : Type*} {mΩ : MeasurableSpace Ω}
 /-- Power: under a valid specification whose design is not `direct`, scores
 measurable at admission, conditional drift `δ` above the margin (the
 conditional mean given the past of the clipped score of every unit is at
-least `δ`, a modeling assumption), and a component `stake` of the grid at
-most `1/2` with positive growth rate, the expected first crossing index,
-truncated at `maxAdmitted`, is at most the Wald-type bound through that
-component: the log of the number of components over `alpha`, plus the log of
-`1 + stake`, over the growth rate. The log-wealth of the component less the
-growth rate per admission is a submartingale; optional stopping at the first
-time, at most `maxAdmitted`, at which the component's wealth reaches the
-number of components over `alpha` bounds the expected stopping time, and the
-evidence reaches `1 / alpha` no later than that. -/
+least `δ`), and a component `stake` of the grid at most `1/2` with positive
+growth rate, the expected first crossing index, truncated at `maxAdmitted`,
+is at most the Wald-type bound through that component: the log of the number
+of components over `alpha`, plus the log of `1 + stake`, over the growth
+rate. The measurability of the scores at admission and the conditional drift
+are modeling assumptions on the probability model. The expectation is a
+genuine one: the first crossing index is measurable
+(`Theory.crossingIndex_measurable`) and bounded by `maxAdmitted`. The
+log-wealth of the component less the growth rate per admission is a
+submartingale; optional stopping at the first time, at most `maxAdmitted`,
+at which the component's wealth reaches the number of components over
+`alpha` bounds the expected stopping time, and the evidence reaches
+`1 / alpha` no later than that. -/
 theorem crossingIndex_expectation_le {μ : Measure Ω} [IsProbabilityMeasure μ]
     {F : Filtration ℕ mΩ} {s : StudySpec} (hs : s.Valid) (hdesign : s.design ≠ .direct)
     {D : ℕ → Ω → ℚ} (hD : ∀ n, Measurable[F (n + 1)] (D (n + 1)))

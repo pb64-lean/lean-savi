@@ -45,6 +45,59 @@ theorem rejectionSet_subset_crossingSet (s : StudySpec) (X : ℕ → Ω → Inpu
   rw [evidenceProcessOf_eq_cast, ← threshold_cast]
   exact Rat.cast_le.mpr h
 
+/-! ### The evidence process and the crossing set under stake rules -/
+
+/-- The evidence process of an input process under stake rules: the mean
+over the rules of the wealth of the e-factor sequence of the process whose
+stake after `i` admissions is the rule applied to the accepted prefix of
+length `i`. The evidence process under the constant grid is its instance at
+the constant rules of the grid (`evidenceProcessOf_eq_evidenceProcessWith`). -/
+def evidenceProcessWith (s : StudySpec) (rules : List (List Input → ℚ)) (X : ℕ → Ω → Input) :
+    ℕ → Ω → ℝ :=
+  mixture rules fun rule => wealth (efactorSeqOf s (fun i ω => rule (prefixOf X i ω)) X)
+
+/-- The evidence process under stake rules at `n` is the evidence under the
+rules over the accepted prefix of length `n`, cast to the reals. -/
+theorem evidenceProcessWith_eq_cast (s : StudySpec) (rules : List (List Input → ℚ))
+    (X : ℕ → Ω → Input) (n : ℕ) (ω : Ω) :
+    evidenceProcessWith s rules X n ω = ((s.evidenceWith rules (prefixOf X n ω) : ℚ) : ℝ) :=
+  (evidenceWith_prefixOf_cast s rules X n ω).symm
+
+/-- The evidence process under the constant grid of the study is the
+evidence process under the constant rules of the grid
+(`StudySpec.evidenceWith_const`). -/
+theorem evidenceProcessOf_eq_evidenceProcessWith (s : StudySpec) (X : ℕ → Ω → Input) :
+    evidenceProcessOf s X = evidenceProcessWith s s.stakes.rules X := by
+  funext n ω
+  rw [evidenceProcessOf_eq_cast, evidenceProcessWith_eq_cast, StudySpec.evidenceWith_const]
+
+/-- The outcomes on which the evidence process of an input process under
+stake rules reaches the rejection threshold at some prefix length. -/
+def crossingSetWith (s : StudySpec) (rules : List (List Input → ℚ)) (X : ℕ → Ω → Input) :
+    Set Ω :=
+  {ω | ∃ n, s.threshold ≤ evidenceProcessWith s rules X n ω}
+
+/-- The crossing set under the constant grid of the study is the crossing
+set under the constant rules of the grid. -/
+theorem crossingSet_eq_crossingSetWith (s : StudySpec) (X : ℕ → Ω → Input) :
+    crossingSet s X = crossingSetWith s s.stakes.rules X := by
+  unfold crossingSet crossingSetWith
+  rw [evidenceProcessOf_eq_evidenceProcessWith]
+
+/-- Rejecting the null at some prefix length under stake rules requires the
+evidence under the rules to reach the rejection threshold at that length:
+the rejection set under the rules is contained in the crossing set under
+them. -/
+theorem rejectionSetWith_subset_crossingSetWith (s : StudySpec) (rules : List (List Input → ℚ))
+    (X : ℕ → Ω → Input) (V : ℕ → Ω → List Verdict) :
+    rejectionSetWith s rules X V ⊆ crossingSetWith s rules X := by
+  intro ω hω
+  obtain ⟨n, hn⟩ := hω
+  refine ⟨n, ?_⟩
+  have h := (s.rejectNull_implies_window n _ _ hn).2
+  rw [evidenceProcessWith_eq_cast, ← threshold_cast]
+  exact Rat.cast_le.mpr h
+
 /-! ### Measurability of the evidence process and of the rejection set -/
 
 /-- The mean over the components of processes each measurable at `n` is
@@ -125,6 +178,64 @@ theorem measurableSet_rejectionSet {μ : Measure Ω} {F : Filtration ℕ mΩ} {s
   exact MeasurableSet.iUnion fun n => ((MeasurableSet.const _).inter (measurableSet_le
     measurable_const ((evidenceProcessOf_measurable hnull n).mono (F.le n) le_rfl))).inter (hV n)
 
+/-- Under the e-factor null of every rule, each rule's stake at a step being
+the rule applied to the accepted prefix before the step, the evidence process
+of an input process under the rules after `n` admissions is measurable at
+time `n`. -/
+theorem evidenceProcessWith_measurable {μ : Measure Ω} {F : Filtration ℕ mΩ} {s : StudySpec}
+    {rules : List (List Input → ℚ)} {X : ℕ → Ω → Input}
+    (hnull : ∀ rule ∈ rules,
+      EFactorNull μ F (efactorSeqOf s (fun i ω => rule (prefixOf X i ω)) X)) (n : ℕ) :
+    Measurable[F n] (evidenceProcessWith s rules X n) := by
+  unfold evidenceProcessWith
+  exact mixture_measurable fun rule hmem =>
+    (wealth_stronglyMeasurable (hnull rule hmem).stronglyMeasurable n).measurable
+
+/-- Under the e-factor null of every rule, the crossing set of an input
+process under the rules is measurable. -/
+theorem measurableSet_crossingSetWith {μ : Measure Ω} {F : Filtration ℕ mΩ} {s : StudySpec}
+    {rules : List (List Input → ℚ)} {X : ℕ → Ω → Input}
+    (hnull : ∀ rule ∈ rules,
+      EFactorNull μ F (efactorSeqOf s (fun i ω => rule (prefixOf X i ω)) X)) :
+    MeasurableSet (crossingSetWith s rules X) := by
+  unfold crossingSetWith
+  rw [Set.setOf_exists]
+  exact MeasurableSet.iUnion fun n => measurableSet_le measurable_const
+    ((evidenceProcessWith_measurable hnull n).mono (F.le n) le_rfl)
+
+/-- Under the e-factor null of every rule over an input process, and when at
+every prefix length the event that every submitted verdict holds is
+measurable, the rejection set under the rules is measurable: it is the union
+over the lengths of the events that the length has reached the registered
+minimum, the evidence under the rules reaches the threshold, and every
+verdict holds. -/
+theorem measurableSet_rejectionSetWith {μ : Measure Ω} {F : Filtration ℕ mΩ} {s : StudySpec}
+    {rules : List (List Input → ℚ)} {X : ℕ → Ω → Input}
+    (hnull : ∀ rule ∈ rules,
+      EFactorNull μ F (efactorSeqOf s (fun i ω => rule (prefixOf X i ω)) X))
+    {V : ℕ → Ω → List Verdict} (hV : ∀ n, MeasurableSet {ω | ∀ x ∈ V n ω, x.holds = true}) :
+    MeasurableSet (rejectionSetWith s rules X V) := by
+  have hset : rejectionSetWith s rules X V = ⋃ n, ({_ω | s.minAdmitted ≤ n} ∩
+      {ω | s.threshold ≤ evidenceProcessWith s rules X n ω} ∩
+        {ω | ∀ x ∈ V n ω, x.holds = true}) := by
+    ext ω
+    rw [Set.mem_iUnion]
+    constructor
+    · rintro ⟨n, hn⟩
+      obtain ⟨⟨hmin, hev⟩, hall⟩ := (decide_rejectNull_iff _ _ _ _ _ _).mp hn
+      refine ⟨n, ⟨hmin, ?_⟩, hall⟩
+      show s.threshold ≤ evidenceProcessWith s rules X n ω
+      rw [evidenceProcessWith_eq_cast, ← threshold_cast]
+      exact Rat.cast_le.mpr hev
+    · rintro ⟨n, ⟨hmin, hev⟩, hall⟩
+      refine ⟨n, (decide_rejectNull_iff _ _ _ _ _ _).mpr ⟨⟨hmin, ?_⟩, hall⟩⟩
+      have hev' : s.threshold ≤ evidenceProcessWith s rules X n ω := hev
+      rw [evidenceProcessWith_eq_cast, ← threshold_cast] at hev'
+      exact Rat.cast_le.mp hev'
+  rw [hset]
+  exact MeasurableSet.iUnion fun n => ((MeasurableSet.const _).inter (measurableSet_le
+    measurable_const ((evidenceProcessWith_measurable hnull n).mono (F.le n) le_rfl))).inter (hV n)
+
 /-! ### The probability of crossing -/
 
 /-- Under a valid specification, the mean over a list of components, stakes
@@ -176,6 +287,27 @@ theorem measure_crossingSet_le {μ : Measure Ω} [IsProbabilityMeasure μ] {F : 
     (fun _ _ ω => wealth_zero _ ω)
     (fun stake hmem n ω => wealth_nonneg (hnull stake hmem).nonneg n ω)
 
+/-- Under a valid specification and the e-factor null of every rule, the
+evidence process of an input process under the rules reaches the rejection
+threshold at some prefix length with probability at most `alpha`: the
+evidence under the rules is the mean of the component wealths, each a
+nonnegative supermartingale starting at one, and under no rule it is zero,
+which never reaches the positive threshold. -/
+theorem measure_crossingSetWith_le {μ : Measure Ω} [IsProbabilityMeasure μ]
+    {F : Filtration ℕ mΩ} {s : StudySpec} (hs : s.Valid) {rules : List (List Input → ℚ)}
+    {X : ℕ → Ω → Input}
+    (hnull : ∀ rule ∈ rules,
+      EFactorNull μ F (efactorSeqOf s (fun i ω => rule (prefixOf X i ω)) X)) :
+    μ (crossingSetWith s rules X) ≤ ENNReal.ofReal s.alpha := by
+  show μ {ω | ∃ n, s.threshold ≤
+      mixture rules (fun rule => wealth (efactorSeqOf s (fun i ω => rule (prefixOf X i ω)) X))
+        n ω} ≤ ENNReal.ofReal s.alpha
+  exact measure_mean_crossing_le (ι := List Input → ℚ) (components := rules)
+    (W := fun rule => wealth (efactorSeqOf s (fun i ω => rule (prefixOf X i ω)) X)) hs
+    (fun rule hmem => product_supermartingale (hnull rule hmem))
+    (fun _ _ ω => wealth_zero _ ω)
+    (fun rule hmem n ω => wealth_nonneg (hnull rule hmem).nonneg n ω)
+
 end Savi.Theory
 
 namespace Savi
@@ -194,8 +326,11 @@ evidence to reach `1 / alpha`, and the evidence process is a nonnegative
 supermartingale starting at one, so Ville's inequality bounds the crossing.
 The inputs of each design instantiate it: `anytime_typeI_le_score`,
 `anytime_typeI_le_paired`, `anytime_typeI_le_assigned` and
-`anytime_typeI_le_direct`; `anytime_typeI_le_rules` states it over stake
-rules in place of the constant grid. -/
+`anytime_typeI_le_direct`. For a predictable policy the constant grid has no
+components, the evidence over it is `0` and the set is empty, so this
+statement is vacuous for such a policy; its guarantee is
+`anytime_typeI_le_rules`, which states the bound over stake rules in place of
+the constant grid. -/
 theorem anytime_typeI_le {μ : Measure Ω} [IsProbabilityMeasure μ] {F : Filtration ℕ mΩ}
     {s : StudySpec} (hs : s.Valid) {X : ℕ → Ω → Input}
     (hnull : ∀ stake ∈ s.stakes.components,
@@ -224,12 +359,21 @@ theorem anytime_typeI_le_score {μ : Measure Ω} [IsProbabilityMeasure μ] {F : 
         (StakePolicy.mem_components hmem).2⟩⟩) verdicts
 
 /-- Anytime Type I control for a paired design: under a valid specification
-whose design is not `direct` and the score null of the paired score, the
-candidate outcome's score minus the baseline outcome's, the decision on the
-evidence over the accepted prefix of the paired inputs is `rejectNull` at
-some prefix length with probability at most `alpha`, whatever verdicts the
-host submits. A paired input has the e-factor of the scored input carrying
-the same score, so the proof is that of `anytime_typeI_le_score`. -/
+whose design is not `direct` and the score null of the paired score process
+`D`, the decision on the evidence over the accepted prefix of the paired
+inputs is `rejectNull` at some prefix length with probability at most
+`alpha`, whatever verdicts the host submits. The paired score of a unit is
+what the runtime stores as its paired input: the candidate outcome's stored
+clipped score minus the baseline outcome's, which the bet clips once more
+(`inputOf` of the Runtime layer). The score null of that process is the
+modeling assumption: the conditional mean given the past of the clipped
+difference `clip bound (D (n + 1))` is at most the margin. A null on the
+unclipped difference `D (n + 1)` itself does not imply it, because clipping
+a signed difference is not monotone in the mean: with bound `1` and margin
+`0`, a difference of `-2` with probability `2/5` and `1` with probability
+`3/5` has mean `-1/5`, while its clip has mean `1/5`. A paired input has the
+e-factor of the scored input carrying the same score, so the proof is that
+of `anytime_typeI_le_score`. -/
 theorem anytime_typeI_le_paired {μ : Measure Ω} [IsProbabilityMeasure μ] {F : Filtration ℕ mΩ}
     {s : StudySpec} (hs : s.Valid) (hdesign : s.design ≠ .direct)
     {D : ℕ → Ω → ℚ} (hnull : ScoreNull μ F s D) (verdicts : ℕ → Ω → List Verdict) :
@@ -247,10 +391,14 @@ the decision on the evidence over the accepted prefix of the assigned inputs,
 each carrying the assigned arm, the propensity recorded at enrollment and the
 observed arm's score, is `rejectNull` at some prefix length with probability
 at most `alpha`, whatever verdicts the host submits. The exogeneity of
-assignment, the floor on the propensities and the counterfactual null are
-the modeling assumptions; every component of the constant grid is a constant
-stake in `(0, 1]`, so the e-factor sequence of the assigned design at it
-satisfies the e-factor null (`ipw_efactorNull`) and `anytime_typeI_le`
+assignment and the counterfactual null are the modeling assumptions; the
+floor holds of every recorded propensity, which the runtime records as
+`k / 2^53` with `0 < k < 2^53` (`propensity_pos_lt_one`, so `f = 1 / 2^53`
+serves) and which `propensitiesWithinFloor`
+(`sql/queries/check_propensities_within_floor.sql`) checks, and is assumed of
+the propensities not yet recorded. Every component of the constant grid is a
+constant stake in `(0, 1]`, so the e-factor sequence of the assigned design
+at it satisfies the e-factor null (`ipw_efactorNull`) and `anytime_typeI_le`
 applies. -/
 theorem anytime_typeI_le_assigned {μ : Measure Ω} [IsProbabilityMeasure μ]
     {F : Filtration ℕ mΩ} {s : StudySpec} (hs : s.Valid) (hdesign : s.design = .assigned)
@@ -297,29 +445,20 @@ theorem anytime_typeI_le_rules {μ : Measure Ω} [IsProbabilityMeasure μ] {F : 
       EFactorNull μ F (efactorSeqOf s (fun i ω => rule (prefixOf X i ω)) X))
     (verdicts : ℕ → Ω → List Verdict) :
     μ {ω | ∃ n, s.decide n (s.evidenceWith rules (prefixOf X n ω)) (verdicts n ω) = .rejectNull}
-      ≤ ENNReal.ofReal s.alpha := by
-  refine (measure_mono fun ω hω => ?_).trans (measure_mean_crossing_le hs
-    (W := fun rule => wealth (efactorSeqOf s (fun i ω => rule (prefixOf X i ω)) X))
-    (fun rule hmem => product_supermartingale (hnull rule hmem)) (fun _ _ ω => wealth_zero _ ω)
-    (fun rule hmem n ω => wealth_nonneg (hnull rule hmem).nonneg n ω))
-  obtain ⟨n, hn⟩ := hω
-  refine ⟨n, ?_⟩
-  have h := (s.rejectNull_implies_window n _ _ hn).2
-  show s.threshold ≤ mixture rules
-    (fun rule => wealth (efactorSeqOf s (fun i ω => rule (prefixOf X i ω)) X)) n ω
-  rw [← evidenceWith_prefixOf_cast, ← threshold_cast]
-  exact Rat.cast_le.mpr h
+      ≤ ENNReal.ofReal s.alpha :=
+  (measure_mono (rejectionSetWith_subset_crossingSetWith s rules X verdicts)).trans
+    (measure_crossingSetWith_le hs hnull)
 
 /-- Anytime Type I control for a score design under stake rules: under a
 valid specification whose design is not `direct`, the score null, and stake
 rules whose stakes lie in `[0, 1]`, the decision on the evidence under the
 rules over the accepted prefix of the scored inputs is `rejectNull` at some
 prefix length with probability at most `alpha`, whatever verdicts the host
-submits. The score null is the modeling assumption; each rule applied to the
-accepted prefix before a step is predictable
-(`Theory.measurable_comp_prefixInputs`), so its betting sequence satisfies
-the e-factor null (`betFactor_efactorNull`) and `anytime_typeI_le_rules`
-applies. -/
+submits. The score null and the range of the host's stake rules, which are
+not stored, are the modeling assumptions; each rule applied to the accepted
+prefix before a step is predictable (`Theory.measurable_comp_prefixInputs`),
+so its betting sequence satisfies the e-factor null
+(`betFactor_efactorNull`) and `anytime_typeI_le_rules` applies. -/
 theorem anytime_typeI_le_score_rules {μ : Measure Ω} [IsProbabilityMeasure μ]
     {F : Filtration ℕ mΩ} {s : StudySpec} (hs : s.Valid) (hdesign : s.design ≠ .direct)
     {D : ℕ → Ω → ℚ} (hnull : ScoreNull μ F s D) {rules : List (List Input → ℚ)}
@@ -331,19 +470,364 @@ theorem anytime_typeI_le_score_rules {μ : Measure Ω} [IsProbabilityMeasure μ]
       ⟨measurable_comp_prefixInputs hnull.measurable rule i, fun _ => hrules rule hmem _⟩)
     verdicts
 
+/-- Anytime Type I control for a paired design under stake rules: under a
+valid specification whose design is not `direct`, the score null of the
+paired score process `D`, the stored paired input of each unit as under
+`anytime_typeI_le_paired`, and stake rules whose stakes lie in `[0, 1]`, the
+decision on the evidence under the rules over the accepted prefix of the
+paired inputs is `rejectNull` at some prefix length with probability at most
+`alpha`, whatever verdicts the host submits. The score null and the range of
+the host's stake rules are the modeling assumptions; the paired input of
+every unit is measurable at its admission, so each rule applied to the
+accepted prefix before a step is predictable
+(`Theory.measurable_comp_prefixOf`), and a paired input has the e-factor of
+the scored input carrying the same score, so `betFactor_efactorNull` gives
+the per-rule null and `anytime_typeI_le_rules` applies. -/
+theorem anytime_typeI_le_paired_rules {μ : Measure Ω} [IsProbabilityMeasure μ]
+    {F : Filtration ℕ mΩ} {s : StudySpec} (hs : s.Valid) (hdesign : s.design ≠ .direct)
+    {D : ℕ → Ω → ℚ} (hnull : ScoreNull μ F s D) {rules : List (List Input → ℚ)}
+    (hrules : ∀ rule ∈ rules, ∀ q, 0 ≤ rule q ∧ rule q ≤ 1) (verdicts : ℕ → Ω → List Verdict) :
+    μ {ω | ∃ n, s.decide n (s.evidenceWith rules (prefixOf (pairedInputs D) n ω)) (verdicts n ω)
+        = .rejectNull} ≤ ENNReal.ofReal s.alpha :=
+  anytime_typeI_le_rules hs (X := pairedInputs D) (fun rule hmem =>
+    betFactor_efactorNull hs hdesign hnull (Λ := fun i ω => rule (prefixOf (pairedInputs D) i ω))
+      fun i => ⟨measurable_comp_prefixOf
+        (fun n => measurable_comp_rat (hnull.measurable n) Input.paired) rule i,
+        fun _ => hrules rule hmem _⟩) verdicts
+
+/-- Anytime Type I control for the direct design under stake rules: under a
+valid specification and the e-factor null of the host's e-factor process, the
+decision on the evidence under any stake rules over the accepted prefix of
+the direct inputs is `rejectNull` at some prefix length with probability at
+most `alpha`, whatever verdicts the host submits. The e-factor null of the
+host's e-factors is the modeling assumption; the e-factor sequence over
+direct inputs is the host's process at every stake, so no rule is
+constrained and `anytime_typeI_le_rules` applies. -/
+theorem anytime_typeI_le_direct_rules {μ : Measure Ω} [IsProbabilityMeasure μ]
+    {F : Filtration ℕ mΩ} {s : StudySpec} (hs : s.Valid) {E : ℕ → Ω → ℚ}
+    (hnull : EFactorNull μ F fun n ω => ((E n ω : ℚ) : ℝ)) (rules : List (List Input → ℚ))
+    (verdicts : ℕ → Ω → List Verdict) :
+    μ {ω | ∃ n, s.decide n (s.evidenceWith rules (prefixOf (directInputs E) n ω)) (verdicts n ω)
+        = .rejectNull} ≤ ENNReal.ofReal s.alpha :=
+  anytime_typeI_le_rules hs (X := directInputs E) (fun _ _ => hnull) verdicts
+
+/-- Anytime Type I control for the assigned design under stake rules: under
+the hypotheses of `anytime_typeI_le_assigned` and stake rules whose stakes
+lie in `[0, 1]`, the decision on the evidence under the rules over the
+accepted prefix of the assigned inputs is `rejectNull` at some prefix length
+with probability at most `alpha`, whatever verdicts the host submits. The
+exogeneity of assignment, the counterfactual null and the range of the
+host's stake rules are the modeling assumptions, and the floor on the
+propensities is as in `anytime_typeI_le_assigned`; each rule applied to the
+accepted prefix before a step is predictable, since the assigned input of
+every unit is measurable at its admission (`Theory.assignedInputs_measurable`,
+`Theory.measurable_comp_prefixOf`), so the e-factor sequence of the assigned
+design at it satisfies the e-factor null (`ipw_efactorNull`) and
+`anytime_typeI_le_rules` applies. -/
+theorem anytime_typeI_le_assigned_rules {μ : Measure Ω} [IsProbabilityMeasure μ]
+    {F : Filtration ℕ mΩ} {s : StudySpec} (hs : s.Valid) (hdesign : s.design = .assigned)
+    {A : ℕ → Ω → Arm} {P : ℕ → Ω → ℚ} {Yc Yb : ℕ → Ω → ℚ}
+    (hex : AssignmentExogenous μ F A P Yc Yb)
+    {f : ℚ} (hf : 0 < f) (hfloor : ∀ n ω, f ≤ P n ω ∧ P n ω ≤ 1 - f)
+    (hnull : CounterfactualNull μ F s Yc Yb) {rules : List (List Input → ℚ)}
+    (hrules : ∀ rule ∈ rules, ∀ q, 0 ≤ rule q ∧ rule q ≤ 1) (verdicts : ℕ → Ω → List Verdict) :
+    μ {ω | ∃ n, s.decide n (s.evidenceWith rules
+        (prefixOf (assignedInputs A P (observedScore A Yc Yb)) n ω)) (verdicts n ω)
+        = .rejectNull} ≤ ENNReal.ofReal s.alpha := by
+  have hX : ∀ n, Measurable[F (n + 1)] (assignedInputs A P (observedScore A Yc Yb) (n + 1)) :=
+    fun n => assignedInputs_measurable (hex.arm_measurable n) (hex.propensity_measurable n)
+      (observedScore_measurable (hex.arm_measurable n) (hnull.candidate_measurable n)
+        (hnull.baseline_measurable n))
+  exact anytime_typeI_le_rules hs (X := assignedInputs A P (observedScore A Yc Yb))
+    (fun rule hmem => ipw_efactorNull hs hdesign hex hf hfloor hnull
+      (Λ := fun i ω => rule (prefixOf (assignedInputs A P (observedScore A Yc Yb)) i ω)) fun i =>
+        ⟨measurable_comp_prefixOf hX rule i, fun _ => hrules rule hmem _⟩) verdicts
+
+end Savi
+
+namespace Savi.Theory
+
+variable {Ω : Type*} {mΩ : MeasurableSpace Ω}
+
+/-! ### The error budget -/
+
+/-- The number of studies charged to one account whose null holds and on
+which the study's event `S i` occurs, as an extended nonnegative real: the
+sum over the studies of the indicator of the outcomes on which the study's
+null holds and its event occurs. The dominating counts of the error budget
+are its instances at the crossing sets of the studies, under the constant
+grids (`falseCrossingCount`) and under stake rules
+(`falseCrossingCountWith`). -/
+def falseEventCount (studies : List StudySpec) (NullHolds : Fin studies.length → Prop)
+    (S : Fin studies.length → Set Ω) (ω : Ω) : ENNReal :=
+  ∑ i, ({_ω | NullHolds i} ∩ S i).indicator 1 ω
+
+/-- When the event of every study whose null holds is measurable, the number
+of studies whose null holds and whose event occurs is measurable. -/
+theorem falseEventCount_measurable {studies : List StudySpec}
+    {NullHolds : Fin studies.length → Prop} {S : Fin studies.length → Set Ω}
+    (hS : ∀ i, NullHolds i → MeasurableSet (S i)) :
+    Measurable (falseEventCount studies NullHolds S) := by
+  classical
+  unfold falseEventCount
+  refine Finset.measurable_sum _ fun i _ => measurable_const.indicator ?_
+  by_cases h : NullHolds i
+  · simp only [h, Set.setOf_true, Set.univ_inter]
+    exact hS i h
+  · simp only [h, Set.setOf_false, Set.empty_inter]
+    exact MeasurableSet.empty
+
+/-- The number of studies whose null holds and whose event `R i` occurs, a
+real, is at every outcome at most the number of studies whose null holds and
+whose event `S i` occurs, as an extended nonnegative real, when each `R i`
+is contained in `S i`. -/
+theorem ofReal_sum_indicator_le_falseEventCount {studies : List StudySpec}
+    {NullHolds : Fin studies.length → Prop} {R S : Fin studies.length → Set Ω}
+    (hRS : ∀ i, R i ⊆ S i) (ω : Ω) :
+    ENNReal.ofReal (∑ i, ({_ω | NullHolds i} ∩ R i).indicator (1 : Ω → ℝ) ω) ≤
+      falseEventCount studies NullHolds S ω := by
+  classical
+  have hreal : ∑ i, ({_ω | NullHolds i} ∩ R i).indicator (1 : Ω → ℝ) ω ≤
+      ∑ i, ({_ω | NullHolds i} ∩ S i).indicator (1 : Ω → ℝ) ω :=
+    Finset.sum_le_sum fun i _ => Set.indicator_le_indicator_of_subset
+      (Set.inter_subset_inter_right _ (hRS i)) (fun _ => zero_le_one) ω
+  refine (ENNReal.ofReal_le_ofReal hreal).trans (le_of_eq ?_)
+  unfold falseEventCount
+  rw [ENNReal.ofReal_sum_of_nonneg (f := fun i =>
+    ({_ω | NullHolds i} ∩ S i).indicator (1 : Ω → ℝ) ω)
+    fun i _ => Set.indicator_nonneg (fun _ _ => zero_le_one) ω]
+  refine Finset.sum_congr rfl fun i _ => ?_
+  simp only [Set.indicator_apply, Pi.one_apply]
+  split_ifs <;> simp
+
+/-- Under a valid specification of every study, on a probability measure,
+when the event of every study whose null holds is measurable and has
+probability at most the study's `alpha`, the integral of the number of
+studies whose null holds and whose event occurs is at most the sum of the
+`alpha`. -/
+theorem lintegral_falseEventCount_le {μ : Measure Ω} [IsProbabilityMeasure μ]
+    {studies : List StudySpec} {NullHolds : Fin studies.length → Prop}
+    {S : Fin studies.length → Set Ω} (hvalid : ∀ i, (studies.get i).Valid)
+    (hS : ∀ i, NullHolds i → MeasurableSet (S i))
+    (hle : ∀ i, NullHolds i → μ (S i) ≤ ENNReal.ofReal ((studies.get i).alpha : ℝ)) :
+    ∫⁻ ω, falseEventCount studies NullHolds S ω ∂μ
+      ≤ ENNReal.ofReal (∑ i, ((studies.get i).alpha : ℝ)) := by
+  classical
+  -- per study, the outcomes on which its null holds and its event occurs
+  let T : Fin studies.length → Set Ω := fun i => {_ω | NullHolds i} ∩ S i
+  have hT_true : ∀ i, NullHolds i → T i = S i := fun i h => by
+    simp only [T, h, Set.setOf_true, Set.univ_inter]
+  have hT_false : ∀ i, ¬ NullHolds i → T i = ∅ := fun i h => by
+    simp only [T, h, Set.setOf_false, Set.empty_inter]
+  have hTmeas : ∀ i, MeasurableSet (T i) := fun i => by
+    by_cases h : NullHolds i
+    · rw [hT_true i h]
+      exact hS i h
+    · rw [hT_false i h]
+      exact MeasurableSet.empty
+  have hTle : ∀ i, μ (T i) ≤ ENNReal.ofReal ((studies.get i).alpha : ℝ) := fun i => by
+    by_cases h : NullHolds i
+    · rw [hT_true i h]
+      exact hle i h
+    · rw [hT_false i h, measure_empty]
+      exact zero_le
+  have hα : ∀ i ∈ (Finset.univ : Finset (Fin studies.length)),
+      (0 : ℝ) ≤ ((studies.get i).alpha : ℝ) :=
+    fun i _ => by exact_mod_cast (hvalid i).alpha.1.le
+  calc ∫⁻ ω, falseEventCount studies NullHolds S ω ∂μ
+      = ∑ i, ∫⁻ ω, (T i).indicator (1 : Ω → ENNReal) ω ∂μ :=
+        lintegral_finsetSum _ fun i _ => measurable_const.indicator (hTmeas i)
+    _ = ∑ i, μ (T i) := Finset.sum_congr rfl fun i _ => lintegral_indicator_one (hTmeas i)
+    _ ≤ ∑ i, ENNReal.ofReal ((studies.get i).alpha : ℝ) := Finset.sum_le_sum fun i _ => hTle i
+    _ = ENNReal.ofReal (∑ i, ((studies.get i).alpha : ℝ)) :=
+        (ENNReal.ofReal_sum_of_nonneg hα).symm
+
+/-- The number of studies charged to one account whose null holds and whose
+evidence under the constant grid reaches the rejection threshold at some
+prefix length, as an extended nonnegative real: `falseEventCount` at the
+crossing sets of the studies. It dominates the number of false rejections
+under the constant grids whatever verdicts the hosts submit, and is the
+instance at the constant rules of every grid of `falseCrossingCountWith`
+(`falseCrossingCount_eq_falseCrossingCountWith`). -/
+def falseCrossingCount (studies : List StudySpec) (NullHolds : Fin studies.length → Prop)
+    (X : Fin studies.length → ℕ → Ω → Input) : Ω → ENNReal :=
+  falseEventCount studies NullHolds fun i => crossingSet (studies.get i) (X i)
+
+/-- The number of studies charged to one account whose null holds and whose
+evidence under the stake rules `rules i` of the study reaches the rejection
+threshold at some prefix length, as an extended nonnegative real:
+`falseEventCount` at the crossing sets of the studies under their rules. It
+dominates the number of false rejections under the rules whatever verdicts
+the hosts submit. -/
+def falseCrossingCountWith (studies : List StudySpec)
+    (rules : Fin studies.length → List (List Input → ℚ))
+    (NullHolds : Fin studies.length → Prop) (X : Fin studies.length → ℕ → Ω → Input) :
+    Ω → ENNReal :=
+  falseEventCount studies NullHolds fun i => crossingSetWith (studies.get i) (rules i) (X i)
+
+/-- The dominating count under the constant grids of the studies is the
+dominating count under the constant rules of every grid. -/
+theorem falseCrossingCount_eq_falseCrossingCountWith (studies : List StudySpec)
+    (NullHolds : Fin studies.length → Prop) (X : Fin studies.length → ℕ → Ω → Input) :
+    falseCrossingCount studies NullHolds X =
+      falseCrossingCountWith studies (fun i => (studies.get i).stakes.rules) NullHolds X := by
+  simp only [falseCrossingCount, falseCrossingCountWith, crossingSet_eq_crossingSetWith]
+
+/-- Under the e-factor null of every stake component of every study whose
+null holds, the number of studies whose null holds and whose evidence reaches
+the threshold is measurable: each crossing set is
+(`measurableSet_crossingSet`). -/
+theorem falseCrossingCount_measurable {μ : Measure Ω}
+    (studies : List StudySpec) (F : Fin studies.length → Filtration ℕ mΩ)
+    (NullHolds : Fin studies.length → Prop) (X : Fin studies.length → ℕ → Ω → Input)
+    (hnull : ∀ i, NullHolds i → ∀ stake ∈ (studies.get i).stakes.components,
+      EFactorNull μ (F i) (efactorSeqOf (studies.get i) (fun _ _ => stake) (X i))) :
+    Measurable (falseCrossingCount studies NullHolds X) :=
+  falseEventCount_measurable fun i h => measurableSet_crossingSet (hnull i h)
+
+/-- The number of false rejections, as an extended nonnegative real, is at
+most the number of studies whose null holds and whose evidence reaches the
+threshold, at every outcome and whatever the verdicts: rejecting requires the
+evidence to reach the threshold (`rejectionSet_subset_crossingSet`). -/
+theorem falseRejectionCount_le_falseCrossingCount (studies : List StudySpec)
+    (NullHolds : Fin studies.length → Prop) (X : Fin studies.length → ℕ → Ω → Input)
+    (V : Fin studies.length → ℕ → Ω → List Verdict) (ω : Ω) :
+    ENNReal.ofReal (falseRejectionCount studies NullHolds X V ω) ≤
+      falseCrossingCount studies NullHolds X ω :=
+  ofReal_sum_indicator_le_falseEventCount
+    (R := fun i => rejectionSet (studies.get i) (X i) (V i))
+    (S := fun i => crossingSet (studies.get i) (X i))
+    (fun _ => rejectionSet_subset_crossingSet _ _ _) ω
+
+/-- Under a valid specification of every study and the e-factor null of every
+stake component of every study whose null holds, on a probability measure,
+the integral of the number of studies whose null holds and whose evidence
+reaches the threshold is at most the sum of the `alpha`: each study's crossing
+set has probability at most its `alpha` (`measure_crossingSet_le`). -/
+theorem lintegral_falseCrossingCount_le {μ : Measure Ω} [IsProbabilityMeasure μ]
+    (studies : List StudySpec) (F : Fin studies.length → Filtration ℕ mΩ)
+    (NullHolds : Fin studies.length → Prop) (X : Fin studies.length → ℕ → Ω → Input)
+    (hvalid : ∀ i, (studies.get i).Valid)
+    (hnull : ∀ i, NullHolds i → ∀ stake ∈ (studies.get i).stakes.components,
+      EFactorNull μ (F i) (efactorSeqOf (studies.get i) (fun _ _ => stake) (X i))) :
+    ∫⁻ ω, falseCrossingCount studies NullHolds X ω ∂μ
+      ≤ ENNReal.ofReal (∑ i, ((studies.get i).alpha : ℝ)) :=
+  lintegral_falseEventCount_le hvalid (fun i h => measurableSet_crossingSet (hnull i h))
+    (fun i h => measure_crossingSet_le (hvalid i) (hnull i h))
+
+/-- Under the e-factor null of every stake rule of every study whose null
+holds, each rule's stake at a step being the rule applied to the accepted
+prefix before the step, the number of studies whose null holds and whose
+evidence under the rules reaches the threshold is measurable: each crossing
+set under the rules is (`measurableSet_crossingSetWith`). -/
+theorem falseCrossingCountWith_measurable {μ : Measure Ω}
+    (studies : List StudySpec) (F : Fin studies.length → Filtration ℕ mΩ)
+    (rules : Fin studies.length → List (List Input → ℚ))
+    (NullHolds : Fin studies.length → Prop) (X : Fin studies.length → ℕ → Ω → Input)
+    (hnull : ∀ i, NullHolds i → ∀ rule ∈ rules i, EFactorNull μ (F i)
+      (efactorSeqOf (studies.get i) (fun k ω => rule (prefixOf (X i) k ω)) (X i))) :
+    Measurable (falseCrossingCountWith studies rules NullHolds X) :=
+  falseEventCount_measurable fun i h => measurableSet_crossingSetWith (hnull i h)
+
+/-- The number of false rejections under stake rules, as an extended
+nonnegative real, is at most the number of studies whose null holds and whose
+evidence under the rules reaches the threshold, at every outcome and whatever
+the verdicts: rejecting requires the evidence to reach the threshold
+(`rejectionSetWith_subset_crossingSetWith`). -/
+theorem falseRejectionCountWith_le_falseCrossingCountWith (studies : List StudySpec)
+    (rules : Fin studies.length → List (List Input → ℚ))
+    (NullHolds : Fin studies.length → Prop) (X : Fin studies.length → ℕ → Ω → Input)
+    (V : Fin studies.length → ℕ → Ω → List Verdict) (ω : Ω) :
+    ENNReal.ofReal (falseRejectionCountWith studies rules NullHolds X V ω) ≤
+      falseCrossingCountWith studies rules NullHolds X ω :=
+  ofReal_sum_indicator_le_falseEventCount
+    (R := fun i => rejectionSetWith (studies.get i) (rules i) (X i) (V i))
+    (S := fun i => crossingSetWith (studies.get i) (rules i) (X i))
+    (fun _ => rejectionSetWith_subset_crossingSetWith _ _ _ _) ω
+
+/-- Under a valid specification of every study and the e-factor null of every
+stake rule of every study whose null holds, on a probability measure, the
+integral of the number of studies whose null holds and whose evidence under
+the rules reaches the threshold is at most the sum of the `alpha`: each
+study's crossing set under its rules has probability at most its `alpha`
+(`measure_crossingSetWith_le`). -/
+theorem lintegral_falseCrossingCountWith_le {μ : Measure Ω} [IsProbabilityMeasure μ]
+    (studies : List StudySpec) (F : Fin studies.length → Filtration ℕ mΩ)
+    (rules : Fin studies.length → List (List Input → ℚ))
+    (NullHolds : Fin studies.length → Prop) (X : Fin studies.length → ℕ → Ω → Input)
+    (hvalid : ∀ i, (studies.get i).Valid)
+    (hnull : ∀ i, NullHolds i → ∀ rule ∈ rules i, EFactorNull μ (F i)
+      (efactorSeqOf (studies.get i) (fun k ω => rule (prefixOf (X i) k ω)) (X i))) :
+    ∫⁻ ω, falseCrossingCountWith studies rules NullHolds X ω ∂μ
+      ≤ ENNReal.ofReal (∑ i, ((studies.get i).alpha : ℝ)) :=
+  lintegral_falseEventCount_le hvalid (fun i h => measurableSet_crossingSetWith (hnull i h))
+    (fun i h => measure_crossingSetWith_le (hvalid i) (hnull i h))
+
+end Savi.Theory
+
+namespace Savi
+
+open Theory
+
+variable {Ω : Type*} {mΩ : MeasurableSpace Ω}
+
+/-- Error budget under stake rules: across the studies charged to one
+account, each valid and each rejecting on its own filtration, input process,
+stake rules and verdicts over one probability space, the number of false
+rejections under the rules is dominated at every outcome by a measurable
+function whose integral is at most the sum of their `alpha`, so that the
+lower integral of the count (`Theory.lintegral_falseRejectionCountWith_le`)
+and, when the count is measurable, its Bochner integral
+(`Theory.integral_falseRejectionCountWith_le`) are at most that sum. The
+rules of a study are the host's stake rules for a predictable policy and
+the constant rules of its grid for a constant grid, so every study charged
+to the account is counted; `expected_falseRejections_le` is the instance at
+the constant rules of every grid. Which nulls hold is the modeling assumption
+`NullHolds`, and under it the e-factor null of every stake rule of the study
+over its input process, the rule's stake at each step being the rule applied
+to the accepted prefix before it, is assumed. No measurability of the
+verdicts is assumed, and the count itself need not be measurable. The
+dominating function is `Theory.falseCrossingCountWith`, the number of
+studies whose null holds and whose evidence under the rules reaches the
+threshold: each false rejection requires the study's evidence to reach its
+threshold, an event of probability at most its `alpha`
+(`Theory.measure_crossingSetWith_le`). -/
+theorem expected_falseRejections_le_rules {μ : Measure Ω} [IsProbabilityMeasure μ]
+    (studies : List StudySpec) (F : Fin studies.length → Filtration ℕ mΩ)
+    (rules : Fin studies.length → List (List Input → ℚ))
+    (NullHolds : Fin studies.length → Prop)
+    (X : Fin studies.length → ℕ → Ω → Input) (V : Fin studies.length → ℕ → Ω → List Verdict)
+    (hvalid : ∀ i, (studies.get i).Valid)
+    (hnull : ∀ i, NullHolds i → ∀ rule ∈ rules i, EFactorNull μ (F i)
+      (efactorSeqOf (studies.get i) (fun k ω => rule (prefixOf (X i) k ω)) (X i))) :
+    ∃ g : Ω → ENNReal, Measurable g ∧
+      (∀ ω, ENNReal.ofReal (falseRejectionCountWith studies rules NullHolds X V ω) ≤ g ω) ∧
+      ∫⁻ ω, g ω ∂μ ≤ ENNReal.ofReal (∑ i, ((studies.get i).alpha : ℝ)) :=
+  ⟨falseCrossingCountWith studies rules NullHolds X,
+    falseCrossingCountWith_measurable studies F rules NullHolds X hnull,
+    falseRejectionCountWith_le_falseCrossingCountWith studies rules NullHolds X V,
+    lintegral_falseCrossingCountWith_le studies F rules NullHolds X hvalid hnull⟩
+
 /-- Error budget: across the studies charged to one account, each valid and
 each rejecting on its own filtration, input process and verdicts over one
-probability space, the expected number of false rejections is at most the
-sum of their `alpha`, the expectation being the lower integral of the count.
-Which nulls hold is the modeling assumption `NullHolds`, and under it the
-e-factor null of every stake component of the study over its input process
-is assumed. Each false rejection requires the study's evidence to reach its
-threshold, an event of probability at most its `alpha`
-(`Theory.measure_crossingSet_le`), and the count is at most the sum of the
-indicators of those events. The lower integral needs no measurability of the
-verdicts and is never trivial; `Theory.integral_falseRejectionCount_le`
-states the bound on the Bochner integral when the event that every submitted
-verdict holds is measurable at each length. -/
+probability space, the number of false rejections under the constant grids
+is dominated at every outcome by a measurable function whose integral is at
+most the sum of their `alpha`, so that the lower integral of the count
+(`Theory.lintegral_falseRejectionCount_le`) and, when the count is
+measurable, its Bochner integral (`Theory.integral_falseRejectionCount_le`)
+are at most that sum. Which nulls hold is the modeling assumption
+`NullHolds`, and under it the e-factor null of every stake component of the
+study over its input process is assumed. No measurability of the verdicts is
+assumed, and the count itself need not be measurable. The dominating
+function is `Theory.falseCrossingCount`, the number of studies whose null
+holds and whose evidence reaches the threshold: each false rejection requires
+the study's evidence to reach its threshold, an event of probability at most
+its `alpha` (`Theory.measure_crossingSet_le`). The count is over the
+constant grid's evidence, so a study registered with a predictable policy
+contributes nothing to it although it is charged to the account; the
+statement covering every charged study is `expected_falseRejections_le_rules`,
+of which this one is the instance at the constant rules of every grid
+(`Theory.falseRejectionCount_eq_falseRejectionCountWith`). -/
 theorem expected_falseRejections_le {μ : Measure Ω} [IsProbabilityMeasure μ]
     (studies : List StudySpec) (F : Fin studies.length → Filtration ℕ mΩ)
     (NullHolds : Fin studies.length → Prop)
@@ -351,60 +835,36 @@ theorem expected_falseRejections_le {μ : Measure Ω} [IsProbabilityMeasure μ]
     (hvalid : ∀ i, (studies.get i).Valid)
     (hnull : ∀ i, NullHolds i → ∀ stake ∈ (studies.get i).stakes.components,
       EFactorNull μ (F i) (efactorSeqOf (studies.get i) (fun _ _ => stake) (X i))) :
-    ∫⁻ ω, ENNReal.ofReal (falseRejectionCount studies NullHolds X V ω) ∂μ
-      ≤ ENNReal.ofReal (∑ i, ((studies.get i).alpha : ℝ)) := by
-  classical
-  -- per study, the outcomes on which its null holds and its evidence reaches the threshold
-  let S : Fin studies.length → Set Ω := fun i =>
-    {_ω | NullHolds i} ∩ crossingSet (studies.get i) (X i)
-  have hS_true : ∀ i, NullHolds i → S i = crossingSet (studies.get i) (X i) := fun i h => by
-    simp only [S, h, Set.setOf_true, Set.univ_inter]
-  have hS_false : ∀ i, ¬ NullHolds i → S i = ∅ := fun i h => by
-    simp only [S, h, Set.setOf_false, Set.empty_inter]
-  have hSmeas : ∀ i, MeasurableSet (S i) := fun i => by
-    by_cases h : NullHolds i
-    · rw [hS_true i h]
-      exact measurableSet_crossingSet (hnull i h)
-    · rw [hS_false i h]
-      exact MeasurableSet.empty
-  have hSle : ∀ i, μ (S i) ≤ ENNReal.ofReal ((studies.get i).alpha : ℝ) := fun i => by
-    by_cases h : NullHolds i
-    · rw [hS_true i h]
-      exact measure_crossingSet_le (hvalid i) (hnull i h)
-    · rw [hS_false i h, measure_empty]
-      exact zero_le
-  have hα : ∀ i ∈ (Finset.univ : Finset (Fin studies.length)),
-      (0 : ℝ) ≤ ((studies.get i).alpha : ℝ) :=
-    fun i _ => by exact_mod_cast (hvalid i).alpha.1.le
-  -- the count is dominated by the sum of the indicators of those events
-  have hdom : ∀ ω, ENNReal.ofReal (falseRejectionCount studies NullHolds X V ω) ≤
-      ∑ i, (S i).indicator (1 : Ω → ENNReal) ω := fun ω => by
-    have hreal : falseRejectionCount studies NullHolds X V ω ≤
-        ∑ i, (S i).indicator (1 : Ω → ℝ) ω := by
-      unfold falseRejectionCount
-      refine Finset.sum_le_sum fun i _ => ?_
-      exact Set.indicator_le_indicator_of_subset
-        (Set.inter_subset_inter_right _ (rejectionSet_subset_crossingSet _ _ _))
-        (fun _ => zero_le_one) ω
-    refine (ENNReal.ofReal_le_ofReal hreal).trans (le_of_eq ?_)
-    rw [ENNReal.ofReal_sum_of_nonneg (f := fun i => (S i).indicator (1 : Ω → ℝ) ω)
-      fun i _ => Set.indicator_nonneg (fun _ _ => zero_le_one) ω]
-    refine Finset.sum_congr rfl fun i _ => ?_
-    by_cases h : ω ∈ S i <;> simp [Set.indicator, h]
-  calc ∫⁻ ω, ENNReal.ofReal (falseRejectionCount studies NullHolds X V ω) ∂μ
-      ≤ ∫⁻ ω, ∑ i, (S i).indicator (1 : Ω → ENNReal) ω ∂μ := lintegral_mono hdom
-    _ = ∑ i, ∫⁻ ω, (S i).indicator (1 : Ω → ENNReal) ω ∂μ :=
-        lintegral_finsetSum _ fun i _ => measurable_const.indicator (hSmeas i)
-    _ = ∑ i, μ (S i) := Finset.sum_congr rfl fun i _ => lintegral_indicator_one (hSmeas i)
-    _ ≤ ∑ i, ENNReal.ofReal ((studies.get i).alpha : ℝ) := Finset.sum_le_sum fun i _ => hSle i
-    _ = ENNReal.ofReal (∑ i, ((studies.get i).alpha : ℝ)) :=
-        (ENNReal.ofReal_sum_of_nonneg hα).symm
+    ∃ g : Ω → ENNReal, Measurable g ∧
+      (∀ ω, ENNReal.ofReal (falseRejectionCount studies NullHolds X V ω) ≤ g ω) ∧
+      ∫⁻ ω, g ω ∂μ ≤ ENNReal.ofReal (∑ i, ((studies.get i).alpha : ℝ)) :=
+  ⟨falseCrossingCount studies NullHolds X, falseCrossingCount_measurable studies F NullHolds X hnull,
+    falseRejectionCount_le_falseCrossingCount studies NullHolds X V,
+    lintegral_falseCrossingCount_le studies F NullHolds X hvalid hnull⟩
 
 end Savi
 
 namespace Savi.Theory
 
 variable {Ω : Type*} {mΩ : MeasurableSpace Ω}
+
+/-- The error budget on the lower integral: under the hypotheses of
+`expected_falseRejections_le`, the lower integral of the number of false
+rejections is at most the sum of the `alpha`. The lower integral is defined
+for every function, but it is the supremum over measurable minorants, which
+for a non-measurable count can fall short of the count; the domination in
+`expected_falseRejections_le` is what bounds the count from above. -/
+theorem lintegral_falseRejectionCount_le {μ : Measure Ω} [IsProbabilityMeasure μ]
+    (studies : List StudySpec) (F : Fin studies.length → Filtration ℕ mΩ)
+    (NullHolds : Fin studies.length → Prop)
+    (X : Fin studies.length → ℕ → Ω → Input) (V : Fin studies.length → ℕ → Ω → List Verdict)
+    (hvalid : ∀ i, (studies.get i).Valid)
+    (hnull : ∀ i, NullHolds i → ∀ stake ∈ (studies.get i).stakes.components,
+      EFactorNull μ (F i) (efactorSeqOf (studies.get i) (fun _ _ => stake) (X i))) :
+    ∫⁻ ω, ENNReal.ofReal (falseRejectionCount studies NullHolds X V ω) ∂μ
+      ≤ ENNReal.ofReal (∑ i, ((studies.get i).alpha : ℝ)) :=
+  (lintegral_mono (falseRejectionCount_le_falseCrossingCount studies NullHolds X V)).trans
+    (lintegral_falseCrossingCount_le studies F NullHolds X hvalid hnull)
 
 /-- The error budget on the Bochner integral: under the hypotheses of
 `expected_falseRejections_le`, when at every prefix length of every study
@@ -443,7 +903,68 @@ theorem integral_falseRejectionCount_le {μ : Measure Ω} [IsProbabilityMeasure 
   calc (∫⁻ ω, ENNReal.ofReal (falseRejectionCount studies NullHolds X V ω) ∂μ).toReal
       ≤ (ENNReal.ofReal (∑ i, ((studies.get i).alpha : ℝ))).toReal :=
         ENNReal.toReal_mono ENNReal.ofReal_ne_top
-          (expected_falseRejections_le studies F NullHolds X V hvalid hnull)
+          (lintegral_falseRejectionCount_le studies F NullHolds X V hvalid hnull)
+    _ = ∑ i, ((studies.get i).alpha : ℝ) := ENNReal.toReal_ofReal hα
+
+/-- The error budget under stake rules on the lower integral: under the
+hypotheses of `expected_falseRejections_le_rules`, the lower integral of the
+number of false rejections under the rules is at most the sum of the
+`alpha`; as under `lintegral_falseRejectionCount_le`, the domination is
+what bounds a non-measurable count from above. -/
+theorem lintegral_falseRejectionCountWith_le {μ : Measure Ω} [IsProbabilityMeasure μ]
+    (studies : List StudySpec) (F : Fin studies.length → Filtration ℕ mΩ)
+    (rules : Fin studies.length → List (List Input → ℚ))
+    (NullHolds : Fin studies.length → Prop)
+    (X : Fin studies.length → ℕ → Ω → Input) (V : Fin studies.length → ℕ → Ω → List Verdict)
+    (hvalid : ∀ i, (studies.get i).Valid)
+    (hnull : ∀ i, NullHolds i → ∀ rule ∈ rules i, EFactorNull μ (F i)
+      (efactorSeqOf (studies.get i) (fun k ω => rule (prefixOf (X i) k ω)) (X i))) :
+    ∫⁻ ω, ENNReal.ofReal (falseRejectionCountWith studies rules NullHolds X V ω) ∂μ
+      ≤ ENNReal.ofReal (∑ i, ((studies.get i).alpha : ℝ)) :=
+  (lintegral_mono
+    (falseRejectionCountWith_le_falseCrossingCountWith studies rules NullHolds X V)).trans
+    (lintegral_falseCrossingCountWith_le studies F rules NullHolds X hvalid hnull)
+
+/-- The error budget under stake rules on the Bochner integral: under the
+hypotheses of `expected_falseRejections_le_rules`, when at every prefix
+length of every study the event that every submitted verdict holds is
+measurable, the count of false rejections under the rules is measurable and
+its expectation, the Bochner integral, is at most the sum of the `alpha`. -/
+theorem integral_falseRejectionCountWith_le {μ : Measure Ω} [IsProbabilityMeasure μ]
+    (studies : List StudySpec) (F : Fin studies.length → Filtration ℕ mΩ)
+    (rules : Fin studies.length → List (List Input → ℚ))
+    (NullHolds : Fin studies.length → Prop)
+    (X : Fin studies.length → ℕ → Ω → Input) (V : Fin studies.length → ℕ → Ω → List Verdict)
+    (hvalid : ∀ i, (studies.get i).Valid)
+    (hnull : ∀ i, NullHolds i → ∀ rule ∈ rules i, EFactorNull μ (F i)
+      (efactorSeqOf (studies.get i) (fun k ω => rule (prefixOf (X i) k ω)) (X i)))
+    (hV : ∀ i n, MeasurableSet {ω | ∀ x ∈ V i n ω, x.holds = true}) :
+    μ[falseRejectionCountWith studies rules NullHolds X V] ≤
+      ∑ i, ((studies.get i).alpha : ℝ) := by
+  classical
+  have hmeas : Measurable (falseRejectionCountWith studies rules NullHolds X V) := by
+    unfold falseRejectionCountWith
+    refine Finset.measurable_sum _ fun i _ => measurable_const.indicator ?_
+    by_cases h : NullHolds i
+    · have : {_ω | NullHolds i} ∩ rejectionSetWith (studies.get i) (rules i) (X i) (V i) =
+          rejectionSetWith (studies.get i) (rules i) (X i) (V i) := by
+        simp only [h, Set.setOf_true, Set.univ_inter]
+      rw [this]
+      exact measurableSet_rejectionSetWith (hnull i h) (hV i)
+    · have : {_ω | NullHolds i} ∩ rejectionSetWith (studies.get i) (rules i) (X i) (V i) = ∅ := by
+        simp only [h, Set.setOf_false, Set.empty_inter]
+      rw [this]
+      exact MeasurableSet.empty
+  have hnonneg : (0 : Ω → ℝ) ≤ᵐ[μ] falseRejectionCountWith studies rules NullHolds X V :=
+    ae_of_all _ fun ω =>
+      Finset.sum_nonneg fun i _ => Set.indicator_nonneg (fun _ _ => zero_le_one) ω
+  have hα : (0 : ℝ) ≤ ∑ i, ((studies.get i).alpha : ℝ) :=
+    Finset.sum_nonneg fun i _ => by exact_mod_cast (hvalid i).alpha.1.le
+  rw [integral_eq_lintegral_of_nonneg_ae hnonneg hmeas.aestronglyMeasurable]
+  calc (∫⁻ ω, ENNReal.ofReal (falseRejectionCountWith studies rules NullHolds X V ω) ∂μ).toReal
+      ≤ (ENNReal.ofReal (∑ i, ((studies.get i).alpha : ℝ))).toReal :=
+        ENNReal.toReal_mono ENNReal.ofReal_ne_top
+          (lintegral_falseRejectionCountWith_le studies F rules NullHolds X V hvalid hnull)
     _ = ∑ i, ((studies.get i).alpha : ℝ) := ENNReal.toReal_ofReal hα
 
 end Savi.Theory

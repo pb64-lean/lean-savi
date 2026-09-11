@@ -32,9 +32,12 @@ nothing about any application domain, and no domain is assumed or named.
   is named in the `lean_assurance_test` of its package, and its axioms are
   among `propext`, `Classical.choice` and `Quot.sound` and no other. A theorem
   missing from its check is a defect. Prop-valued structure fields, which the
-  toolchain registers as theorems, are listed too. The check does not detect
-  an unlisted theorem, so keep the list complete by hand whenever a theorem
-  or a Prop-valued field is added. Theorem-kind constants the toolchain
+  toolchain registers as theorems, are listed too. Every public theorem is
+  also enumerated in the axiom check test of its layer
+  (`lean/Test/AxiomCheck.lean`), which fails on an unlisted public theorem;
+  the `lean_assurance_test` does not detect one, so keep both lists complete
+  by hand whenever a theorem or a Prop-valued field is added. Theorem-kind
+  constants the toolchain
   generates under reserved names (`injEq`, `sizeOf_spec`, `ofNat_ctorIdx`,
   `congr_simp`, equation lemmas, `_proof_N`, `_simp_N` and the like) are not
   public theorems and stay outside the list; the exact-mode scan of every

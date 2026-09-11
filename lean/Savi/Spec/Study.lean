@@ -115,8 +115,8 @@ structure AccountId where
   value : String
 deriving DecidableEq, Repr
 
-/-- The identity of a registered study: canonical text minted by the runtime
-at registration. -/
+/-- The identity of a registered study: canonical text the runtime draws
+from its tickets at registration. -/
 structure StudyId where
   /-- The study's text identity. -/
   value : String

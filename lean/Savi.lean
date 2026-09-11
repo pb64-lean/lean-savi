@@ -17,6 +17,7 @@ import Savi.Runtime.Invariant
 import Savi.Runtime.Preservation
 import Savi.Runtime.InMemory
 import Savi.Theory.Basic
+import Savi.Theory.Tickets
 import Savi.Theory.EFactor
 import Savi.Theory.Martingale
 import Savi.Theory.Ville

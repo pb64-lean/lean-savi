@@ -258,11 +258,15 @@ stake process that is predictable and lies in `[0, 1]` satisfies the
 e-factor null: every e-factor is nonnegative, bounded, measurable at the
 unit's admission, and has conditional expectation given the past at most one.
 The conclusion records that a bound exists and not its value, which the proof
-takes as `2`. The exogeneity of assignment, the floor on the propensities,
-the counterfactual null and the predictability of the stakes are modeling
-assumptions; the observed score of each unit is the assigned arm's. Of the
-validity of the specification the proof uses that the design is not
-`direct`. -/
+takes as `2`. The exogeneity of assignment, the counterfactual null and the
+predictability of the stakes are modeling assumptions; the observed score of
+each unit is the assigned arm's. The floor holds of every recorded
+propensity: the runtime records each as `k / 2^53` with `0 < k < 2^53`
+(`propensity_pos_lt_one`), so `f = 1 / 2^53` serves, and the stored rows are
+checked by `propensitiesWithinFloor`
+(`sql/queries/check_propensities_within_floor.sql`); of the propensities not
+yet recorded it is a modeling assumption. Of the validity of the
+specification the proof uses that the design is not `direct`. -/
 theorem ipw_efactorNull {μ : Measure Ω} [IsFiniteMeasure μ] {F : Filtration ℕ mΩ}
     {s : StudySpec} (hs : s.Valid) (hdesign : s.design = .assigned)
     {A : ℕ → Ω → Arm} {P : ℕ → Ω → ℚ} {Yc Yb : ℕ → Ω → ℚ}

@@ -107,7 +107,7 @@ no statement and is not repeated below.
   library defines it as a structure over the account's text identity.
 - `StudyId`: the specification uses `StudyId` without defining it. The
   library defines it as a structure over the study's text identity, the
-  canonical text the runtime mints at registration.
+  canonical text the runtime draws from its tickets at registration.
 - `UnitId`: the specification uses `UnitId` without defining it. The library
   defines it as a structure over the host's text identity of the unit.
 - `EnrollmentData`: the specification applies `EnrollmentData` in
@@ -404,14 +404,31 @@ docstrings name them as such.
   n`, the past together with both arms' scores of unit `n + 1`, the
   candidate arm is assigned with conditional probability `P n`
   (`candidateIndicator`). It is the hypothesis the proof uses, and it is
-  intended to be delivered by a ticket drawn fresh at enrollment,
-  independent of the past and of the unit's outcomes, through `armOf`
-  (`armOf_candidate_count`); the layer states it as a modeling assumption
-  and does not derive it from a distribution of tickets, so the bridge from
-  the stored-data invariant `arms_from_tickets`, the equation
-  `A = armOf P T` over stored tickets established by the Runtime layer, to
-  this hypothesis is prose and not a theorem of the library. The two helper
-  definitions `pastAndScores`
+  delivered by a ticket drawn fresh at enrollment, independent of the past
+  and of the unit's outcomes, through `armOf` (`armOf_candidate_count`); the
+  layer states it as a modeling assumption, and
+  `AssignmentExogenous_of_uniformTickets` (below) derives it from the
+  distribution of tickets `UniformTickets` together with the stored-data
+  invariant `arms_from_tickets`, the equation `A = armOf P T` over stored
+  tickets established by the Runtime layer. The library's form changes what
+  the filtration the null is conditioned on contains: the ticket and the
+  arm of unit `n + 1` enter it at time `n + 1`, where the specification's
+  `Measurable[F n] (T n)` puts the ticket at time `n`. The two forms are not
+  merely different but incompatible under a positive floor on the
+  propensity, which `ipw_efactorNull` needs: on a probability measure with
+  both arms' scores measurable at admission, the `exogenous` field with
+  `F n`-measurability of `A (n + 1)` forces the conditional probability of
+  the candidate arm to be the arm's own indicator, which takes no value in
+  `[f, 1 - f]` (`Theory.assignmentExogenous_not_predictable`, concluding
+  `False`), and an `F n`-measurable ticket with `A (n + 1) = armOf (P n)
+  (T n)` gives such an arm
+  (`Theory.assignmentExogenous_not_of_ticket_predictable`). So
+  `ipw_efactorNull` and `anytime_typeI_le_assigned` say nothing on a model
+  in which the ticket of unit `n + 1` belongs to `F n`; their filtration is
+  one in which the past `F n` carries nothing of that ticket, which an
+  admission order chosen from the tickets or arms of units not yet admitted
+  would violate. The two helper definitions
+  `pastAndScores`
   (the σ-algebra `F n ⊔ comap (Yc (n + 1)) ⊤ ⊔ comap (Yb (n + 1)) ⊤`) and
   `candidateIndicator` (the indicator of the candidate arm, as a real) are
   the library's.
@@ -505,10 +522,35 @@ docstrings name them as such.
   rejectionSet (studies.get i) (X i) (V i)`: each study has its own input
   process `X i`, of whichever design, and verdict process `V i`, and
   `NullHolds : Fin studies.length → Prop` is the named modeling assumption of
-  which nulls hold.
+  which nulls hold. The decision is on the constant grid's evidence, so a
+  study registered with a predictable policy, whose grid has no components
+  and whose evidence over it is `0`, has an empty rejection set and
+  contributes `0` to the count whatever its inputs, verdicts and null,
+  although the runtime charges its `alpha` to the account. The count over
+  every charged study is `falseRejectionCountWith`, below.
+- `rejectionSetWith`, `falseRejectionCountWith`: statements of the library,
+  not of the specification. `rejectionSetWith s rules X V` is the outcomes
+  on which `s.decide` on `s.evidenceWith rules (prefixOf X n ω)`, the
+  evidence under the stake rules `rules` over the accepted prefix, with the
+  verdicts `V`, is `rejectNull` at some length, and `falseRejectionCountWith
+  studies NullHolds rules X V` is the count over `i : Fin studies.length`
+  with each study's own rules `rules i`: the host's stake rules for a
+  predictable policy and the constant rules of its grid for a constant grid
+  (`StakePolicy.rules`), so that every study charged to the account is
+  counted. The constant-grid count is the instance at the constant rules of
+  every grid (`Theory.rejectionSet_eq_rejectionSetWith`,
+  `Theory.falseRejectionCount_eq_falseRejectionCountWith`).
 - `Arm.instFintype`, `Arm.instMeasurableSpace`: the specification has no
   such declarations. Arms are finite and carry the discrete σ-algebra, so
   that the arm process is measurable exactly when its level sets are.
+- `Input.instMeasurableSpace`, `Input.instCountable`: the specification has
+  no such declarations. Inputs carry the discrete σ-algebra and are countable
+  (an input is determined by its constructor, its rationals and its arm), so
+  that an input process is measurable exactly when its level sets are and a
+  countable union over inputs is measurable, which
+  `Theory.measurable_comp_prefixOf` needs. `Countable` is a proposition, so
+  the toolchain registers the instance as a theorem and the axiom checks
+  enumerate it.
 - `betFactor_efactorNull`: `hdesign : s.design ≠ .direct` is added, because
   validity gives `0 ≤ margin < bound` only for non-`direct` designs and the
   bet factor is not an e-factor without it; `[IsFiniteMeasure μ]` is added
@@ -589,7 +631,11 @@ docstrings name them as such.
   `(0, 1]` by `StakePolicy.mem_components`; a paired input has the e-factor
   of the scored input carrying the same score, so one proof serves both, and
   the set of the paired form is over the `.paired` inputs the runtime stores
-  for that design.
+  for that design. The score process `D` of the paired form is the stored
+  paired score, the candidate outcome's stored clipped score minus the
+  baseline outcome's (`inputOf` of the Runtime layer, Phase 4), and not the
+  specification's `pairedScore` of the raw values; the `ScoreNull` the host
+  accepts for that design is on that process.
 - `anytime_typeI_le_assigned`: a statement of the library, not of the
   specification, and the assigned design's anytime guarantee, which the
   specification's `anytime_typeI_le` at `D := ipwScore ...` was to provide:
@@ -619,10 +665,32 @@ docstrings name them as such.
   the accepted prefix are predictable (`Theory.measurable_comp_prefixInputs`)
   and `betFactor_efactorNull` gives the per-rule null; the constant grid is
   the case of constant rules (`StudySpec.evidenceWith_const`).
+- `anytime_typeI_le_direct_rules`, `anytime_typeI_le_assigned_rules`:
+  statements of the library, not of the specification, closing the
+  stake-rule form for the two remaining designs, since the specification's
+  `StakePolicy.predictable` is not design-specific. For the direct design
+  the e-factor sequence over direct inputs is the host's e-factor process
+  at every stake (`Theory.efactorSeqOf_directInputs`), so under
+  `EFactorNull` of that process every rule is covered with no hypothesis on
+  the rules. For the assigned design, under the hypotheses of
+  `ipw_efactorNull` and rules with stakes in `[0, 1]`, the assigned input of
+  every unit is measurable at its admission
+  (`Theory.assignedInputs_measurable`), so each rule applied to the accepted
+  prefix is predictable by `Theory.measurable_comp_prefixOf`, the form of
+  `Theory.measurable_comp_prefixInputs` over an arbitrary input process
+  (inputs carry the discrete σ-algebra and are countable,
+  `Input.instMeasurableSpace` and `Input.instCountable`), and
+  `ipw_efactorNull` gives the per-rule null.
 - `ipw_efactorNull`: the exogeneity hypothesis is `AssignmentExogenous μ F A
   P Yc Yb` as defined above, on the measure; `CounterfactualNull` takes both
   arms' scores; `hf : 0 < f` is added, because `hfloor` alone allows `f ≤ 0`,
-  where propensities may vanish and the weights are unbounded; `hs : s.Valid`
+  where propensities may vanish and the weights are unbounded. `hfloor` is
+  not a modeling assumption on the recorded propensities: the runtime records
+  every propensity as `k / 2^53` with `0 < k < 2^53`
+  (`propensity_pos_lt_one`), so `f = 1 / 2^53` serves for all of them, and
+  the stored rows are checked by `propensitiesWithinFloor`
+  (`sql/queries/check_propensities_within_floor.sql`, Phase 4); it is
+  assumed only of the propensities not yet recorded. `hs : s.Valid`
   is added for `0 ≤ margin < bound`, and with it `hdesign : s.design =
   .assigned`, the design the theorem is about, of which the proof uses only
   that the design is not `direct` (where `betFactor_efactorNull` takes
@@ -651,11 +719,18 @@ docstrings name them as such.
   which it implies since every grid component is positive; `hδ` is dropped
   as redundant. `hs : s.Valid` and `hdesign : s.design ≠ .direct` are added
   for `0 ≤ margin < bound` and `0 < alpha < 1`; `hD : ∀ n, Measurable[F (n +
-  1)] (D (n + 1))` is added so that the wealth processes are adapted and the
-  crossing is a stopping time; `[IsProbabilityMeasure μ]` is added for
-  optional stopping and the integral of a constant; `δ : ℝ`, and the drift
-  hypothesis is written as `≤ᵐ[μ]` of functions. The expectation is
-  Mathlib's Bochner integral of the truncated index cast to the reals. The
+  1)] (D (n + 1))`, a modeling assumption on the probability model like the
+  drift, is added so that the wealth processes are adapted and the crossing
+  is a stopping time; `[IsProbabilityMeasure μ]` is added for optional
+  stopping and the integral of a constant; `δ : ℝ`, and the drift hypothesis
+  is written as `≤ᵐ[μ]` of functions. The expectation is Mathlib's Bochner
+  integral of the truncated index cast to the reals, which is `0` on a
+  function that is not almost everywhere strongly measurable; under `hD`
+  the index is a stopping time of the adapted evidence process
+  (`Theory.evidenceProcess_adapted`, `Theory.crossingIndex_isStoppingTime`)
+  and hence measurable (`Theory.crossingIndex_measurable`), and it is
+  bounded by `maxAdmitted`, so the expectation is that of an integrable
+  function. The
   proof: the log-wealth of the component less the growth rate per admission
   is a submartingale (`Theory.logWealth_sub_growth_submartingale`), optional
   stopping at the first time, at most `maxAdmitted`, at which the
@@ -697,29 +772,43 @@ docstrings name them as such.
   holds, the per-component `EFactorNull` of `anytime_typeI_le` over its
   input process; `hvalid : ∀ i, (studies.get i).Valid` is added, for `alpha
   > 0` in the threshold and `alpha ≥ 0` in the bound; `[IsProbabilityMeasure
-  μ]` is added; the sum is the specification's. The expectation is the lower
-  integral `∫⁻ ω, ENNReal.ofReal (count ω) ∂μ`, bounded by `ENNReal.ofReal
-  (∑ alpha)`, and not Mathlib's Bochner integral: membership in a study's
+  μ]` is added; the sum is the specification's. The conclusion is not an
+  inequality on one integral of the count but a domination: there is a
+  measurable `g : Ω → ℝ≥0∞` with `ENNReal.ofReal (count ω) ≤ g ω` at every
+  outcome and `∫⁻ g ∂μ ≤ ENNReal.ofReal (∑ alpha)`. Membership in a study's
   rejection set depends on the arbitrary verdict process through the
   verdicts holding, so without a measurability hypothesis on the verdicts
-  the count need not be measurable, and the Bochner integral of a
-  non-integrable function is `0`, which would make the specification's
-  form trivially true exactly there. The lower integral is defined for every
-  function and is never trivial, and the bound on it is proved by dominating
-  the count by the sum of the indicators of the measurable events that a
-  study's evidence reaches its threshold, each of probability at most its
-  `alpha` (`Theory.measure_crossingSet_le`). The specification's form on the
-  Bochner integral is `Theory.integral_falseRejectionCount_le`, under the
-  added hypothesis that at every prefix length of every study the event that
-  every submitted verdict holds is measurable, which makes each rejection
-  set (`Theory.measurableSet_rejectionSet`) and the count measurable; it
-  follows from the lower integral bound since the count is nonnegative.
+  the count need not be measurable; Mathlib's Bochner integral of a
+  non-integrable function is `0`, which would make the specification's form
+  trivially true exactly there, and Mathlib's `∫⁻` is the lower integral,
+  the supremum over measurable simple minorants, which for a non-measurable
+  count can be `0` while the count is `1` on a set of positive outer measure,
+  so a bound on it alone can be uninformative. The domination bounds every
+  reading of the expectation from above: the upper integral over measurable
+  majorants, the lower integral (`Theory.lintegral_falseRejectionCount_le`,
+  by `lintegral_mono`) and, when the count is measurable, the Bochner
+  integral. The dominating function is `Theory.falseCrossingCount studies
+  NullHolds X`, the sum of the indicators of the events that a study's null
+  holds and its evidence reaches its threshold, each measurable
+  (`Theory.falseCrossingCount_measurable`) and of probability at most the
+  study's `alpha` (`Theory.measure_crossingSet_le`,
+  `Theory.lintegral_falseCrossingCount_le`); the count is at most it at every
+  outcome because rejecting requires the evidence to reach the threshold
+  (`Theory.falseRejectionCount_le_falseCrossingCount`). The specification's
+  form on the Bochner integral is `Theory.integral_falseRejectionCount_le`,
+  under the added hypothesis that at every prefix length of every study the
+  event that every submitted verdict holds is measurable, which makes each
+  rejection set (`Theory.measurableSet_rejectionSet`) and the count
+  measurable; it follows from the lower integral bound since the count is
+  nonnegative.
 - Helper lemmas of `Savi.Theory`: statements of the library, not of the
   specification. Casts and bounds of the core functions (`clip_cast`,
   `betFactor_cast`, `threshold_cast`, `betFactor_le_one_add`,
   `one_sub_le_betFactor`, `betFactor_le_two`, the `efactorSeq_*` bounds);
-  measurability of rational-valued processes, of the e-factor sequences and
-  of functions of the accepted prefix (`measurable_comp_prefixInputs`); the
+  measurability of rational-valued processes, of the e-factor sequences, of
+  the assigned inputs (`assignedInputs_measurable`) and of functions of the
+  accepted prefix of an input process and of a score design
+  (`measurable_comp_prefixOf`, `measurable_comp_prefixInputs`); the
   wealth (`wealth_zero`, `wealth_succ`, `wealth_nonneg`,
   `wealth_stronglyMeasurable`, `wealth_bounded`, `wealth_integrable`,
   `condExp_wealth_succ_le`); the mean over components
@@ -741,11 +830,78 @@ docstrings name them as such.
   `growthRate_le_condExp_log`); the crossing set and its measure
   (`crossingSet`, `rejectionSet_subset_crossingSet`,
   `measurableSet_crossingSet`, `measurableSet_rejectionSet`,
-  `measure_mean_crossing_le`, `measure_crossingSet_le`); the error budget on
-  the Bochner integral (`integral_falseRejectionCount_le`); the log-wealth
-  (`logWealth`) and its submartingale; and the Azuma–Hoeffding lemmas over
-  the centered increments (`centeredIncrement`,
-  `ae_ae_condExpKernel_eq_of_stronglyMeasurable`, `condExp_ae_eq_clamp`).
+  `measure_mean_crossing_le`, `measure_crossingSet_le`); the dominating
+  count of the error budget and the bounds on the lower and the Bochner
+  integral (`falseCrossingCount`, `falseCrossingCount_measurable`,
+  `falseRejectionCount_le_falseCrossingCount`,
+  `lintegral_falseCrossingCount_le`, `lintegral_falseRejectionCount_le`,
+  `integral_falseRejectionCount_le`); the incompatibility of the
+  specification's form of exogeneity with the library's
+  (`assignmentExogenous_not_predictable`,
+  `assignmentExogenous_not_of_ticket_predictable`); the adaptedness of the
+  evidence process and the first crossing index as a stopping time and a
+  measurable function (`evidenceProcess_adapted`,
+  `crossingIndex_isStoppingTime`, `crossingIndex_measurable`); the
+  log-wealth (`logWealth`) and its submartingale; and the Azuma–Hoeffding
+  lemmas over the centered increments (`centeredIncrement`,
+  `ae_ae_condExpKernel_eq_of_stronglyMeasurable`, `condExp_ae_eq_clip`, the
+  latter named for the specification's `clip`, the operation
+  `max a (min b ·)` it states).
+- `expected_falseRejections_le_rules`: a statement of the library, not of
+  the specification: the error budget over `falseRejectionCountWith studies
+  NullHolds rules X V`, each study rejecting on the evidence under its own
+  stake rules, under the per-rule e-factor null of `anytime_typeI_le_rules`
+  for every study whose null holds, in the same domination form as
+  `expected_falseRejections_le` with the dominating function
+  `Theory.falseCrossingCountWith` and the crossing bound
+  `Theory.measure_crossingSetWith_le`; the lower-integral and Bochner forms
+  are `Theory.lintegral_falseRejectionCountWith_le` and
+  `Theory.integral_falseRejectionCountWith_le`. It covers every study charged
+  to the account, predictable policies included; `expected_falseRejections_le`
+  is its instance at the constant rules of every grid.
+- `anytime_typeI_le_paired_rules`: a statement of the library, the paired
+  design's instance of `anytime_typeI_le_rules` over paired inputs, alongside
+  the score, direct and assigned instances.
+- `UniformTickets`: the specification names the host's entropy
+  (`TicketSource`: tickets are integers in `[0, 2^53)`, drawn and stored at
+  enrollment) and states no distribution for it. The library defines the
+  modeling assumption `UniformTickets μ F T Yc Yb` as a structure over the
+  ticket process `T : ℕ → Ω → Ticket`, `T n` the ticket drawn for unit
+  `n + 1`: `measurable` (`T n` is measurable; tickets carry the discrete
+  σ-algebra, `Ticket.instMeasurableSpace`), `uniform` (`μ.real {ω | (T n
+  ω).value < k} = k / 2^53` for every `k ≤ 2^53`) and `indep` (`T n` is
+  independent, `ProbabilityTheory.Indep`, of `pastAndScores F Yc Yb n`).
+  Stored data cannot check it: the store holds one ticket per unit and
+  nothing about the distribution it was drawn from.
+- `AssignmentExogenous_of_uniformTickets`: the bridge from the runtime's
+  write order to the theory's hypothesis, which an earlier form of the entry
+  for `AssignmentExogenous` recorded as prose, is a theorem. Under
+  `UniformTickets μ F T Yc Yb` on a probability measure, both arms' scores
+  of every unit measurable, propensities `P n` measurable at time `n` and on
+  the ticket grid (`∃ k ≤ 2^53, P n ω = k / 2^53`, which `propensity_grid`
+  provides for the runtime's `propensity` and which on stored rows is the
+  invariant `Store.Invariant.propensitiesOnGrid`, checkable as
+  `propensitiesOnGrid`, of the Runtime layer), tickets `T n` measurable at
+  time `n + 1`, and
+  `A (n + 1) ω = armOf (P n ω) (T n ω)` (the invariant `arms_from_tickets`
+  read as a statement about the processes), `AssignmentExogenous μ F A P Yc
+  Yb` holds. The proof writes the indicator of the candidate arm as
+  `∑_{k ≤ 2^53} 1{K = k} · 1{T n < k}` for the grid count
+  `K = ⌊P n · 2^53⌋₊` (`armOf_ticket_bound`, `Theory.natFloor_of_grid`,
+  `Theory.candidateIndicator_eq_sum`), pulls the
+  `pastAndScores`-measurable `1{K = k}` out of the conditional expectation
+  (Mathlib's `condExp_indicator`), evaluates `μ[1{T n < k} | pastAndScores]`
+  as `k / 2^53` by independence (`Theory.condExp_indicator_of_indep`, from
+  `ae_eq_condExp_of_forall_setIntegral_eq` and
+  `Indep.indepSet_of_measurableSet`; Mathlib's `condExp_indep_eq` lives in
+  `Mathlib.Probability.ConditionalExpectation`, outside the modules the
+  library's Mathlib cache materializes) and sums back to `K / 2^53 = P n`
+  (`Theory.condExp_candidateIndicator_eq`). The equality is exact because
+  the propensity `k / 2^53` is the fraction of tickets below `k`, the
+  tickets it assigns the candidate arm, which is why the runtime records
+  propensities on the ticket grid. The measurability of both arms' scores is
+  a hypothesis because Mathlib's conditional expectation given a σ-algebra
+  not contained in the ambient one is `0`; `CounterfactualNull` supplies it.
 
 ## Phase 4: runtime
 
@@ -793,35 +949,71 @@ constant grid, the components.
   stored components), `continueWealth`, `foldFrom`, `Cache`,
   `Evaluation.cache`, `evaluateWith` and `continueFrom` are declarations of
   the library; `StudySpec.length_evaluate`, `evidenceOf_evaluate`,
-  `StudySpec.componentWealthWith_continue`, `foldFrom_evaluate`,
-  `evaluateWith_eq_foldFrom`, `continueFrom_eq_foldFrom` and
-  `evaluateWith_eq_of_sound` are statements of the library; the two
+  `StudySpec.componentWealthWith_continue`, `foldFrom_nil`,
+  `foldFrom_evaluate`, `evaluateWith_eq_foldFrom`, `continueFrom_eq_foldFrom`
+  and `evaluateWith_eq_of_sound` are statements of the library; the two
   `_eq_foldFrom` statements say that an entry matching by length, digest and
   component count is continued whatever its components, so that the cached
   path being taken is a checked fact and not only a tested one.
-- `evaluate_cache_eq`: `evaluateWith c s rules pre` takes the rules, and the
-  theorem takes the added hypothesis `hc : c.components = s.evaluate rules
-  pre`, which is what the equation needs: a cache entry's length and digest
-  select the cached path, they do not determine its components.
+- `evaluate_cache_eq`: `evaluateWith c s rules pre` takes the rules. The
+  specification's equation `evaluateWith c s pre = evaluate s pre` needs a
+  hypothesis the specification does not state, that the entry's components
+  are the component wealths after the prefix (`c.components = s.evaluate
+  rules pre`): a cache entry's length and digest select the cached path,
+  they do not determine its components. Under that hypothesis, however, the
+  specification's length and digest hypotheses are inert: both branches of
+  `evaluateWith` return the full fold, so the equation says nothing about
+  the cache being consulted. The theorem is therefore stated as a
+  conjunction under the specification's hypotheses `hl`, `hd` and the
+  component count `hn : c.components.length = rules.length`: first,
+  `evaluateWith c s rules pre = c.components`, the entry is used whatever
+  its components (false on the other branch for components that are not
+  the fold, so `hl` and `hd` are load-bearing here), and second, under the
+  soundness hypothesis, the specification's equation. The cached-path fact
+  for an entry of a shorter prefix is `evaluateWith_eq_foldFrom`;
   `evaluateWith_eq_of_sound` is the form the runtime uses, with a cache
   entry of a shorter prefix, and `prefixWealth_eq_evaluate` states that on
   a store with the invariant the components `evaluate` reads through the
   latest stored evaluation are the full fold under a constant grid, so that
-  on the executable path `hc` is derived from the invariant, not assumed.
-- `resume_eq`: the same additions (`rules`, `hc`); `continueFrom s rules e
-  pre rest` takes the drained prefix `pre` because a stake rule reads the
-  accepted prefix before each later step. `resume_components_eq` states
-  that on a store with the invariant, for a registered study with a
-  constant grid, the components `Store.resume` returns are the full fold of
-  the accepted prefix on each of its branches: the stored row returned, the
-  row continued, or the prefix replayed from scratch.
+  on the executable path the soundness hypothesis is derived from the
+  invariant, not assumed.
+- `resume_eq`: the same additions and the same conjunction (`rules`, `hn`,
+  the cached-path conjunct `continueFrom s rules e pre rest = foldFrom s
+  rules e.components pre rest`, and the specification's equation under the
+  soundness hypothesis `e.components = s.evaluate rules pre`), for the
+  reason given under `evaluate_cache_eq`: under the soundness hypothesis
+  both branches of `continueFrom` return the full fold of `pre ++ rest`
+  (`foldFrom_evaluate`), so the specification's length and digest
+  hypotheses bind only the first conjunct, which is
+  `continueFrom_eq_foldFrom`. `continueFrom s rules e pre rest` takes the
+  drained prefix `pre` because a stake rule reads the accepted prefix
+  before each later step. `resume_components_eq` states that on a store
+  with the invariant, for a registered study with a constant grid, the
+  components `Store.resume` returns are the full fold of the accepted
+  prefix on each of its branches: the stored row returned, the row
+  continued, or the prefix replayed from scratch.
 - `evaluation_binds_spec`: an evaluation row has no specification digest
   column (schema, section 5). Stated as: under `Store.Invariant`, every
   evaluation row names a registered study whose specification digest is the
-  digest of its registered specification. `specification_immutable` states
-  the "no update path except status" side: after every operation the study
-  row keeps its identity, specification, specification digest and score
-  digest. `terminal_set_once` states the "terminal evaluation set once"
+  digest of its registered specification. The hypothesis `hst :
+  st.Invariant` stands for the write order, as under
+  `admit_excludes_disjoint`; the two fields the proof reads,
+  `Store.Invariant.evaluationsRegistered` and
+  `Store.Invariant.specificationDigests`, are decidable from stored data, so
+  for a persisted store the checkable form is the shipped check
+  `specificationDigestsRecorded`
+  (`sql/queries/check_specification_digests_recorded.sql`): the study row
+  an identity finds has as its `specification_digest` the digest of its
+  registered specification, and an identity that finds no study row has no
+  evaluation. The check is keyed on the study row, not on the evaluations,
+  so that a study row with a wrong digest fails it before any evaluation
+  is stored. `evaluation_binds_spec_of_check` is its unfolding, the same
+  statement on a store that passes it, and
+  `specificationDigestsRecorded_of_invariant` shows a store the operations
+  built passes it. `specification_immutable`
+  states the "no update path except status" side: after every operation the
+  study row keeps its identity, specification, specification digest and
+  score digest. `terminal_set_once` states the "terminal evaluation set once"
   side: for the study row an identity finds, no operation changes its
   terminal evaluation once set.
 - `arms_from_tickets`: takes the hypothesis `armsFromTickets st s.id = true`,
@@ -830,6 +1022,24 @@ constant grid, the components.
   is `Store.Invariant.armsFromTickets`, carried by `Store.Invariant.step`,
   and `armsFromTickets_of_invariant` shows a store the operations built
   passes the check.
+- `propensities_on_grid`: a statement of the library, not of the
+  specification, and the companion of `arms_from_tickets` that the
+  exogeneity chain needs: on a store passing the shipped check
+  `propensitiesOnGrid` (`sql/queries/check_propensities_on_grid.sql`),
+  every recorded propensity is `k / 2^53` for a natural `k` with
+  `0 < k < 2^53`, the grid form `AssignmentExogenous_of_uniformTickets`
+  (Phase 3) takes as its hypothesis `hgrid`. The arm rule `armOf p t` at an
+  off-grid propensity `p` assigns the candidate arm to `⌊p · 2^53⌋` of the
+  `2^53` tickets, so under uniform tickets its conditional probability is
+  `⌊p · 2^53⌋ / 2^53 ≠ p` and the inverse-propensity weights are biased;
+  `armsFromTickets` and `propensitiesWithinFloor` accept such a row. The
+  check decides `k = (p · 2^53).num.toNat`, `0 < k < 2^53` and
+  `p = k / 2^53`, which the query evaluates as the numerator times `2^53`
+  being divisible by the denominator with the quotient inside
+  `(0, 2^53)`. The write-order guarantee is
+  `Store.Invariant.propensitiesOnGrid`, carried by `Store.Invariant.step`
+  from `propensity_grid` at `enroll`, and `propensitiesOnGrid_of_invariant`
+  shows a store the operations built passes the check.
 - `admit_excludes_disjoint`: takes the hypothesis `hst : st.Invariant`,
   because disjointness is a property the runtime's write order maintains
   (`Store.Invariant.admittedNotExcluded`, carried by `Store.Invariant.step`)
@@ -848,24 +1058,40 @@ constant grid, the components.
   passes it.
 - `terminal_absorbing` semantics: `enroll`, `score` and `admit` continue after
   a terminal decision; `evaluate` on a terminal study recomputes the
-  components and evidence on the current accepted prefix, copies the
+  components and evidence on the current accepted prefix, repeats the
   terminal evaluation's decision and stores the row when the prefix has
   grown, and refuses with `alreadyEvaluated` when a row at the current prefix
-  length exists, as the schema's unique key `(study_id, prefix_length,
-  runtime_digest)` requires. Section 7 gates none of those calls on status,
+  length exists. That refusal keys on the prefix length alone, as
+  `Store.Invariant.evaluationsDistinct` states, which is stricter than the
+  schema's unique key `(study_id, prefix_length, runtime_digest)`: the key
+  admits a second row at one prefix length under another `runtime_digest`,
+  written by another build of the library, and neither
+  `Store.Invariant.evaluationsDistinct` nor `Store.Invariant.evaluationsRuntime`
+  holds on such a store. Whether the PostgreSQL store refuses the second row
+  or the invariant is relaxed to the schema's key is decided in the
+  persistence layer. Section 7 gates none of those calls on status,
   and the theorem presupposes rows stored after the terminal one. A row
   stored after the terminal one repeats its decision whatever the verdicts it
   stores, so `rejectNull_implies_verdicts` and `rejectNull_implies_window`
   bind the rows of an active study and the terminal row, which decide by
   `StudySpec.decide` on their own prefix length, evidence and verdicts
-  (`Store.Invariant.evaluationsDecided`), and not the copies. In
-  consequence a `vetoed` decision at prefix length `n` is never re-evaluated
-  at `n` when the conditions later hold: further admissions only copy it.
-  The verdicts row of section 6 (rejecting the null requires every
-  registered condition to hold) therefore binds the rows
-  `Store.Invariant.evaluationsDecided` names, and the query that evaluates
-  it on a persisted store (phase 5) must exclude the copies: the rows of a
-  terminal study other than its terminal evaluation.
+  (`Store.Invariant.evaluationsDecided`), and not the rows repeating the
+  terminal decision. In consequence a `vetoed` decision at prefix length
+  `n` is never re-evaluated at `n` when the conditions later hold: further
+  admissions only repeat it. The two readings that would keep every stored
+  row under the decision function, refusing `evaluate` on a terminal study
+  or storing the terminal row's verdicts with the repeated decision, are
+  not taken: the first gates a call section 7 does not gate and leaves
+  `terminal_absorbing` with nothing to state, and the second stores
+  verdicts other than the ones the host submitted, which section 3 says
+  are stored verbatim. The verdicts row of section 6 (rejecting the null
+  requires every registered condition to hold) therefore binds the rows
+  `Store.Invariant.evaluationsDecided` names, and the shipped check
+  `evaluationsDecided` (`sql/queries/check_evaluations_decided.sql`) holds
+  a persisted store to exactly those rows, excluding the rows of a terminal
+  study other than its terminal evaluation, which repeat its decision.
+  `evaluationsDecided_of_invariant` shows a store the operations built
+  passes it.
 - `enroll`, `admit` (exclusion rules by scope): section 7 has `Admit` apply
   the registered exclusion rules by scope and append the exclusion row, and
   `Enroll` write the enrollment row only. The library applies the
@@ -874,13 +1100,33 @@ constant grid, the components.
   schema of section 5 has no column for it) and `admit` takes no data
   (section 3's `Runtime.admit`). `admit` reports such an exclusion without
   change and applies only the baseline-scope rule before appending an
-  admission or an exclusion. An exclusion naming a rule not registered with
+  admission or an exclusion. The two repeats of `admit` differ: for an
+  excluded unit it appends nothing and reports the stored rule again, the
+  reading of section 3's "else the rule" on stored data, while for an
+  admitted unit it refuses with `alreadyAdmitted`, because reporting `none`
+  again would be indistinguishable from a second admission, which the
+  unique key `(study_id, unit_id)` of `admissions` (section 5) refuses. An exclusion naming a rule not registered with
   the scope it was applied in is refused (`Error.unregisteredRule`), by
   `enroll` for the enrollment scope and by `admit` for the baseline scope.
-- `register`, `score`, `admit`, `evaluate` (refusals section 7 does not
-  state): `register` refuses a specification whose `scoreDigest` is not the
-  host's valuation's (`scoreDigestMismatch`), so that `score`'s check is
-  against a digest the study was registered with; `register` refuses a
+  `admit` applies the baseline-scope rule only after the unit's rows yield
+  its input (`inputOf`), so under `paired` a unit is excluded by its
+  baseline outcome only once its candidate outcome is also scored; section 7
+  applies the rules by scope and then appends, and implies completeness
+  only for an admission. The order keeps one precondition for both rows
+  `admit` appends, so that an exclusion, like an admission, is written only
+  for a unit whose scoring is finished and `scoresIncomplete` tells the host
+  to finish it first; the scope is enforced by the type of
+  `Valuation.excludeByBaseline` either way.
+- `register`, `enroll`, `score`, `admit`, `evaluate` (refusals section 7
+  does not state): `register` refuses a specification whose `scoreDigest`
+  is not the host's valuation's (`scoreDigestMismatch`), so that `score`'s
+  check is against a digest the study was registered with; `enroll` and
+  `admit` refuse a host valuation whose digest is not the study's
+  (`scoreDigestMismatch`), as `score` does, because the exclusion rules
+  they apply are the valuation's functions and the digest identifies the
+  valuation as a whole (section 3), so that a host running another
+  valuation under the same rule names cannot exclude a unit; `register`
+  refuses a
   charge that would take an account's charges over its bound
   (`budgetExceeded`), which no constraint of the schema (section 5) implies,
   the `error_budgets.bound` column having no check against the sum of the
@@ -891,15 +1137,31 @@ constant grid, the components.
   scored and admitted; `evaluate` refuses a verdict list that does not name
   every registered condition exactly once (`verdictsMismatch`), where the
   specification's `decide` accepts any list. Each strengthens section 7 and
-  the service layer mirrors it.
+  the service layer mirrors it. The remaining refusals mirror a constraint
+  of the schema (section 5) or a row of the table of section 6:
+  `duplicateStudy` the primary key of `studies`; `unknownStudy` the foreign
+  key from every other table to `studies`; `unknownAccount` the foreign key
+  from `error_budget_charges` to `error_budgets`; `duplicateUnit` the unique
+  key `(study_id, unit_id)` of `enrollments`; `notEnrolled` the foreign key
+  from `scores`, `admissions` and `exclusions` to `enrollments`, the
+  exogeneity row of section 6 ("a score row cannot exist without its
+  enrollment row"); `armRequired` and `armNotAllowed` the `scores.arm`
+  column, "null except `paired`"; `alreadyScored` the unique key
+  `(study_id, unit_id, arm)` of `scores`; `alreadyAdmitted` the unique key
+  `(study_id, unit_id)` of `admissions`; `scoresIncomplete` the admissions
+  row of section 6 ("every admitted unit is enrolled and scored");
+  `duplicateEvaluation` the primary key of `evaluations`; and
+  `alreadyEvaluated` the unique key of `evaluations`, stricter than it as
+  recorded under `terminal_absorbing` semantics.
 - `Runtime.read : StudyId → m StudyView`: the specification's `m Study` is
   read as the study with its relations (section 7: "the specification,
   enrollments, scores, admissions, exclusions, evaluations and verdicts");
   `Study` is the row.
 - `Runtime.resume`: returns the latest stored evaluation when its length and
   digest are those of the current accepted prefix, and otherwise an
-  evaluation of the current accepted prefix rebuilt by replay, with a minted
-  identity, its components continued from the latest stored evaluation
+  evaluation of the current accepted prefix rebuilt by replay, with an
+  identity drawn from the host's tickets, its components continued from the
+  latest stored evaluation
   through `continueFrom` or rebuilt from scratch, the latest verdicts, and
   the terminal decision when the study is terminal and `continue` otherwise.
   The rebuilt evaluation is not stored, so its identity names no stored row:
@@ -911,8 +1173,11 @@ constant grid, the components.
   `continueFrom` replays the whole prefix from scratch rather than from an
   earlier row that matches. Under the invariant the latest row always
   matches the prefix it claims (`Store.Invariant.evaluationsPrefix`), so on
-  a store the operations built the two readings coincide
-  (`resume_components_eq`).
+  a store the operations built the two readings coincide; that the
+  components returned are the full fold is stated for a constant grid
+  (`resume_components_eq`), whose rules are stored, and for a predictable
+  policy rests on the modeling assumption at the head of this section that
+  the host supplies the same rule under the same digest.
 - `Evaluation`: gains `id` and `runtimeDigest`, the schema's columns.
   `Store` accessors take the study identity; `Store.scores st id unit` is
   per unit, the specification's `st.scores s.id a.unit`; `Store.scoreDigest`
@@ -940,7 +1205,16 @@ constant grid, the components.
   `inputOf_append`, `scoresComplete_of_inputOf`, `scoresComplete_append`,
   `eq_of_nodup_map`, `find?_eq_some_of_nodup_map` and
   `length_filterMap_of_isSome` are statements of the library about the
-  accessors and the lists beneath them.
+  accessors and the lists beneath them. The roadmap's "abstract `Store`
+  interface" is this concrete structure, and `Runtime` is the only
+  abstraction, over the host's monad. A PostgreSQL instance of `Runtime`
+  therefore either reads a study's rows and the error budgets into a
+  `Store` value, runs the transitions of `Savi.Runtime.Ops` on it and
+  writes back the rows they append and the `markTerminal` update, in which
+  case `Store.Invariant.step` and the `_preserved` theorems cover the
+  executed path, or restates the transitions in SQL, in which case they
+  cover none of it and the shipped checks are what holds the persisted
+  store to the invariant.
 - `inputOf` (`paired`): the input is the difference of the two stored
   per-arm clipped values, `clip bound c - clip bound b`, which `efactor`
   then clips once more through `betFactor`; the specification's
@@ -948,14 +1222,40 @@ constant grid, the components.
   schema stores "the clipped score" per arm row and no raw value, so the
   runtime reads what the schema keeps. The two differ when an outcome's
   magnitude exceeds the bound: with bound `2`, candidate `3` and baseline
-  `1`, the specification's score is `2` and the library's is `1`.
+  `1`, the specification's score is `2` and the library's is `1`. The
+  anytime guarantee of a paired study run through the runtime is therefore
+  `anytime_typeI_le_paired` at `D n = clip bound c_n - clip bound b_n`, the
+  difference of the stored clipped per-arm values, and its named modeling
+  assumption is `ScoreNull` on that difference, not on the difference of the
+  raw values. Under `assigned` the input pairs the enrollment's recorded arm
+  and propensity with the host's single score; that the host scored the
+  outcome produced under the recorded arm (the theory's `observedScore`) is
+  a modeling assumption at the host boundary, named on `inputOf`.
 - `enrollmentsDense`, `admissionsScored`, `valuationFixed`: `Bool` through
   `Decidable.decide`. `admissionsDense`, `armsFromTickets`,
-  `propensitiesWithinFloor`, `selectionRecorded`, `admittedNotExcluded`,
-  `evaluationsAbsorbing`, `evaluationsSound`, `budgetsDistinct` and
-  `budgetsNonneg` are predicates of the library, each with its query
-  (`sql/queries/check_<name>.sql`, phase 5), and each holds on a store with
-  the invariant (its `_of_invariant` theorem). `evaluationsSound` rechecks
+  `propensitiesWithinFloor`, `propensitiesOnGrid`, `selectionRecorded`,
+  `inputsComplete`, `admittedNotExcluded`, `evaluationsAbsorbing`,
+  `evaluationsSound`, `specificationDigestsRecorded`, `evaluationsDecided`,
+  `scoresBounded`, `budgetsDistinct` and `budgetsNonneg` are predicates of
+  the library, each with its query (`sql/queries/check_<name>.sql`, phase
+  5), and each holds on a store with the invariant (its `_of_invariant`
+  theorem). `inputsComplete` (every admission of a study contributes one
+  input, `(inputs st s).length = (st.admissions s.id).length`) is the
+  checkable form of `inputs_length`: `admissionsScored` decides
+  `scoresComplete`, which under `assigned` is weaker than the input being
+  defined, since the input also needs the enrollment's arm and propensity,
+  so an admitted `assigned` unit whose enrollment records neither passes
+  `admissionsScored` and `armsFromTickets` and is dropped from `inputs`;
+  `inputsComplete` refuses such a store. `evaluationsDecided` is the
+  checkable form of `Store.Invariant.evaluationsDecided`, the rows the
+  verdicts row of section 6 binds, as recorded under `terminal_absorbing`
+  semantics; `scoresBounded` is the checkable form of
+  `Store.Invariant.scoresBounded`, the scores row of section 6 ("e-factors
+  nonnegative", the hypothesis `hdirect` of `efactor_nonneg` on stored
+  `direct` rows) together with the clip on entry of every other design.
+  The query of `specificationDigestsRecorded` must rebuild the canonical
+  encoding and the SHA-256 of the registered specification in SQL.
+  `evaluationsSound` rechecks
   the components of a constant grid only: a predictable policy's rules are
   the host's, not stored. Its query must rebuild the canonical encoding, the
   SHA-256 of every claimed prefix and the exact fold in SQL, so it is
@@ -980,16 +1280,23 @@ constant grid, the components.
 - `Host`: the specification's `Valuation` plus the optional `StakeRule`
   (stake-policies decision). `Host.rules?` gives a study's stake rules under
   the host.
-- `score`: stores the arm as given, `none` except under `paired`; the
-  specification's `Score(study, unit, arm, value)` "refuses a value digest
-  other than the study's" is the check `host.valuation.digest =
+- `score`: requires an arm under `paired` (`armRequired`) and refuses one
+  under every other design (`armNotAllowed`), so that the stored arm is
+  `none` except under `paired`, as the schema's `scores.arm` column reads;
+  the specification's `Score(study, unit, arm, value)` "refuses a value
+  digest other than the study's" is the check `host.valuation.digest =
   s.scoreDigest`, since the runtime is built over the host's valuation.
 - `Store.assignment` (`enroll`): records an arm and a propensity only for a
   comparative design, `assigned` or `paired` with an allocation, as section
   3 marks `Enrollment.arm` "comparative designs only" and section 7 has
   `Enroll` compute them "for comparative designs". `StudySpec.Valid` permits
   an allocation under `scored` and `direct`; such an allocation is
-  registered and never read.
+  registered and never read. The evidence of the accepted prefix, the state
+  of `propensity`, is read through `prefixWealth` for every comparative
+  enrollment, a fixed allocation included, whose propensity does not depend
+  on it; so `enroll` on a comparative study with a predictable stake policy
+  refuses `stakeRuleMismatch` without the host's stake rule whatever the
+  allocation, as `evaluate` and `resume` do.
 - `Store.Invariant`: states, beyond the invariants the specification's table
   names, the fields the preservation proof needs: `enrollmentsRegistered`,
   `scoresEnrolled`, `exclusionsEnrolled` and `evaluationsRegistered` (every
@@ -999,7 +1306,10 @@ constant grid, the components.
   recorded propensity lies in `(0, 1)` and inside an adaptive floor, from
   `propensity_pos_lt_one` and `allocation_within_floor`, so that
   `efactor_assigned_nonneg`'s hypothesis on stored `assigned` inputs and the
-  enrollments row of section 6 reach stored rows), `evaluationsDecided`
+  enrollments row of section 6 reach stored rows), `propensitiesOnGrid`
+  (every recorded propensity is `k / 2^53` with `0 < k < 2^53`, from
+  `propensity_grid`, the grid form recorded under `propensities_on_grid`),
+  `evaluationsDecided`
   (every row of an active study and the terminal row decide by
   `StudySpec.decide`), `evaluationIdsDistinct` (the schema's primary key on
   evaluations, which the terminal decision lookup by identity needs),
@@ -1009,6 +1319,78 @@ constant grid, the components.
   terminal-decision fields listed in the structure. On a persisted store,
   that the rows were written by the operations is the named modeling
   assumption whose checkable consequences are the shipped `Bool` predicates.
+  `Store.Invariant.evaluationsRuntime` ties the invariant to the one build
+  constant `runtimeDigest`: a persisted store holding rows written by
+  another version of the library never satisfies `Store.Invariant`, and only
+  the `_of_check` forms (`evaluation_binds_spec_of_check`,
+  `admit_excludes_disjoint_of_check`, `terminal_absorbing_of_check`) and the
+  other shipped checks apply to it. What discharges each field on a
+  persisted store, a shipped check or a constraint of the schema of section
+  5, and which fields remain obligations of the persistence layer:
+  `studiesDistinct` the primary key of `studies`; `studiesValid` an
+  obligation, decidable by `StudySpec.validate` on the stored
+  specification; `specificationDigests` the check
+  `specificationDigestsRecorded`; `scoreDigests` the check
+  `valuationFixed`; `statusTerminal` an obligation, the schema constraining
+  `status` and `terminal_evaluation` separately; `enrollmentsRegistered`,
+  `evaluationsRegistered` and the enrollment part of `scoresEnrolled`,
+  `admissionsEnrolled` and `exclusionsEnrolled` the foreign keys to
+  `studies` and to `enrollments`, the selected part of `scoresEnrolled`
+  and `admissionsEnrolled` an obligation; `enrollmentsDense` the check
+  `enrollmentsDense`; `unitsDistinct`, `admissionsDistinct`,
+  `exclusionsDistinct`, `scoresDistinct`, `evaluationIdsDistinct`,
+  `chargesDistinct` and `budgetsDistinct` the unique and primary keys of
+  their tables, `budgetsDistinct` also the check `budgetsDistinct`;
+  `selectionRecorded` the check `selectionRecorded`; `armsWithPropensity`
+  and `armsFromTickets` the check `armsFromTickets` (the schema also
+  constrains `arm` and `propensity_numerator` to be null together);
+  `propensitiesRecorded` the check `propensitiesWithinFloor`;
+  `propensitiesOnGrid` the check `propensitiesOnGrid`; `scoresBounded` the
+  check `scoresBounded`; `admissionsDense` the check `admissionsDense`;
+  `admissionsScored` the checks `admissionsScored` and `inputsComplete`;
+  `admittedNotExcluded` the check `admittedNotExcluded`;
+  `evaluationsDistinct` the unique key `(study_id, prefix_length,
+  runtime_digest)` of `evaluations`, weaker than the field as recorded
+  under `terminal_absorbing` semantics; `evaluationsPrefix`,
+  `evaluationsEvidence` and `evaluationsComponents` the check
+  `evaluationsSound`; `evaluationsRuntime` no check, by design as above;
+  the repetition part of `active` and `terminal` the check
+  `evaluationsAbsorbing`, that the terminal identity names a stored row the
+  foreign key from `studies.terminal_evaluation`, and that the terminal row
+  decides other than `continue` while the rows of an active study and of
+  shorter prefixes decide `continue` an obligation; `evaluationsDecided` the
+  check `evaluationsDecided`; `budgetsNonneg` the check `budgetsNonneg`;
+  `chargesAccounts` and the study part of `chargesRegistered` the foreign
+  keys of `error_budget_charges`, its `alpha` and account parts an
+  obligation; and `chargesBounded` an obligation, as recorded under
+  `register`'s `budgetExceeded`.
+- Obligations of earlier phases discharged here: the equation between the
+  stored `Enrollment.selected` and `selected s ticket` left to this layer
+  under `selection_deterministic` (Phase 2) is `Store.Invariant.selectionRecorded`,
+  checkable as `selectionRecorded`; the equation `A = armOf P T` over stored
+  tickets that `AssignmentExogenous_of_uniformTickets` (Phase 3) consumes is
+  `Store.Invariant.armsFromTickets`, checkable as `armsFromTickets`, and
+  the grid form of the propensities it consumes (`hgrid`: `P n ω = k / 2^53`
+  with `k ≤ 2^53`) is `Store.Invariant.propensitiesOnGrid`, checkable as
+  `propensitiesOnGrid` and unfolded by `propensities_on_grid`, which gives
+  `0 < k < 2^53`; the binding of a
+  predictable policy to the host's stake rule at registration (Phase 2,
+  `StakeRule`) is `register`'s `stakeRuleMismatch`. The write order the
+  exogeneity of section 6 rests on is stated as theorems rather than read
+  from the code: `score` refuses a unit without an enrollment row
+  (`notEnrolled`), the arm of an `assigned` input is read from the
+  enrollment row and never from the host (`armNotAllowed`, `inputOf`), the
+  propensity and arm are written in the enrollment row from the accepted
+  prefix at enrollment (`Store.assignment`), `enrollment_persists` states
+  that every enrollment row before an operation is an enrollment row after
+  it, so that with `Store.Invariant.unitsDistinct` the row a unit's identity
+  finds is the row written for it, and
+  `acceptedPrefix_persists` that under the invariant no operation shortens
+  or reorders the accepted prefix; so the propensity of a unit is fixed
+  before any score of the unit exists and stays as written. That the score
+  the host supplies for an `assigned` unit is the score of the outcome
+  produced under the recorded arm is a modeling assumption at the host
+  boundary, named on `inputOf`: the runtime never sees the outcome.
 - `Store.Invariant.initial`: takes `hd : budgetsDistinct (Store.initial
   budgets) = true` and `hn : budgetsNonneg (Store.initial budgets) = true`,
   two `Bool` predicates over the store (`sql/queries/check_budgets_distinct.sql`,
@@ -1042,7 +1424,8 @@ constant grid, the components.
 - `inputs_length`, `prefixWealth_eq_evaluate`, `resume_components_eq`,
   `Store.Invariant.study_of_mem`, `Store.Invariant.enrollment_of_mem`,
   `Store.Invariant.step`, `Store.Invariant.initial`,
-  `specification_immutable`, `terminal_set_once`,
-  `admit_excludes_disjoint_of_check`, `terminal_absorbing_of_check` and the
-  twelve `*_of_invariant` theorems of the predicates: statements of the
-  library.
+  `specification_immutable`, `terminal_set_once`, `enrollment_persists`,
+  `acceptedPrefix_persists`, `evaluation_binds_spec_of_check`,
+  `admit_excludes_disjoint_of_check`, `terminal_absorbing_of_check`,
+  `propensities_on_grid` and the seventeen `*_of_invariant` theorems of the
+  predicates: statements of the library.

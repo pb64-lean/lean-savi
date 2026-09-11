@@ -1,4 +1,5 @@
 import Savi.Theory.Basic
+import Savi.Theory.Tickets
 import Savi.Theory.EFactor
 import Savi.Theory.Martingale
 import Savi.Theory.Ville
@@ -10,8 +11,8 @@ import Test.AxiomCheck
 
 /-!
 Axiom check of `Savi.Theory`: every public theorem of the layer, including the
-Prop-valued fields of the nulls and of assignment exogeneity, is enumerated
-here by name, and the check fails unless each depends on no axiom outside
+Prop-valued fields of the nulls, of assignment exogeneity and of uniform
+tickets, is enumerated here by name, and the check fails unless each depends on no axiom outside
 `propext`, `Classical.choice` and `Quot.sound` and unless every public theorem
 of the layer is enumerated.
 -/
@@ -30,6 +31,17 @@ axiom_check "Savi.Theory" theorems [
   Savi.AssignmentExogenous.propensity_measurable,
   Savi.AssignmentExogenous.arm_measurable,
   Savi.AssignmentExogenous.exogenous,
+  Savi.Input.instCountable,
+  Savi.Ticket.instCountable,
+  Savi.UniformTickets.measurable,
+  Savi.UniformTickets.uniform,
+  Savi.UniformTickets.indep,
+  Savi.Theory.natFloor_of_grid,
+  Savi.Theory.condExp_indicator_of_indep,
+  Savi.Theory.candidateIndicator_eq_sum,
+  Savi.Theory.condExp_candidateIndicator_eq,
+  Savi.AssignmentExogenous_of_uniformTickets,
+  Savi.Theory.assignmentExogenous_not_of_ticket_predictable,
   Savi.Theory.clip_cast,
   Savi.Theory.betFactor_cast,
   Savi.Theory.threshold_cast,
@@ -54,12 +66,14 @@ axiom_check "Savi.Theory" theorems [
   Savi.Theory.efactorSeq_stronglyMeasurable,
   Savi.Theory.observedScore_measurable,
   Savi.Theory.assignedEfactorSeq_stronglyMeasurable,
+  Savi.Theory.assignedInputs_measurable,
   Savi.Theory.candidateIndicator_stronglyMeasurable,
   Savi.Theory.le_pastAndScores,
   Savi.Theory.measurable_candidate_pastAndScores,
   Savi.Theory.measurable_baseline_pastAndScores,
   Savi.Theory.pastAndScores_le_succ,
   Savi.Theory.pastAndScores_le,
+  Savi.Theory.assignmentExogenous_not_predictable,
   Savi.Theory.wealth_zero,
   Savi.Theory.wealth_succ,
   Savi.Theory.wealth_nonneg,
@@ -85,6 +99,7 @@ axiom_check "Savi.Theory" theorems [
   Savi.Theory.componentWealthWith_prefixInputs_cast,
   Savi.Theory.evidenceWith_prefixOf_cast,
   Savi.Theory.evidenceWith_prefixInputs_cast,
+  Savi.Theory.measurable_comp_prefixOf,
   Savi.Theory.measurable_comp_prefixInputs,
   Savi.Theory.crossingIndex_le,
   Savi.Theory.margin_lt_bound,
@@ -131,10 +146,19 @@ axiom_check "Savi.Theory" theorems [
   Savi.anytime_typeI_le_direct,
   Savi.anytime_typeI_le_rules,
   Savi.anytime_typeI_le_score_rules,
+  Savi.anytime_typeI_le_direct_rules,
+  Savi.anytime_typeI_le_assigned_rules,
+  Savi.Theory.falseCrossingCount_measurable,
+  Savi.Theory.falseRejectionCount_le_falseCrossingCount,
+  Savi.Theory.lintegral_falseCrossingCount_le,
   Savi.expected_falseRejections_le,
+  Savi.Theory.lintegral_falseRejectionCount_le,
   Savi.Theory.integral_falseRejectionCount_le,
   Savi.Theory.wealth_efactorSeq_pos,
   Savi.Theory.wealth_efactorSeq_adapted,
+  Savi.Theory.evidenceProcess_adapted,
+  Savi.Theory.crossingIndex_isStoppingTime,
+  Savi.Theory.crossingIndex_measurable,
   Savi.Theory.logWealth_zero,
   Savi.Theory.logWealth_succ,
   Savi.Theory.abs_log_efactorSeq_le,
@@ -149,13 +173,34 @@ axiom_check "Savi.Theory" theorems [
   Savi.crossingIndex_expectation_le,
   Savi.Theory.ae_ae_condExpKernel_eq_of_stronglyMeasurable,
   Savi.Theory.hasCondSubgaussianMGF_sub_of_mem_Icc,
-  Savi.Theory.condExp_ae_eq_clamp,
+  Savi.Theory.condExp_ae_eq_clip,
   Savi.Theory.centeredIncrement_zero,
   Savi.Theory.centeredIncrement_succ,
   Savi.Theory.sum_centeredIncrement,
   Savi.Theory.measureReal_sum_sub_ge_le,
   Savi.Theory.wealth_le_length_mul_evidenceProcess,
-  Savi.notCrossed_by_max_le
+  Savi.notCrossed_by_max_le,
+  Savi.Theory.crossingSet_eq_crossingSetWith,
+  Savi.Theory.evidenceProcessOf_eq_evidenceProcessWith,
+  Savi.Theory.evidenceProcessWith_eq_cast,
+  Savi.Theory.evidenceProcessWith_measurable,
+  Savi.Theory.falseCrossingCountWith_measurable,
+  Savi.Theory.falseCrossingCount_eq_falseCrossingCountWith,
+  Savi.Theory.falseEventCount_measurable,
+  Savi.Theory.falseRejectionCountWith_le_falseCrossingCountWith,
+  Savi.Theory.falseRejectionCount_eq_falseRejectionCountWith,
+  Savi.Theory.integral_falseRejectionCountWith_le,
+  Savi.Theory.lintegral_falseCrossingCountWith_le,
+  Savi.Theory.lintegral_falseEventCount_le,
+  Savi.Theory.lintegral_falseRejectionCountWith_le,
+  Savi.Theory.measurableSet_crossingSetWith,
+  Savi.Theory.measurableSet_rejectionSetWith,
+  Savi.Theory.measure_crossingSetWith_le,
+  Savi.Theory.ofReal_sum_indicator_le_falseEventCount,
+  Savi.Theory.rejectionSetWith_subset_crossingSetWith,
+  Savi.Theory.rejectionSet_eq_rejectionSetWith,
+  Savi.anytime_typeI_le_paired_rules,
+  Savi.expected_falseRejections_le_rules
 ]
 
 def main : IO UInt32 := do

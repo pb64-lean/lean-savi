@@ -34,13 +34,32 @@ instance Arm.instFintype : Fintype Arm :=
 /-- Arms carry the discrete σ-algebra: every set of arms is measurable. -/
 instance Arm.instMeasurableSpace : MeasurableSpace Arm := ⊤
 
+/-- Inputs carry the discrete σ-algebra: every set of inputs is measurable,
+so that an input process is measurable exactly when its level sets are. -/
+instance Input.instMeasurableSpace : MeasurableSpace Input := ⊤
+
+/-- Inputs are countable: an input is determined by its constructor, its
+rationals and its arm. `Countable` is a proposition, so the toolchain
+registers the instance as a theorem and the axiom checks enumerate it. -/
+instance Input.instCountable : Countable Input :=
+  Function.Injective.countable (f := fun i : Input => match i with
+    | .direct e => ((0 : ℕ), e, (0 : ℚ), Arm.baseline)
+    | .scored d => (1, d, 0, .baseline)
+    | .paired d => (2, d, 0, .baseline)
+    | .assigned a p d => (3, p, d, a)) fun a b h => by
+    cases a <;> cases b <;> simp_all
+
 /-- The null for e-factor sequences: the e-factor of every admitted unit is
 nonnegative, bounded, measurable at the unit's admission, and has conditional
 expectation given the past at most one. Nonnegativity and measurability at
 admission are what make the wealth a supermartingale, and boundedness is what
 makes the wealth integrable; for bet factors both hold by construction, and
 for a direct design they are modeling assumptions on the host's e-factors,
-under which a host e-factor that is integrable but unbounded is excluded. The
+under which a host e-factor that is integrable but unbounded is excluded;
+of a direct design's stored e-factors nonnegativity is checked by
+`scoresBounded` (`sql/queries/check_scores_bounded.sql`), since the runtime
+refuses a negative e-factor at `score`, so it is assumed only of the
+e-factors not yet stored. The
 `null` field carries content on a finite measure, where a bounded measurable
 e-factor is integrable; the conditional expectation of a non-integrable
 function is `0`, so on an infinite measure the field can hold trivially, and
@@ -112,11 +131,20 @@ def candidateIndicator (A : ℕ → Ω → Arm) (n : ℕ) : Ω → ℝ :=
 measurable at time `n`, the arm of unit `n + 1` is measurable at time `n + 1`,
 and given the past together with both arms' scores of unit `n + 1`, the
 candidate arm is assigned with conditional probability the recorded
-propensity. It is a modeling assumption on the host's entropy, intended to be
-delivered by a ticket drawn fresh at enrollment, independent of the past and
-of the unit's outcomes, through `armOf` (`armOf_candidate_count`); the layer
-states the assumption and does not derive it from a distribution of
-tickets. -/
+propensity. It is a modeling assumption on the host's entropy, delivered by a
+ticket drawn fresh at enrollment, independent of the past and of the unit's
+outcomes, through `armOf` (`armOf_candidate_count`):
+`AssignmentExogenous_of_uniformTickets` derives it from uniform tickets
+(`UniformTickets`) and arms decided by `armOf` with propensities on the
+ticket grid. The ticket and the arm of unit `n + 1` enter the filtration at
+time `n + 1` and not at time `n`: under a positive floor on the propensity,
+the `exogenous` field excludes an arm of unit `n + 1` measurable at time `n`
+(`Theory.assignmentExogenous_not_predictable`), hence a ticket measurable at
+time `n`, which is what the specification's form of exogeneity asks
+(`Theory.assignmentExogenous_not_of_ticket_predictable`). The past `F n`
+therefore carries nothing of the ticket of unit `n + 1`; an admission order
+chosen from the tickets or arms of units not yet admitted would put it
+there. -/
 structure AssignmentExogenous (μ : Measure Ω) (F : Filtration ℕ mΩ) (A : ℕ → Ω → Arm)
     (P : ℕ → Ω → ℚ) (Yc Yb : ℕ → Ω → ℚ) : Prop where
   /-- The propensity recorded at step `n` is measurable at time `n`. -/
@@ -243,18 +271,52 @@ def azumaExponent (s : StudySpec) (δ : ℝ) (stake : ℚ) : ℝ :=
 /-- The outcomes on which the study rejects the null at some prefix length:
 the decision on the evidence over the accepted prefix of that length of the
 input process `X`, under the constant grid of the study, with the verdicts
-`V` submitted at that length, is `rejectNull`. -/
+`V` submitted at that length, is `rejectNull`. For a predictable policy the
+grid has no components and the evidence over it is `0`, so the set is empty
+whatever the inputs and verdicts; the rejection set of such a study is
+`rejectionSetWith` at the host's stake rules, of which this set is the
+instance at the constant rules of the grid
+(`Theory.rejectionSet_eq_rejectionSetWith`). -/
 def rejectionSet (s : StudySpec) (X : ℕ → Ω → Input) (V : ℕ → Ω → List Verdict) : Set Ω :=
   {ω | ∃ n, s.decide n (s.evidence s.stakes.components (prefixOf X n ω)) (V n ω) = .rejectNull}
 
+/-- The outcomes on which the study rejects the null at some prefix length
+under stake rules: the decision on the evidence under the rules `rules` over
+the accepted prefix of that length of the input process `X`, with the
+verdicts `V` submitted at that length, is `rejectNull`. The rules of a
+predictable policy are the host's stake rules and those of a constant grid
+its constant rules (`StakePolicy.rules`). -/
+def rejectionSetWith (s : StudySpec) (rules : List (List Input → ℚ)) (X : ℕ → Ω → Input)
+    (V : ℕ → Ω → List Verdict) : Set Ω :=
+  {ω | ∃ n, s.decide n (s.evidenceWith rules (prefixOf X n ω)) (V n ω) = .rejectNull}
+
 /-- The number of false rejections among the studies charged to one account:
 the number of studies whose null holds and which reject it at some prefix
-length of their input process. Whether the null of a study holds is the
-modeling assumption `NullHolds`. -/
+length of their input process, the decision being on the evidence over the
+constant grid of each study. A study registered with a predictable policy
+contributes `0` to it whatever its inputs, verdicts and null, since its
+rejection set under the constant grid is empty (`rejectionSet`); the count
+over such studies is `falseRejectionCountWith` at their stake rules, of which
+this count is the instance at the constant rules of every grid
+(`Theory.falseRejectionCount_eq_falseRejectionCountWith`). Whether the null
+of a study holds is the modeling assumption `NullHolds`. -/
 def falseRejectionCount (studies : List StudySpec) (NullHolds : Fin studies.length → Prop)
     (X : Fin studies.length → ℕ → Ω → Input) (V : Fin studies.length → ℕ → Ω → List Verdict)
     (ω : Ω) : ℝ :=
   ∑ i, ({_ω | NullHolds i} ∩ rejectionSet (studies.get i) (X i) (V i)).indicator 1 ω
+
+/-- The number of false rejections among the studies charged to one account
+under stake rules: the number of studies whose null holds and which reject
+it at some prefix length of their input process, the decision being on the
+evidence under the stake rules `rules i` of each study, the host's rules for
+a predictable policy and the constant rules of a constant grid. Whether the
+null of a study holds is the modeling assumption `NullHolds`. -/
+def falseRejectionCountWith (studies : List StudySpec)
+    (rules : Fin studies.length → List (List Input → ℚ))
+    (NullHolds : Fin studies.length → Prop)
+    (X : Fin studies.length → ℕ → Ω → Input) (V : Fin studies.length → ℕ → Ω → List Verdict)
+    (ω : Ω) : ℝ :=
+  ∑ i, ({_ω | NullHolds i} ∩ rejectionSetWith (studies.get i) (rules i) (X i) (V i)).indicator 1 ω
 
 end Savi
 
@@ -457,6 +519,21 @@ theorem assignedEfactorSeq_stronglyMeasurable {F : Filtration ℕ mΩ} (s : Stud
       (hΛ'.prodMk (hA.prodMk (hP'.prodMk hD)))
   exact stronglyMeasurable_ratCast this
 
+/-- The assigned input of unit `n + 1` is measurable at time `n + 1` when the
+arm `A (n + 1)` and the score `D (n + 1)` are measurable at time `n + 1` and
+the propensity `P n` at time `n`. -/
+theorem assignedInputs_measurable {F : Filtration ℕ mΩ} {A : ℕ → Ω → Arm} {P D : ℕ → Ω → ℚ}
+    {n : ℕ} (hA : Measurable[F (n + 1)] (A (n + 1))) (hP : Measurable[F n] (P n))
+    (hD : Measurable[F (n + 1)] (D (n + 1))) :
+    Measurable[F (n + 1)] (assignedInputs A P D (n + 1)) := by
+  have hP' : Measurable[F (n + 1)] (P n) := hP.mono (F.mono (Nat.le_succ n)) le_rfl
+  have : assignedInputs A P D (n + 1) = fun ω => .assigned (A (n + 1) ω) (P n ω) (D (n + 1) ω) := by
+    funext ω
+    simp [assignedInputs]
+  rw [this]
+  exact (Measurable.of_discrete (f := fun p : Arm × ℚ × ℚ => Input.assigned p.1 p.2.1 p.2.2)).comp
+    (hA.prodMk (hP'.prodMk hD))
+
 /-- The indicator of the candidate arm of unit `n` is measurable at time `n`
 when the arm is. -/
 theorem candidateIndicator_stronglyMeasurable {m : MeasurableSpace Ω} {A : ℕ → Ω → Arm} {n : ℕ}
@@ -498,6 +575,47 @@ theorem pastAndScores_le {F : Filtration ℕ mΩ} {Yc Yb : ℕ → Ω → ℚ} {
     (hc : Measurable[F (n + 1)] (Yc (n + 1))) (hb : Measurable[F (n + 1)] (Yb (n + 1))) :
     pastAndScores F Yc Yb n ≤ mΩ :=
   (pastAndScores_le_succ hc hb).trans (F.le _)
+
+/-- Assignment exogeneity with a positive floor on the propensity of unit
+`n + 1` excludes an arm of that unit measurable at time `n`, on a probability
+measure with both arms' scores of the unit measurable at time `n + 1`: the
+conditional probability of the candidate arm given the past together with
+both scores is then the arm's own indicator, which takes no value in
+`[f, 1 - f]`. The specification's form of exogeneity, whose ticket of unit
+`n + 1` is measurable at time `n`, is therefore incompatible with the
+library's, and not merely insufficient for `ipw_efactorNull`
+(`assignmentExogenous_not_of_ticket_predictable`). -/
+theorem assignmentExogenous_not_predictable {μ : Measure Ω} [IsProbabilityMeasure μ]
+    {F : Filtration ℕ mΩ} {A : ℕ → Ω → Arm} {P Yc Yb : ℕ → Ω → ℚ}
+    (hex : AssignmentExogenous μ F A P Yc Yb) {n : ℕ}
+    (hc : Measurable[F (n + 1)] (Yc (n + 1))) (hb : Measurable[F (n + 1)] (Yb (n + 1)))
+    {f : ℚ} (hf : 0 < f) (hfloor : ∀ ω, f ≤ P n ω ∧ P n ω ≤ 1 - f)
+    (hA : Measurable[F n] (A (n + 1))) : False := by
+  have hG : pastAndScores F Yc Yb n ≤ mΩ := pastAndScores_le hc hb
+  have hAG : Measurable[pastAndScores F Yc Yb n] (A (n + 1)) :=
+    hA.mono (le_pastAndScores F Yc Yb n) le_rfl
+  have hI : StronglyMeasurable[pastAndScores F Yc Yb n] (candidateIndicator A (n + 1)) :=
+    candidateIndicator_stronglyMeasurable hAG
+  have hI_int : Integrable (candidateIndicator A (n + 1)) μ :=
+    (integrable_const (1 : ℝ)).indicator ((hAG.mono hG le_rfl)
+      (MeasurableSpace.measurableSet_top (s := {Arm.candidate})))
+  have h1 : μ[candidateIndicator A (n + 1) | pastAndScores F Yc Yb n] =
+      candidateIndicator A (n + 1) :=
+    condExp_of_stronglyMeasurable hG hI hI_int
+  have h2 := hex.exogenous n
+  rw [h1] at h2
+  have hf' : (0 : ℝ) < f := by exact_mod_cast hf
+  have hae : ∀ᵐ ω ∂μ, False := by
+    filter_upwards [h2] with ω hω
+    have hlo : (f : ℝ) ≤ P n ω := by exact_mod_cast (hfloor ω).1
+    have hhi : (P n ω : ℝ) ≤ 1 - f := by
+      have h' : ((P n ω : ℚ) : ℝ) ≤ ((1 - f : ℚ) : ℝ) := by exact_mod_cast (hfloor ω).2
+      push_cast at h'
+      exact h'
+    simp only [candidateIndicator, Set.indicator_apply, Set.mem_setOf_eq, Pi.one_apply] at hω
+    split_ifs at hω <;> linarith
+  rw [ae_iff] at hae
+  simp at hae
 
 /-! ### Wealth -/
 
@@ -707,36 +825,64 @@ theorem evidenceWith_prefixInputs_cast (s : StudySpec) (rules : List (List Input
         rules.length :=
   evidenceWith_prefixOf_cast s rules (scoredInputs D) n ω
 
+/-- The rejection set under the constant grid of the study is the rejection
+set under the constant rules of the grid: the evidence over the grid is the
+evidence under its rules (`StudySpec.evidenceWith_const`). -/
+theorem rejectionSet_eq_rejectionSetWith (s : StudySpec) (X : ℕ → Ω → Input)
+    (V : ℕ → Ω → List Verdict) : rejectionSet s X V = rejectionSetWith s s.stakes.rules X V := by
+  ext ω
+  simp only [rejectionSet, rejectionSetWith, Set.mem_setOf_eq, StudySpec.evidenceWith_const]
+
+/-- The number of false rejections under the constant grids of the studies
+is the number under the constant rules of every grid. -/
+theorem falseRejectionCount_eq_falseRejectionCountWith (studies : List StudySpec)
+    (NullHolds : Fin studies.length → Prop) (X : Fin studies.length → ℕ → Ω → Input)
+    (V : Fin studies.length → ℕ → Ω → List Verdict) :
+    falseRejectionCount studies NullHolds X V =
+      falseRejectionCountWith studies (fun i => (studies.get i).stakes.rules) NullHolds X V := by
+  funext ω
+  simp only [falseRejectionCount, falseRejectionCountWith, rejectionSet_eq_rejectionSetWith]
+
+/-- Any function of the accepted prefix of length `n` of an input process is
+measurable at time `n` when the input of every unit is measurable at the
+unit's admission: a stake rule applied to the accepted prefix before a step is
+predictable, whatever the design. -/
+theorem measurable_comp_prefixOf {F : Filtration ℕ mΩ} {X : ℕ → Ω → Input}
+    (hX : ∀ n, Measurable[F (n + 1)] (X (n + 1))) (g : List Input → ℚ) (n : ℕ) :
+    Measurable[F n] fun ω => g (prefixOf X n ω) := by
+  induction n generalizing g with
+  | zero =>
+    have : (fun ω => g (prefixOf X 0 ω)) = fun _ => g [] := funext fun ω => by
+      rw [prefixOf_zero]
+    rw [this]
+    exact measurable_const
+  | succ n ih =>
+    refine measurable_of_preimage_singleton fun q => ?_
+    have hset : (fun ω => g (prefixOf X (n + 1) ω)) ⁻¹' {q} =
+        ⋃ x : Input, (X (n + 1) ⁻¹' {x} ∩
+          (fun ω => g (prefixOf X n ω ++ [x])) ⁻¹' {q}) := by
+      ext ω
+      simp only [Set.mem_preimage, Set.mem_singleton_iff, Set.mem_iUnion, Set.mem_inter_iff,
+        prefixOf_succ]
+      constructor
+      · intro h
+        exact ⟨X (n + 1) ω, rfl, h⟩
+      · rintro ⟨x, rfl, h⟩
+        exact h
+    rw [hset]
+    exact MeasurableSet.iUnion fun x => (hX n (measurableSet_singleton x)).inter
+      (F.mono (Nat.le_succ n) _
+        (ih (fun l => g (l ++ [x])) (measurableSet_singleton q)))
+
 /-- Any function of the accepted prefix of length `n` of a score design is
 measurable at time `n` when the score of every unit is measurable at the
 unit's admission: a stake rule applied to the accepted prefix before a step is
 predictable. -/
 theorem measurable_comp_prefixInputs {F : Filtration ℕ mΩ} {D : ℕ → Ω → ℚ}
     (hD : ∀ n, Measurable[F (n + 1)] (D (n + 1))) (g : List Input → ℚ) (n : ℕ) :
-    Measurable[F n] fun ω => g (prefixInputs D n ω) := by
-  induction n generalizing g with
-  | zero =>
-    have : (fun ω => g (prefixInputs D 0 ω)) = fun _ => g [] := funext fun ω => by
-      rw [prefixInputs_zero]
-    rw [this]
-    exact measurable_const
-  | succ n ih =>
-    refine measurable_of_preimage_singleton fun q => ?_
-    have hset : (fun ω => g (prefixInputs D (n + 1) ω)) ⁻¹' {q} =
-        ⋃ d : ℚ, (D (n + 1) ⁻¹' {d} ∩
-          (fun ω => g (prefixInputs D n ω ++ [.scored d])) ⁻¹' {q}) := by
-      ext ω
-      simp only [Set.mem_preimage, Set.mem_singleton_iff, Set.mem_iUnion, Set.mem_inter_iff,
-        prefixInputs_succ]
-      constructor
-      · intro h
-        exact ⟨D (n + 1) ω, rfl, h⟩
-      · rintro ⟨d, rfl, h⟩
-        exact h
-    rw [hset]
-    exact MeasurableSet.iUnion fun d => (hD n (measurableSet_singleton d)).inter
-      (F.mono (Nat.le_succ n) _
-        (ih (fun l => g (l ++ [.scored d])) (measurableSet_singleton q)))
+    Measurable[F n] fun ω => g (prefixInputs D n ω) :=
+  measurable_comp_prefixOf (X := scoredInputs D)
+    (fun n => measurable_comp_rat (hD n) Input.scored) g n
 
 /-- The first crossing index is at most `maxAdmitted`. -/
 theorem crossingIndex_le (s : StudySpec) (D : ℕ → Ω → ℚ) (ω : Ω) :

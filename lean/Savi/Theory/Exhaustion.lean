@@ -132,12 +132,12 @@ theorem hasCondSubgaussianMGF_sub_of_mem_Icc [StandardBorelSpace Ω] {μ : Measu
     rw [hnorm] at hX
     exact hX.mgf_le t
 
-/-! ### The clamp of a conditional mean -/
+/-! ### The clip of a conditional mean -/
 
 /-- The conditional mean given `m` of a variable with values in `[a, b]` agrees
-almost everywhere with its own clamp to `[a, b]`, a version measurable with
+almost everywhere with its own clip to `[a, b]`, a version measurable with
 respect to `m` with values in `[a, b]`. -/
-theorem condExp_ae_eq_clamp {μ : Measure Ω} [IsFiniteMeasure μ]
+theorem condExp_ae_eq_clip {μ : Measure Ω} [IsFiniteMeasure μ]
     (hm : m ≤ mΩ) {L : Ω → ℝ} (hL : Integrable L μ) {a b : ℝ} (hLab : ∀ ω, L ω ∈ Set.Icc a b) :
     μ[L | m] =ᵐ[μ] fun ω => max a (min b (μ[L | m] ω)) := by
   have h1 : (fun _ => a) ≤ᵐ[μ] μ[L | m] := by
@@ -266,13 +266,15 @@ variable {Ω : Type*} {mΩ : MeasurableSpace Ω}
 
 /-- Exhaustion: under a valid specification whose design is not `direct`,
 scores measurable at admission, conditional drift `δ` (the conditional mean
-given the past of the clipped score of every unit is at least `δ`, a modeling
-assumption), a component `stake ≤ 1 / 2` of the constant grid, and a
-registered maximum with `2 log (K / alpha) ≤ maxAdmitted · growthRate` for
-`K` the number of components, which makes the growth rate positive since
-`K / alpha > 1`, the probability that the evidence of the constant grid stays
-below `1 / alpha` at every prefix length up to the registered maximum is at
-most `exp (-(azumaExponent s δ stake) · maxAdmitted)`. On that event the log-wealth
+given the past of the clipped score of every unit is at least `δ`), a
+component `stake ≤ 1 / 2` of the constant grid, and a registered maximum with
+`2 log (K / alpha) ≤ maxAdmitted · growthRate` for `K` the number of
+components, which makes the growth rate positive since `K / alpha > 1`, the
+probability that the evidence of the constant grid stays below `1 / alpha`
+at every prefix length up to the registered maximum is at most
+`exp (-(azumaExponent s δ stake) · maxAdmitted)`. The measurability of the
+scores at admission and the conditional drift are modeling assumptions on the
+probability model. On that event the log-wealth
 of the component stays below `log (K / alpha)`, while its increments, centered
 at their conditional means, are conditionally sub-Gaussian with parameter
 `(log ((1 + stake) / (1 - stake)) / 2) ^ 2` and their conditional means are at
@@ -356,7 +358,7 @@ theorem notCrossed_by_max_le {μ : Measure Ω} [IsProbabilityMeasure μ] [Standa
     exact ⟨le_max_left _ _, max_le hab (min_le_left _ _)⟩
   have hGL : ∀ i, μ[L i | F i] =ᵐ[μ] G i := fun i => by
     simp only [hG]
-    exact condExp_ae_eq_clamp (F.le i) (hLi i) (hLab i)
+    exact condExp_ae_eq_clip (F.le i) (hLi i) (hLab i)
   -- the growth rate bounds the versions of the conditional means
   have hGge : ∀ᵐ ω ∂μ, ∀ i, g ≤ G i ω := by
     rw [ae_all_iff]

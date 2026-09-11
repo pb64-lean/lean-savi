@@ -60,18 +60,38 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `anytime_typeI_le` over an arbitrary input process with its instances
   `anytime_typeI_le_score`, `anytime_typeI_le_paired`,
   `anytime_typeI_le_assigned` and `anytime_typeI_le_direct` and its
-  stake-rule forms `anytime_typeI_le_rules` and
-  `anytime_typeI_le_score_rules`, `expected_falseRejections_le` on the lower
-  integral with `Theory.integral_falseRejectionCount_le` on the Bochner
-  integral, `crossingIndex_expectation_le` and `notCrossed_by_max_le` with
-  their supporting lemmas; the assurance test `theory_assurance` and the
-  axiom check `theory_axioms_test` naming every public theorem of the layer;
-  the facade imports the layer.
-
-### Changed
-
-- `Savi.Rational.sum_map_one` is stated over a list of any type, not only
-  a list of rationals.
+  stake-rule forms `anytime_typeI_le_rules`, `anytime_typeI_le_score_rules`,
+  `anytime_typeI_le_paired_rules`, `expected_falseRejections_le_rules` (the error
+  budget counting every charged study, predictable policies included),
+  `anytime_typeI_le_direct_rules` and `anytime_typeI_le_assigned_rules`
+  (the last through `Theory.measurable_comp_prefixOf`, predictability of a
+  stake rule over any input process measurable at admission, with inputs
+  carrying the discrete σ-algebra), `expected_falseRejections_le` as the
+  domination of the number of false rejections by a measurable function of
+  integral at most the sum of the `alpha` (`Theory.falseCrossingCount`),
+  with `Theory.lintegral_falseRejectionCount_le` on the lower integral and
+  `Theory.integral_falseRejectionCount_le` on the Bochner integral,
+  `crossingIndex_expectation_le` with the first crossing index a stopping
+  time and measurable (`Theory.crossingIndex_isStoppingTime`,
+  `Theory.crossingIndex_measurable`) and `notCrossed_by_max_le` with their
+  supporting lemmas; the incompatibility of the specification's form of
+  assignment exogeneity, whose ticket is measurable before the unit's
+  admission, with the library's under a positive floor on the propensity
+  (`Theory.assignmentExogenous_not_predictable`,
+  `Theory.assignmentExogenous_not_of_ticket_predictable`); the assurance
+  test `theory_assurance` and the axiom check `theory_axioms_test` naming
+  every public theorem of the layer; the facade imports the layer.
+- `Savi.Theory.Tickets`: the modeling assumption `UniformTickets` on the
+  host's entropy (the ticket drawn for each unit is measurable, uniform on
+  the ticket space and independent of the past together with both arms'
+  scores of the unit), the discrete σ-algebra on `Ticket`, and the theorem
+  `AssignmentExogenous_of_uniformTickets`, the bridge from uniform tickets
+  and the runtime's write order (propensities on the ticket grid, arms
+  decided by `armOf`) to `AssignmentExogenous`, with its supporting lemmas
+  `Theory.natFloor_of_grid`, `Theory.condExp_indicator_of_indep`,
+  `Theory.candidateIndicator_eq_sum` and
+  `Theory.condExp_candidateIndicator_eq`; every one enumerated in
+  `theory_assurance` and `theory_axioms_test`.
 - `Savi.Runtime.Store`: the ten relations of the persistence schema as one
   `Store` value with its accessors, the accepted prefix as the admissions
   ordered by position (`acceptedPrefix`, `acceptedPrefix_append`), the
@@ -85,36 +105,58 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `Savi.Runtime.Evaluate`: the component wealths under stake rules
   (`StudySpec.evaluate`), the evidence of stored components, the
   digest-keyed cache (`Cache`, `evaluateWith`, `continueFrom`) and the
-  theorems `evaluate_cache_eq`, `resume_eq`, `evaluateWith_eq_of_sound`,
-  `evaluateWith_eq_foldFrom`, `continueFrom_eq_foldFrom`,
+  theorems `evaluate_cache_eq` and `resume_eq` (each stating that a matching
+  entry is used, whatever its components, and that under sound components
+  the result is the full fold), `evaluateWith_eq_of_sound`,
+  `evaluateWith_eq_foldFrom`, `continueFrom_eq_foldFrom`, `foldFrom_nil`,
   `foldFrom_evaluate`, `componentWealthWith_continue`, and on the executable
   path `prefixWealth_eq_evaluate` and `resume_components_eq`.
 - `Savi.Runtime.Ops`: the host record (`Host`), the refusals (`Error`) and
   the seven operations as transitions on the store (`Store.register`,
-  `enroll`, `score`, `admit`, `evaluate`, `resume`, `read`), with `Step`
-  relating a store to the store after one successful operation.
+  `enroll`, `score`, `admit`, `evaluate`, `resume`, `read`; `enroll` and
+  `admit` refuse, as `score` does, a host valuation whose digest is not the
+  study's), with `Step` relating a store to the store after one successful
+  operation.
 - `Savi.Runtime.Checks`: the run-checkable predicates `enrollmentsDense`,
   `admissionsScored`, `valuationFixed`, `admissionsDense`, `armsFromTickets`,
-  `propensitiesWithinFloor`, `selectionRecorded`, `admittedNotExcluded`,
-  `evaluationsAbsorbing`, `evaluationsSound`, `budgetsDistinct` and
-  `budgetsNonneg`, each naming the query that evaluates it on a persisted
-  store.
+  `propensitiesWithinFloor`, `propensitiesOnGrid` (every recorded
+  propensity is `k / 2^53` with `0 < k < 2^53`, the grid form the
+  exogeneity of the assignment under uniform tickets consumes),
+  `selectionRecorded`, `inputsComplete` (every admission contributes one
+  input to the accepted prefix), `admittedNotExcluded`,
+  `evaluationsAbsorbing`, `evaluationsSound`,
+  `specificationDigestsRecorded` (keyed on the study row: its digest is
+  its specification's, and an identity without a study row has no
+  evaluation), `evaluationsDecided` (the decision function applied on every
+  row of an active study and on the terminal row, the rows repeating its
+  decision excluded), `scoresBounded` (nonnegative under `direct`, clipped
+  otherwise), `budgetsDistinct` and `budgetsNonneg`, each naming the query
+  that evaluates it on a persisted store.
 - `Savi.Runtime.Invariant` and `Savi.Runtime.Preservation`: `Store.Invariant`
   with its `initial` and `step` theorems, `specification_immutable`,
-  `terminal_set_once`, `evaluation_binds_spec`, `arms_from_tickets` (over
-  its shipped check), `admit_excludes_disjoint` and `terminal_absorbing`
-  (under the invariant, with `admit_excludes_disjoint_of_check` and
+  `terminal_set_once`, `enrollment_persists`, `acceptedPrefix_persists`,
+  `arms_from_tickets` and `propensities_on_grid` (over their shipped checks),
+  `evaluation_binds_spec`, `admit_excludes_disjoint` and
+  `terminal_absorbing` (under the invariant, with
+  `evaluation_binds_spec_of_check`, `admit_excludes_disjoint_of_check` and
   `terminal_absorbing_of_check` the unfoldings of their shipped checks),
   `inputs_length`, the soundness of every predicate on a store the
   operations built, and the preservation of `enrollmentsDense`,
   `admissionsScored` and `valuationFixed` by every operation.
 - `Savi.Runtime.InMemory`: the `Runtime` class with the seven operations
-  over the host's monad, identities minted from tickets (`uuidOfTickets`),
+  over the host's monad, identities drawn from tickets (`uuidOfTickets`),
   and the in-memory runtime `InMemory` with its `Runtime` instance.
 - Tests `runtime_test` (a complete study per design on exact rationals,
   every refusal, the cache path with its continued branch told from a
   rebuild, a resumption before any evaluation is stored, the terminal
   repetition, which designs record an arm, a predictable stake rule, the
-  error budget, the predicates with one hand-built store per predicate on
-  which it is `false`, a SHA-256 vector) and `runtime_axioms_test`; the
-  assurance target `runtime_assurance`.
+  error budget, the predicates on every resulting store with one hand-built
+  store per predicate on which it is `false` and one on which
+  `evaluationsDecided` excludes the rows repeating a terminal decision, a
+  SHA-256 vector) and `runtime_axioms_test`; the assurance target
+  `runtime_assurance`.
+
+### Changed
+
+- `Savi.Rational.sum_map_one` is stated over a list of any type, not only
+  a list of rationals.
