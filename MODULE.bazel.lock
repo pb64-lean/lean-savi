@@ -208,7 +208,7 @@
     "@@rules_lean+//lean:extensions.bzl%lean": {
       "general": {
         "bzlTransitiveDigest": "7UKvpXNwEkQm7rCDj+dn1qidNnYKF4A5ONZ2CfbrHWM=",
-        "usagesDigest": "GSyjVbDUEx+RfH562Bz9XBdH8uVU5mpUHEGVVOPgTDA=",
+        "usagesDigest": "0PiXDDttgUYvrYtfrhVyLvjW74LJ6EjYPtxWRuFO2Dc=",
         "recordedFileInputs": {},
         "recordedDirentsInputs": {},
         "envVariables": {},
@@ -217,7 +217,7 @@
             "repoRuleId": "@@rules_lean+//lean:repositories.bzl%lean_local_toolchain_repository",
             "attributes": {
               "lean_home": "",
-              "expected_version": "4.33.1"
+              "expected_version": "4.31.0"
             }
           },
           "mathlib": {

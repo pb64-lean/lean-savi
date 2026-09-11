@@ -81,7 +81,7 @@ lean_dev = use_extension(
 )
 lean_dev.local_toolchain(
     name = "lean4",
-    expected_version = "4.33.1",
+    expected_version = "4.31.0",
 )
 use_repo(lean_dev, "lean4_toolchain")
 

@@ -14,7 +14,7 @@ package «lean-savi» where
   license := "Apache-2.0"
 
 require mathlib from git
-  "https://github.com/leanprover-community/mathlib4" @ "v4.33.1"
+  "https://github.com/leanprover-community/mathlib4" @ "v4.31.0"
 
 @[default_target]
 lean_lib «Savi» where
@@ -32,3 +32,4 @@ lean_exe «core_test» where
 lean_exe «spec_test» where
   srcDir := "lean"
   root := `Test.SpecTest
+
