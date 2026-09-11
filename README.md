@@ -65,6 +65,34 @@ See [`docs/roadmap.md`](docs/roadmap.md) for the phases and
 of the specification is kept under its name in a corrected form. The theorem
 inventory is consolidated in this file as the phases land.
 
+## Theorem inventory
+
+Every public theorem is named in the `lean_assurance_test` of its package,
+and its axioms are among `propext`, `Classical.choice` and `Quot.sound` (the
+check admits these three and no other; a theorem may use fewer).
+
+### `Savi.Core`
+
+| Theorem | Statement |
+| --- | --- |
+| `clip_abs_le` | For `0 ≤ bound`, `(clip bound x).abs ≤ bound` |
+| `neg_le_clip`, `clip_le`, `clip_eq_of_abs_le` | The two-sided bound of the clipped score, and clipping fixes a score within the bound |
+| `betFactor_nonneg` | For `0 ≤ margin < bound` and a stake in `[0, 1]`, the betting e-factor is nonnegative |
+| `ipwScore_abs_le` | For `0 ≤ bound` and `0 < p < 1`, the inverse-propensity-weighted score has magnitude at most `bound / min p (1 - p)` |
+| `efactor_scored_nonneg`, `efactor_paired_nonneg`, `efactor_assigned_nonneg`, `efactor_nonneg` | The e-factor of each design is nonnegative under the stated hypotheses |
+| `efactor_assigned_eq` | For `0 ≤ bound` and `0 < p < 1`, the assigned e-factor is the bet on the unclipped weighted score against `bound / min p (1 - p)` |
+| `betFactor_ipwScore_counterexample` | With bound 1, margin 0, stake 1, propensity 3/4 and clipped score 1 on either arm, the propensity-weighted sum of the weighted score is `0`, of the specification's assigned form is `3/2`, and of `efactor` is `1` |
+| `componentWealth_nil`, `componentWealth_append`, `componentWealth_nonneg` | Wealth over the empty prefix is one, admitting a unit multiplies by its e-factor, and wealth is nonnegative when every e-factor is |
+| `evidence_nil`, `evidence_append`, `evidence_nonneg` | Evidence over the empty prefix is one for a nonempty grid, admitting a unit multiplies every component before the mean, and evidence is nonnegative when every e-factor is |
+| `decide_rejectNull_iff`, `rejectNull_implies_verdicts`, `rejectNull_implies_window` | Rejecting the null requires the registered minimum prefix length, the threshold and every verdict |
+| `decide_exhausted_iff`, `decide_continue_iff`, `decide_vetoed_iff` | The exact conditions of the other three decisions |
+| `Decision.isTerminal_iff`, `Ticket.value_lt_space`, `Ticket.lt`, `Digest.size` | A decision is terminal unless it is `continue`; tickets lie below `2^53`; digests have 32 bytes |
+| `Savi.Rational.inv_nonneg`, `Savi.Rational.div_nonneg` | The inverse of a nonnegative rational and the quotient of two nonnegative rationals are nonnegative |
+| `Savi.Rational.le_div_iff`, `Savi.Rational.div_le_iff` | For a positive divisor, comparisons with a quotient as comparisons with a product |
+| `Savi.Rational.div_le_div_of_le_left` | A nonnegative numerator over a larger positive denominator is not larger |
+| `Savi.Rational.abs_div_le` | A quotient of a bounded numerator by a denominator at least `m > 0` has magnitude at most `bound / m` |
+| `Savi.Rational.sum_map_one` | The sum of a list of ones is the length of the list |
+
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE).

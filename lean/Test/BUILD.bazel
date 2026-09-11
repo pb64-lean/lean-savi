@@ -14,3 +14,13 @@ lean_test(
         "@mathlib//:Mathlib",
     ],
 )
+
+# Unit tests of the core mathematics on exact rationals.
+lean_test(
+    name = "core_test",
+    size = "small",
+    srcs = ["CoreTest.lean"],
+    strip_module_prefix = "lean",
+    deps = ["//lean/Savi/Core:core"],
+)
+

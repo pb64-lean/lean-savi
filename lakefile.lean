@@ -24,3 +24,8 @@ lean_lib «Savi» where
 lean_exe «mathlib_cache_test» where
   srcDir := "lean"
   root := `Test.MathlibCacheTest
+
+lean_exe «core_test» where
+  srcDir := "lean"
+  root := `Test.CoreTest
+

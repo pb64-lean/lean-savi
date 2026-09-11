@@ -6,4 +6,7 @@ lean_library(
     name = "savi",
     srcs = ["Savi.lean"],
     strip_module_prefix = "lean",
+    deps = [
+        "//lean/Savi/Core:core",
+    ],
 )

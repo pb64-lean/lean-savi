@@ -16,8 +16,8 @@ guidance.
 ## Phase 1: core mathematics
 
 `clip`, `betFactor`, the designs, the per-unit input, `efactor`,
-`componentWealth`, `evidence`, decisions and `decide`, with the theorems
-`betFactor_nonneg`, `clip_abs_le`, `componentWealth_append`,
+`componentWealth`, `evidence`, verdicts, decisions and `decide`, with the
+theorems `betFactor_nonneg`, `clip_abs_le`, `componentWealth_append`,
 `evidence_append`, `rejectNull_implies_verdicts`,
 `rejectNull_implies_window` and `decide_exhausted_iff`, and unit tests on
 exact rationals.
@@ -26,8 +26,8 @@ exact rationals.
 
 The study specification, its validity as a proposition and as a decidable
 check that agrees with it, the stake policies including the constant grid,
-selection, allocation, exclusion scopes and rules, conditions, verdicts, the
-host's valuation and ticket source, and the assignment functions, with
+selection, allocation, exclusion scopes and rules, conditions, the host's
+valuation and ticket source, and the assignment functions, with
 `selection_deterministic`, `allocation_within_floor` and
 `armOf_ticket_bound`.
 

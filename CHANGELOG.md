@@ -14,3 +14,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `rules_lean`, `lean-pgx`, `pg-lean` and `tls13-lean` dependencies, a Mathlib
   cache pinned to one commit with a matching Lean release, Apache-2.0
   licensing, and public contribution, security and conduct documentation.
+- The core layer `Savi.Core`: digests, tickets, arms, designs, per-unit
+  inputs, verdicts and decisions; `clip`, `betFactor`, `ipwScore`, `efactor`,
+  `componentWealth`, `evidence` and `decide` on exact rationals; the theorems
+  `clip_abs_le`, `betFactor_nonneg`, `ipwScore_abs_le`, `efactor_nonneg`,
+  `componentWealth_append`, `evidence_append`, `rejectNull_implies_verdicts`,
+  `rejectNull_implies_window` and `decide_exhausted_iff` with their supporting
+  lemmas, `efactor_assigned_eq`, and the named counterexample
+  `betFactor_ipwScore_counterexample` to the specification's assigned
+  e-factor; the arithmetic helpers `Savi.Rational`; unit tests on exact
+  rationals and an axiom check naming every public theorem of the layer.

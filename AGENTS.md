@@ -30,8 +30,19 @@ nothing about any application domain, and no domain is assumed or named.
 
 - No `sorry`, `admit`, custom axioms or `native_decide`. Every public theorem
   is named in the `lean_assurance_test` of its package, and its axioms are
-  exactly `propext`, `Classical.choice` and `Quot.sound`. A theorem missing
-  from its check is a defect.
+  among `propext`, `Classical.choice` and `Quot.sound` and no other. A theorem
+  missing from its check is a defect. Prop-valued structure fields, which the
+  toolchain registers as theorems, are listed too. The check does not detect
+  an unlisted theorem, so keep the list complete by hand whenever a theorem
+  or a Prop-valued field is added. Theorem-kind constants the toolchain
+  generates under reserved names (`injEq`, `sizeOf_spec`, `ofNat_ctorIdx`,
+  `congr_simp`, equation lemmas, `_proof_N`, `_simp_N` and the like) are not
+  public theorems and stay outside the list; the exact-mode scan of every
+  constant of the package still covers them for `sorry` and disallowed
+  axioms.
+- Arithmetic helpers live in a namespace that cannot collide with a
+  toolchain namespace (`Savi.Rational`, never `Savi.Rat`), so that a
+  toolchain lemma named inside `namespace Savi` resolves to the toolchain.
 - No `set_option maxHeartbeats`; split declarations instead.
 - The runtime and the store compute with `ℚ` and `ℕ`, never `Float`.
 - A docstring states exactly what a theorem proves. Hypotheses that stored data
