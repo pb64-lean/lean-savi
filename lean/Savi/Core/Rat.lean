@@ -71,8 +71,9 @@ theorem abs_div_le {bound c m q : Rat} (hc : c.abs ≤ bound) (hm : 0 < m) (hmq 
   unfold Rat.abs
   grind
 
-/-- The sum of a list of ones is the length of the list. -/
-theorem sum_map_one (l : List Rat) : (l.map fun _ => (1 : Rat)).sum = l.length := by
+/-- The sum of a list of ones, one per element of a list, is the length of
+the list. -/
+theorem sum_map_one {α : Type} (l : List α) : (l.map fun _ => (1 : Rat)).sum = l.length := by
   induction l with
   | nil => simp
   | cons a t ih =>

@@ -33,8 +33,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `armOf_candidate_count`, `propensity_grid`, `propensity_pos_lt_one` and
   `allocation_within_floor`; unit tests and an axiom check naming every
   public theorem of the layer.
+- Stake rules: `componentWealthWith` and `evidenceWith` in `Savi.Core`
+  evaluate each component under a stake rule, a function of the accepted
+  prefix before each step, with `componentWealthWith_nil`,
+  `componentWealthWith_append`, `componentWealthWith_const`,
+  `componentWealthWith_nonneg`, `evidenceWith_nil`, `evidenceWith_const`,
+  `evidenceWith_append` and `evidenceWith_nonneg`; the constant grid is the
+  case of constant rules. In `Savi.Spec`, the host's `StakeRule`,
+  `StakePolicy.rules`, `StudySpec.componentWealthWith` and
+  `StudySpec.evidenceWith` with `StudySpec.componentWealthWith_append`,
+  `StudySpec.evidenceWith_const` and `StudySpec.evidenceWith_append`; unit
+  tests of prefix-dependent rules on exact rationals in both layers.
 - The axiom check `lean/Test/AxiomCheck.lean`: a command that enumerates every
   public theorem of a layer by name and fails the build of its test unless
   each depends on no axiom outside `propext`, `Classical.choice` and
   `Quot.sound` and every public theorem of the layer is enumerated; one
   `lean_test` per layer (`core_axioms_test`, `spec_axioms_test`).
+
+### Changed
+
+- `Savi.Rational.sum_map_one` is stated over a list of any type, not only
+  a list of rationals.

@@ -4,7 +4,8 @@ package(default_visibility = ["//visibility:public"])
 
 # The study specification and the host boundary: the specification, its
 # validity and the decidable check, the evaluation functions read through a
-# specification, what the host supplies, and selection and assignment by
+# specification under constant stakes and under stake rules, what the host
+# supplies including its stake rule, and selection and assignment by
 # ticket. Imports Core and nothing else outside the toolchain.
 lean_library(
     name = "spec",
@@ -46,6 +47,9 @@ lean_assurance_test(
         "Savi.validate_ok_iff_valid",
         "Savi.StudySpec.componentWealth_append",
         "Savi.StudySpec.evidence_append",
+        "Savi.StudySpec.componentWealthWith_append",
+        "Savi.StudySpec.evidenceWith_const",
+        "Savi.StudySpec.evidenceWith_append",
         "Savi.StudySpec.rejectNull_implies_verdicts",
         "Savi.StudySpec.rejectNull_implies_window",
         "Savi.StudySpec.decide_exhausted_iff",
@@ -88,6 +92,9 @@ lean_assurance_test(
         "Savi.validate_ok_iff_valid": "∀ (s : Savi.StudySpec), s.validate = Except.ok () ↔ s.Valid",
         "Savi.StudySpec.componentWealth_append": "∀ (s : Savi.StudySpec) (stake : Rat) (pre : List Savi.Input) (x : Savi.Input), s.componentWealth stake (pre ++ [x]) = s.componentWealth stake pre * s.efactor stake x",
         "Savi.StudySpec.evidence_append": "∀ (s : Savi.StudySpec) (stakes : List Rat) (pre : List Savi.Input) (x : Savi.Input), s.evidence stakes (pre ++ [x]) = (List.map (fun stake => s.componentWealth stake pre * s.efactor stake x) stakes).sum / (stakes.length : Rat)",
+        "Savi.StudySpec.componentWealthWith_append": "∀ (s : Savi.StudySpec) (rule : List Savi.Input → Rat) (pre : List Savi.Input) (x : Savi.Input), s.componentWealthWith rule (pre ++ [x]) = s.componentWealthWith rule pre * s.efactor (rule pre) x",
+        "Savi.StudySpec.evidenceWith_const": "∀ (s : Savi.StudySpec) (pre : List Savi.Input), s.evidenceWith s.stakes.rules pre = s.evidence s.stakes.components pre",
+        "Savi.StudySpec.evidenceWith_append": "∀ (s : Savi.StudySpec) (rules : List (List Savi.Input → Rat)) (pre : List Savi.Input) (x : Savi.Input), s.evidenceWith rules (pre ++ [x]) = (List.map (fun rule => s.componentWealthWith rule pre * s.efactor (rule pre) x) rules).sum / (rules.length : Rat)",
         "Savi.StudySpec.rejectNull_implies_verdicts": "∀ (s : Savi.StudySpec) (n : Nat) (e : Rat) (v : List Savi.Verdict), s.decide n e v = Savi.Decision.rejectNull → ∀ (x : Savi.Verdict), x ∈ v → x.holds = true",
         "Savi.StudySpec.rejectNull_implies_window": "∀ (s : Savi.StudySpec) (n : Nat) (e : Rat) (v : List Savi.Verdict), s.decide n e v = Savi.Decision.rejectNull → s.minAdmitted ≤ n ∧ 1 / s.alpha ≤ e",
         "Savi.StudySpec.decide_exhausted_iff": "∀ (s : Savi.StudySpec) (n : Nat) (e : Rat) (v : List Savi.Verdict), s.decide n e v = Savi.Decision.exhausted ↔ ¬(s.minAdmitted ≤ n ∧ 1 / s.alpha ≤ e) ∧ s.maxAdmitted ≤ n",

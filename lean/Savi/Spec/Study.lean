@@ -68,17 +68,27 @@ inductive StakePolicy
   exponent. -/
   | constantGrid (exponents : List Nat)
   /-- A host policy whose stake at step `n` is a function of the accepted
-  prefix of length `n - 1`, identified by name and digest. -/
+  prefix of length `n - 1`, identified by name and digest. The host supplies
+  the policy's stake rules in-process at registration as a `StakeRule` with
+  this digest. -/
   | predictable (name : String) (digest : Digest)
 deriving DecidableEq, Repr
 
 /-- The stake components of a policy: one component `2^(-e)` per exponent of
 a constant grid. A predictable policy's stake at each step is a function of
 the accepted prefix before it, not a constant, so its list is empty. That
-empty list is not the policy's stakes, and the evidence over `[]` is `0`. -/
+empty list is not the policy's stakes, and the evidence over `[]` is `0`;
+the stakes of a predictable policy are the host's `StakeRule`. -/
 def StakePolicy.components : StakePolicy → List Rat
   | .constantGrid exponents => exponents.map fun e => 1 / 2 ^ e
   | .predictable _ _ => []
+
+/-- The stake rules of a policy: for a constant grid, one constant rule per
+component, giving that component's stake at every step; for a predictable
+policy, `[]`, as for `components`, since its rules are the host's
+`StakeRule`. -/
+def StakePolicy.rules (policy : StakePolicy) : List (List Input → Rat) :=
+  policy.components.map fun stake => fun _ => stake
 
 /-- Every component of a stake policy lies in `(0, 1]`. -/
 theorem StakePolicy.mem_components {policy : StakePolicy} {stake : Rat}

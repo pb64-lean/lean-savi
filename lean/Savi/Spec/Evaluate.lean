@@ -8,7 +8,8 @@ import Savi.Spec.Study
 
 The e-factor, component wealth, evidence and decision of the core
 mathematics read through a study specification, with the specification's
-statements restated on them.
+statements restated on them, and the component wealth and evidence under
+stake rules, of which the constant grid is the special case.
 -/
 
 namespace Savi
@@ -27,6 +28,22 @@ def StudySpec.componentWealth (s : StudySpec) (stake : Rat) (pre : List Input) :
 margin: the mean over the stake components of their wealth. -/
 def StudySpec.evidence (s : StudySpec) (stakes : List Rat) (pre : List Input) : Rat :=
   Savi.evidence s.bound s.margin stakes pre
+
+/-- The wealth of one stake component after the accepted prefix `pre` under
+the study's bound and margin and a stake rule: the stake of each step is the
+rule applied to the accepted prefix before it. -/
+def StudySpec.componentWealthWith (s : StudySpec) (rule : List Input → Rat) (pre : List Input) :
+    Rat :=
+  Savi.componentWealthWith s.bound s.margin rule pre
+
+/-- The evidence after the accepted prefix `pre` under the study's bound and
+margin and a stake rule per component: the mean over the components of their
+wealth under their rules. A constant grid evaluates through
+`StakePolicy.rules` (`evidenceWith_const`); a predictable policy through the
+components of the host's `StakeRule`. -/
+def StudySpec.evidenceWith (s : StudySpec) (rules : List (List Input → Rat)) (pre : List Input) :
+    Rat :=
+  Savi.evidenceWith s.bound s.margin rules pre
 
 /-- The decision after `n` admissions with evidence `e` and verdicts `v`
 under the study's window and rejection threshold. -/
@@ -48,6 +65,33 @@ theorem StudySpec.evidence_append (s : StudySpec) (stakes : List Rat) (pre : Lis
       (stakes.map fun stake => s.componentWealth stake pre * s.efactor stake x).sum /
         stakes.length :=
   Savi.evidence_append s.bound s.margin stakes pre x
+
+/-- Admitting one more unit multiplies a component's wealth under a stake rule
+by the unit's e-factor at the rule's stake for the accepted prefix before
+it. -/
+theorem StudySpec.componentWealthWith_append (s : StudySpec) (rule : List Input → Rat)
+    (pre : List Input) (x : Input) :
+    s.componentWealthWith rule (pre ++ [x]) =
+      s.componentWealthWith rule pre * s.efactor (rule pre) x :=
+  Savi.componentWealthWith_append s.bound s.margin rule pre x
+
+/-- The evidence under the rules of the study's stake policy is the evidence
+over its components: for a constant grid, the evaluation under its constant
+rules is the evaluation over the grid, and for a predictable policy both
+lists are empty. -/
+theorem StudySpec.evidenceWith_const (s : StudySpec) (pre : List Input) :
+    s.evidenceWith s.stakes.rules pre = s.evidence s.stakes.components pre :=
+  Savi.evidenceWith_const s.bound s.margin s.stakes.components pre
+
+/-- Admitting one more unit multiplies every component's wealth under its
+stake rule by the unit's e-factor at the rule's stake for the accepted prefix
+before it, before the mean is taken. -/
+theorem StudySpec.evidenceWith_append (s : StudySpec) (rules : List (List Input → Rat))
+    (pre : List Input) (x : Input) :
+    s.evidenceWith rules (pre ++ [x]) =
+      (rules.map fun rule => s.componentWealthWith rule pre * s.efactor (rule pre) x).sum /
+        rules.length :=
+  Savi.evidenceWith_append s.bound s.margin rules pre x
 
 /-- Rejecting the null requires every verdict to hold. -/
 theorem StudySpec.rejectNull_implies_verdicts (s : StudySpec) (n : Nat) (e : Rat)

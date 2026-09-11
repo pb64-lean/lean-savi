@@ -28,7 +28,7 @@ computes with exact rationals throughout.
 | --- | --- | --- |
 | `lean/Savi.lean` | `Savi` | The public facade |
 | `lean/Savi/Core` | `Savi.Core` | Clipping, betting e-factors, component wealth, evidence, decisions |
-| `lean/Savi/Spec` | `Savi.Spec` | The study specification, its validity, selection, allocation |
+| `lean/Savi/Spec` | `Savi.Spec` | The study specification, its validity, the host boundary, selection, allocation |
 | `lean/Savi/Theory` | `Savi.Theory` | The nulls, supermartingale and anytime-validity theorems (Mathlib) |
 | `lean/Savi/Runtime` | `Savi.Runtime` | The store relations, the operations, the evaluation cache, digests |
 | `lean/Savi/Store` | `Savi.Store` | The PostgreSQL store over the migrations and queries in `sql/` |
@@ -84,6 +84,8 @@ check admits these three and no other; a theorem may use fewer).
 | `betFactor_ipwScore_counterexample` | With bound 1, margin 0, stake 1, propensity 3/4 and clipped score 1 on either arm, the propensity-weighted sum of the weighted score is `0`, of the specification's assigned form is `3/2`, and of `efactor` is `1` |
 | `componentWealth_nil`, `componentWealth_append`, `componentWealth_nonneg` | Wealth over the empty prefix is one, admitting a unit multiplies by its e-factor, and wealth is nonnegative when every e-factor is |
 | `evidence_nil`, `evidence_append`, `evidence_nonneg` | Evidence over the empty prefix is one for a nonempty grid, admitting a unit multiplies every component before the mean, and evidence is nonnegative when every e-factor is |
+| `componentWealthWith_nil`, `componentWealthWith_append`, `componentWealthWith_const`, `componentWealthWith_nonneg` | Under a stake rule, a function of the accepted prefix before each step: wealth over the empty prefix is one, admitting a unit multiplies by its e-factor at the rule's stake for the prefix before it, a constant rule gives `componentWealth`, and wealth is nonnegative when the rule's stakes on the prefixes lie in `[0, 1]` under the hypotheses of `efactor_nonneg` |
+| `evidenceWith_nil`, `evidenceWith_const`, `evidenceWith_append`, `evidenceWith_nonneg` | Under one stake rule per component: evidence over the empty prefix is one for a nonempty list of rules, the constant rules of a grid give `evidence`, admitting a unit multiplies every component before the mean, and evidence is nonnegative under the same hypotheses |
 | `decide_rejectNull_iff`, `rejectNull_implies_verdicts`, `rejectNull_implies_window` | Rejecting the null requires the registered minimum prefix length, the threshold and every verdict |
 | `decide_exhausted_iff`, `decide_continue_iff`, `decide_vetoed_iff` | The exact conditions of the other three decisions |
 | `Decision.isTerminal_iff`, `Ticket.value_lt_space`, `Ticket.lt`, `Digest.size` | A decision is terminal unless it is `continue`; tickets lie below `2^53`; digests have 32 bytes |
@@ -102,6 +104,7 @@ check admits these three and no other; a theorem may use fewer).
 | `Validation.ensure_ok_iff`, `Validation.bind_ok_iff` | A check succeeds exactly when its proposition holds; two checks in sequence succeed exactly when both do |
 | `StakePolicy.mem_components`, `StudySpec.components_ne_nil` | Every constant grid component lies in `(0, 1]`; a valid constant grid has a component |
 | `StudySpec.componentWealth_append`, `StudySpec.evidence_append` | The Core statements read through a specification |
+| `StudySpec.componentWealthWith_append`, `StudySpec.evidenceWith_const`, `StudySpec.evidenceWith_append` | The Core statements under stake rules read through a specification; the evidence under the rules of the study's stake policy is the evidence over its components |
 | `StudySpec.rejectNull_implies_verdicts`, `StudySpec.rejectNull_implies_window`, `StudySpec.decide_exhausted_iff` | The Core statements read through a specification |
 | `StudySpec.efactor_nonneg` | Under a valid specification of a non-`direct` design, the e-factor is nonnegative under the Core hypotheses |
 | `selection_deterministic` | Selection is the registered function of the ticket alone |

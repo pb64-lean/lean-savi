@@ -4,7 +4,8 @@ import Savi.Core.Basic
 # What the host supplies
 
 Data known at enrollment, the host's valuation of outcomes with its
-exclusion rules by scope, the paired score, and the host's entropy.
+exclusion rules by scope, the paired score, the host's predictable stake
+policy as a stake rule, and the host's entropy.
 -/
 
 namespace Savi
@@ -38,6 +39,21 @@ structure Valuation (Outcome : Type) where
 the candidate. -/
 def pairedScore {Outcome : Type} (v : Valuation Outcome) (baseline candidate : Outcome) : Rat :=
   v.value candidate - v.value baseline
+
+/-- The host's predictable stake policy, supplied in-process at registration
+and bound to a study whose stake policy is `StakePolicy.predictable name
+digest` with this rule's digest: one stake rule per component, each a
+function of the accepted prefix before a step to the fraction of wealth bet
+on the unit admitted at that step. Evaluation applies the rules through
+`evidenceWith`. The binding is the runtime's: registration refuses a
+predictable policy whose digest is not the supplied rule's, as it binds the
+valuation by its digest. -/
+structure StakeRule where
+  /-- The identity of the rule, named by the study's stake policy. -/
+  digest : Digest
+  /-- The stake rule of each component: the stake of a step as a function of
+  the accepted prefix before it. -/
+  components : List (List Input → Rat)
 
 /-- The host's entropy. Tickets are integers in `[0, 2^53)`, drawn and
 stored at enrollment. -/

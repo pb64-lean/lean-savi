@@ -6,7 +6,8 @@ import Savi.Core.Decide
 /-!
 Unit tests of the core mathematics on exact rationals: clipping, the betting
 e-factor, the inverse-propensity-weighted score, the e-factor of every design,
-component wealth, evidence over a two-component grid, and every decision
+component wealth, evidence over a two-component grid, component wealth and
+evidence under stake rules that read the accepted prefix, and every decision
 outcome. Every failure is printed and the process exits nonzero.
 -/
 
@@ -29,6 +30,18 @@ def digest0 : Digest := ⟨ByteArray.mk (Array.replicate 32 0), rfl⟩
 
 /-- A verdict on the condition `name` with the all-zero inputs digest. -/
 def verdict (name : String) (holds : Bool) : Verdict := ⟨name, holds, digest0⟩
+
+/-- A stake rule that halves the stake at every step: `1 / 2^(n + 1)` at
+step `n`, the accepted prefix before the step having length `n`. -/
+def halving (q : List Input) : Rat := 1 / 2 ^ (q.length + 1)
+
+/-- A stake rule reading the last admitted unit: `1 / 4` after a scored unit
+with a negative score, and `1 / 2` otherwise, including on the empty
+prefix. -/
+def afterLoss (q : List Input) : Rat :=
+  match q.getLast? with
+  | some (.scored d) => if d < 0 then 1 / 4 else 1 / 2
+  | _ => 1 / 2
 
 def tests : Check Unit := do
   -- Clipping.
@@ -67,6 +80,31 @@ def tests : Check Unit := do
   checkEq "evidence empty prefix" (evidence 2 0 grid []) 1
   checkEq "evidence two components" (evidence 2 0 grid [.scored 2, .scored 2]) (61 / 32)
   checkEq "evidence append" (evidence 2 0 grid (pre ++ [.scored 2])) (441 / 128)
+  -- Component wealth under a stake rule: the halving rule bets 1/2, 1/4, 1/8
+  -- on the three units, with e-factors 3/2, 3/4 and 9/8; the rule reading
+  -- the last unit bets 1/2, 1/2, 1/4, with e-factors 3/2, 1/2 and 5/4.
+  let steps : List Input := [.scored 2, .scored (-2), .scored 2]
+  checkEq "componentWealthWith empty" (componentWealthWith 2 0 halving []) 1
+  checkEq "componentWealthWith halving one" (componentWealthWith 2 0 halving [.scored 2]) (3 / 2)
+  checkEq "componentWealthWith halving" (componentWealthWith 2 0 halving steps) (81 / 64)
+  checkEq "componentWealthWith halving append"
+    (componentWealthWith 2 0 halving (steps ++ [.scored (-2)])) (1215 / 1024)
+  checkEq "componentWealthWith after loss" (componentWealthWith 2 0 afterLoss steps) (15 / 16)
+  checkEq "componentWealthWith after loss append"
+    (componentWealthWith 2 0 afterLoss (steps ++ [.scored (-2)])) (15 / 32)
+  checkEq "componentWealthWith constant rule"
+    (componentWealthWith 2 0 (fun _ => 1 / 2) pre) (componentWealth 2 0 (1 / 2) pre)
+  -- Evidence under stake rules.
+  checkEq "evidenceWith empty prefix" (evidenceWith 2 0 [halving, afterLoss] []) 1
+  checkEq "evidenceWith no rules" (evidenceWith 2 0 [] steps) 0
+  checkEq "evidenceWith two rules" (evidenceWith 2 0 [halving, afterLoss] steps) (141 / 128)
+  checkEq "evidenceWith append"
+    (evidenceWith 2 0 [halving, afterLoss] (steps ++ [.scored (-2)])) (1695 / 2048)
+  checkEq "evidenceWith constant rules"
+    (evidenceWith 2 0 (grid.map fun stake => fun _ => stake) pre) (81 / 32)
+  checkEq "evidenceWith constant rules is evidence"
+    (evidenceWith 2 0 (grid.map fun stake => fun _ => stake) (pre ++ [.scored 2]))
+    (evidence 2 0 grid (pre ++ [.scored 2]))
   -- Every decision outcome.
   let ok := [verdict "c1" true, verdict "c2" true]
   let failing := [verdict "c1" true, verdict "c2" false, verdict "c3" false]

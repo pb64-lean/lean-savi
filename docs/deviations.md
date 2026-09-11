@@ -72,6 +72,34 @@ no statement and is not repeated below.
 - `clip_abs_le`: the magnitude is written `(clip bound x).abs`, the core
   toolchain's `Rat.abs`, because the `|·|` notation belongs to Mathlib, which
   Core does not import.
+- `componentWealthWith`: the specification has no such declaration. Its
+  `componentWealth s λ pre` bets one constant stake over the whole prefix,
+  while its prose admits any policy whose stake at step `n` is a function of
+  the accepted prefix of length `n - 1`. Under the stake-policies decision
+  (below), the library defines `componentWealthWith bound margin rule pre` as
+  the product over the steps of `pre` of the e-factor of the unit admitted at
+  that step at the stake `rule` gives the accepted prefix before it, taking
+  `bound margin` explicitly for the reason given under `efactor`. The
+  specification's `componentWealth` is the case of a constant rule
+  (`componentWealthWith_const`).
+- `evidenceWith`: the specification has no such declaration; the mean over
+  the components of their `componentWealthWith` under one rule per
+  component, taking `bound margin` explicitly for the reason given under
+  `efactor`. The specification's `evidence` is the case of the constant rules
+  of a grid (`evidenceWith_const`).
+- `componentWealthWith_nil`, `componentWealthWith_append`,
+  `componentWealthWith_const`, `evidenceWith_nil`, `evidenceWith_const`,
+  `evidenceWith_append`: statements of the library, not of the
+  specification. `componentWealthWith_append` and `evidenceWith_append` are
+  the specification's `componentWealth_append` and `evidence_append` with
+  the stake of the admitted unit being each rule applied to `pre`, the
+  accepted prefix before it.
+- `componentWealthWith_nonneg`, `evidenceWith_nonneg`: statements of the
+  library, not of the specification. In place of the specification's
+  `0 ≤ λ ≤ 1` on a constant stake they take the hypothesis that the stakes
+  the rule gives on every prefix of `pre` lie in `[0, 1]`, together with the
+  hypotheses of `efactor_nonneg` on `0 ≤ margin < bound` and on the direct
+  and assigned inputs of `pre`.
 
 ## Phase 2: specification
 
@@ -98,8 +126,27 @@ no statement and is not repeated below.
   `components`. The specification gives a predictable policy no evaluation
   path: its `evidence s λs pre` takes one constant stake per component over
   the whole prefix, and its `Runtime` class has no argument through which
-  the host supplies a per-step rule. Providing that path, or refusing such a
-  policy at registration, is an obligation on the Runtime layer.
+  the host supplies a per-step rule. The library's path is `evidenceWith`
+  (Phase 1) over the components of the host's `StakeRule` (below); binding
+  the rule to the study at registration is an obligation on the Runtime
+  layer.
+- `StakePolicy.rules`: the specification defines no such function. The
+  library's `rules` maps each component of a constant grid to the constant
+  function of the accepted prefix returning it, so that a constant grid
+  evaluates through `evidenceWith` (`StudySpec.evidenceWith_const`), and is
+  `[]` for a predictable policy, as `components` is, its rules being the
+  host's `StakeRule`.
+- `StakeRule`: the specification has no such declaration; its
+  `StakePolicy.predictable name digest` names a host policy and its
+  `Runtime` class carries no argument through which the host supplies the
+  policy's rules. Under the stake-policies decision (below), the library
+  defines `StakeRule` as what the host supplies in-process at registration:
+  the rule's digest and one function per component from the accepted prefix
+  before a step to the stake of that step. A `predictable` policy is bound
+  to the `StakeRule` with its digest as the valuation is bound by its
+  digest; enforcing that binding at registration is an obligation on the
+  Runtime layer, and the service surface refuses `predictable` policies at
+  `Register` because a wire encoding cannot carry a function.
 - `StudySpec.efactor`: the specification's signature `efactor (s : StudySpec)
   (λ : ℚ)` is provided under the `StudySpec` namespace, reading `s.bound` and
   `s.margin` and applying Core's `efactor`, because Core owns the bare name
@@ -113,6 +160,14 @@ no statement and is not repeated below.
 - `StudySpec.evidence`: the specification's `evidence s λs pre` under the
   `StudySpec` namespace, applying Core's `evidence` to `s.bound` and
   `s.margin`, for the reason given under `StudySpec.efactor`.
+- `StudySpec.componentWealthWith`: the specification has no such
+  declaration; Core's `componentWealthWith` (Phase 1) under the `StudySpec`
+  namespace, applied to `s.bound` and `s.margin`.
+- `StudySpec.evidenceWith`: the specification has no such declaration;
+  Core's `evidenceWith` (Phase 1) under the `StudySpec` namespace, applied
+  to `s.bound` and `s.margin`. A constant grid is evaluated by it through
+  `StakePolicy.rules` and a predictable policy through the components of the
+  host's `StakeRule`.
 - `StudySpec.decide`: the specification's `decide s n e v` under the
   `StudySpec` namespace, applying Core's `decide` to `s.minAdmitted`,
   `s.maxAdmitted` and `s.alpha`, for the reason given under
@@ -125,6 +180,17 @@ no statement and is not repeated below.
 - `StudySpec.evidence_append`: the specification's statement over a
   `StudySpec`, under the `StudySpec` namespace; Core's `evidence_append`
   applied to `s.bound` and `s.margin`.
+- `StudySpec.componentWealthWith_append`, `StudySpec.evidenceWith_append`:
+  statements of the library, not of the specification; Core's
+  `componentWealthWith_append` and `evidenceWith_append` (Phase 1) applied to
+  `s.bound` and `s.margin`.
+- `StudySpec.evidenceWith_const`: a statement of the library, not of the
+  specification: the evidence under `s.stakes.rules` is the evidence over
+  `s.stakes.components`, which for a constant grid says that the evaluation
+  under stake rules agrees with the specification's `evidence` on the grid,
+  and for a predictable policy equates two evaluations over `[]`. It is
+  Core's `evidenceWith_const` (Phase 1) applied to `s.bound`, `s.margin` and
+  `s.stakes.components`.
 - `StudySpec.rejectNull_implies_verdicts`: the specification's statement
   over a `StudySpec`, under the `StudySpec` namespace; Core's
   `rejectNull_implies_verdicts` applied to `s.minAdmitted`, `s.maxAdmitted`

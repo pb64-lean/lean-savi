@@ -7,8 +7,9 @@ import Savi.Spec.Assign
 Unit tests of the specification layer on exact rationals: the validity
 check on representative specifications, selection and assignment at the
 ticket boundaries, the propensity within the floor and as a count of
-tickets over `2^53`, the constant grid of stakes, and the evaluation
-functions read through a specification, once per design.
+tickets over `2^53`, the constant grid of stakes and its rules, the
+evaluation functions read through a specification, once per design, and
+the evaluation under a host's stake rule.
 Every failure is printed and the process exits nonzero.
 -/
 
@@ -31,6 +32,21 @@ def digest0 : Digest := ⟨ByteArray.mk (Array.replicate 32 0), rfl⟩
 
 /-- The ticket with value `v`. -/
 def ticket (v : Nat) (h : v < 2 ^ 53 := by decide) : Ticket := ⟨v, h⟩
+
+/-- A stake rule that halves the stake at every step: `1 / 2^(n + 1)` at
+step `n`, the accepted prefix before the step having length `n`. -/
+def halving (q : List Input) : Rat := 1 / 2 ^ (q.length + 1)
+
+/-- A stake rule reading the last admitted unit: `1 / 4` after a scored unit
+with a negative score, and `1 / 2` otherwise, including on the empty
+prefix. -/
+def afterLoss (q : List Input) : Rat :=
+  match q.getLast? with
+  | some (.scored d) => if d < 0 then 1 / 4 else 1 / 2
+  | _ => 1 / 2
+
+/-- A host's stake rule with two components. -/
+def hostRule : StakeRule := ⟨digest0, [halving, afterLoss]⟩
 
 /-- The failure of a check, if it fails. -/
 def failure : Except String Unit → Option String
@@ -175,6 +191,14 @@ def stakeTests : Check Unit := do
   checkEq "constant grid zero exponent" (StakePolicy.constantGrid [0]).components [1]
   checkEq "empty grid components" (StakePolicy.constantGrid []).components []
   checkEq "predictable" (StakePolicy.predictable "host" digest0).components []
+  let grid := StakePolicy.constantGrid [1, 2, 3]
+  checkEq "constant grid rules" (grid.rules.map fun rule => rule []) [1 / 2, 1 / 4, 1 / 8]
+  checkEq "constant grid rules ignore the prefix"
+    (grid.rules.map fun rule => rule [.scored 2, .scored (-2)]) [1 / 2, 1 / 4, 1 / 8]
+  checkEq "empty grid rules" (StakePolicy.constantGrid []).rules.length 0
+  checkEq "predictable rules" (StakePolicy.predictable "host" digest0).rules.length 0
+  checkEq "host rule components" hostRule.components.length 2
+  checkEq "host rule digest" hostRule.digest digest0
 
 def evaluationTests : Check Unit := do
   checkEq "efactor scored" (scoredSpec.efactor (1 / 2) (.scored 2)) (3 / 2)
@@ -187,6 +211,20 @@ def evaluationTests : Check Unit := do
   checkEq "componentWealth" (scoredSpec.componentWealth (1 / 2) [.scored 2, .scored (-2)]) (3 / 4)
   checkEq "evidence" (scoredSpec.evidence [1 / 2, 1 / 4] [.scored 2, .scored 2]) (61 / 32)
   checkEq "evidence over the grid" (scoredSpec.evidence scoredSpec.stakes.components []) 1
+  let steps : List Input := [.scored 2, .scored (-2), .scored 2]
+  checkEq "componentWealthWith halving" (scoredSpec.componentWealthWith halving steps) (81 / 64)
+  checkEq "componentWealthWith after loss" (scoredSpec.componentWealthWith afterLoss steps) (15 / 16)
+  checkEq "componentWealthWith append"
+    (scoredSpec.componentWealthWith halving (steps ++ [.scored (-2)])) (1215 / 1024)
+  checkEq "evidenceWith host rule" (scoredSpec.evidenceWith hostRule.components steps) (141 / 128)
+  checkEq "evidenceWith host rule empty prefix" (scoredSpec.evidenceWith hostRule.components []) 1
+  checkEq "evidenceWith over the grid rules"
+    (scoredSpec.evidenceWith scoredSpec.stakes.rules steps) (581 / 512)
+  checkEq "evidenceWith over the grid rules is evidence"
+    (scoredSpec.evidenceWith scoredSpec.stakes.rules steps)
+    (scoredSpec.evidence scoredSpec.stakes.components steps)
+  checkEq "evidenceWith over the predictable rules"
+    (scoredSpec.evidenceWith (StakePolicy.predictable "host" digest0).rules steps) 0
   checkEq "decide continue" (scoredSpec.decide 10 10 []) .continue
   checkEq "decide below window" (scoredSpec.decide 9 20 []) .continue
   checkEq "decide rejectNull" (scoredSpec.decide 10 20 []) .rejectNull
