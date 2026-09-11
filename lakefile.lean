@@ -48,3 +48,14 @@ lean_exe «spec_axioms_test» where
 lean_exe «theory_axioms_test» where
   srcDir := "lean"
   root := `Test.TheoryAxiomsTest
+
+-- The runtime modules import pg-lean's SHA-256 (`Pg.Crypto`), which Bazel
+-- resolves through the pinned `pg-lean` module; the Lake project does not
+-- carry that dependency, so these two executables build under Bazel only.
+lean_exe «runtime_test» where
+  srcDir := "lean"
+  root := `Savi.Runtime.Test.RuntimeTest
+
+lean_exe «runtime_axioms_test» where
+  srcDir := "lean"
+  root := `Savi.Runtime.Test.AxiomsTest

@@ -153,6 +153,57 @@ modeling assumptions; every hypothesis on a conditional expectation is one.
 | `Theory.wealth_efactorSeq_pos`, `Theory.wealth_efactorSeq_adapted`, `Theory.logWealth_zero`, `Theory.logWealth_succ`, `Theory.abs_log_efactorSeq_le`, `Theory.abs_logWealth_le`, `Theory.logWealth_stronglyMeasurable`, `Theory.log_efactorSeq_integrable`, `Theory.logWealth_integrable`, `Theory.logWealth_sub_growth_submartingale`, `Theory.threshold_le_evidenceProcess`, `Theory.crossingIndex_le_hittingBtwn`, `Theory.logWealth_hittingBtwn_le` | The wealth at a constant stake is positive and adapted; the log-wealth is a bounded, integrable, adapted sum of log e-factors, and less the growth rate per admission it is a submartingale; a component reaching `K / alpha` puts the evidence at the threshold, so the crossing index is at most the component's hitting time, at which the log-wealth is at most `log (K / alpha) + log (1 + stake)` |
 | `Theory.ae_ae_condExpKernel_eq_of_stronglyMeasurable`, `Theory.hasCondSubgaussianMGF_sub_of_mem_Icc`, `Theory.condExp_ae_eq_clamp`, `Theory.centeredIncrement_zero`, `Theory.centeredIncrement_succ`, `Theory.sum_centeredIncrement`, `Theory.measureReal_sum_sub_ge_le`, `Theory.wealth_le_length_mul_evidenceProcess` | Under the conditional expectation kernel a measurable bounded variable is almost surely its value; Hoeffding's lemma for an increment of bounded range centered at a version of its conditional mean; the conditional mean of a bounded variable is its own clamp; the centered increments and their sum; the Azuma–Hoeffding bound on the shortfall of the sum; a component's wealth is at most the number of components times the evidence |
 
+### `Savi.Runtime`
+
+The ten relations of the persistence schema as one `Store` value, the seven
+operations as transitions on it, the digest-keyed evaluation cache, canonical
+serialization and SHA-256 digests, the run-checkable predicates and the
+invariant the operations maintain. Every theorem is enumerated in
+`//lean/Savi/Runtime:runtime_assurance` and `runtime_axioms_test`.
+
+| theorem | statement |
+|---|---|
+| `sha256_size` | pg-lean's `sha256` yields 32 bytes. |
+| `acceptedPrefix_append` | admitting at a position at least every position present appends to the accepted prefix. |
+| `mem_acceptedPrefix`, `length_acceptedPrefix` | the accepted prefix holds exactly the admissions, one entry each. |
+| `mem_insertByPosition`, `length_insertByPosition`, `insertByPosition_eq_append` | the stable insertion beneath `acceptedPrefix`. |
+| `StudySpec.length_evaluate` | one component wealth per stake rule. |
+| `evidenceOf_evaluate` | the mean of the component wealths is `evidenceWith`. |
+| `StudySpec.componentWealthWith_continue` | wealth after `pre ++ rest` is wealth after `pre` times the growth over `rest`. |
+| `foldFrom_evaluate` | continuing the component wealths gives the component wealths of the longer prefix. |
+| `evaluateWith_eq_foldFrom`, `continueFrom_eq_foldFrom` | a cache entry or stored evaluation matching by length, digest and component count is continued, whatever its components: the cached path is taken. |
+| `evaluateWith_eq_of_sound` | a cache entry of a shorter prefix with matching digest and sound components gives the full fold. |
+| `evaluate_cache_eq` | a cache entry matching the prefix by length, digest and components gives the full fold. |
+| `prefixWealth_eq_evaluate` | under the invariant and a constant grid, the components read through the latest stored evaluation are the full fold. |
+| `resume_eq` | continuing a stored evaluation matching the drained prefix equals evaluating the whole prefix. |
+| `resume_components_eq` | under the invariant and a constant grid, the components `Store.resume` returns are the full fold on each of its branches. |
+| `Store.mem_rowsOf`, `Store.rowsOf_append`, `Store.study_eq_some`, `Store.study_eq_none`, `Store.enrollment_eq_some`, `Store.enrollment_eq_none`, `Store.mem_scores`, `Store.latestEvaluation_mem`, `Store.excluded_eq_none`, `Store.excluded_eq_some`, `Store.admitted_eq_false`, `Store.evaluation_eq_some`, `Store.evaluation_eq_none`, `Store.budget_eq_some`, `Store.charged_append` | what the store accessors find and how they change when a row is appended. |
+| `find?_append_singleton_of_isSome`, `inputOf_append`, `scoresComplete_of_inputOf`, `scoresComplete_append`, `eq_of_nodup_map`, `find?_eq_some_of_nodup_map`, `length_filterMap_of_isSome` | the list facts beneath the accessors. |
+| `Store.Invariant.studiesDistinct`, `Store.Invariant.studiesValid`, `Store.Invariant.specificationDigests`, `Store.Invariant.scoreDigests`, `Store.Invariant.statusTerminal` | the study rows: distinct identities, valid specifications, the two digest columns, and terminal status exactly when a terminal evaluation is set. |
+| `Store.Invariant.enrollmentsRegistered`, `Store.Invariant.enrollmentsDense`, `Store.Invariant.unitsDistinct`, `Store.Invariant.selectionRecorded`, `Store.Invariant.armsWithPropensity`, `Store.Invariant.armsFromTickets`, `Store.Invariant.propensitiesRecorded` | the enrollment rows: of registered studies, dense ordinals, distinct units, selection decided by the ticket, an arm exactly with a propensity, the arm decided by the propensity and ticket, and propensities inside `(0, 1)` and the adaptive floor. |
+| `Store.Invariant.scoresEnrolled`, `Store.Invariant.scoresDistinct`, `Store.Invariant.scoresBounded` | the score rows: of enrolled selected units, one per unit and arm, nonnegative under `direct` and clipped otherwise. |
+| `Store.Invariant.admissionsEnrolled`, `Store.Invariant.admissionsDense`, `Store.Invariant.admissionsDistinct`, `Store.Invariant.admissionsScored` | the admission rows: of enrolled selected units, dense positions, distinct units, complete scores yielding an input. |
+| `Store.Invariant.exclusionsEnrolled`, `Store.Invariant.exclusionsDistinct`, `Store.Invariant.admittedNotExcluded` | the exclusion rows: of enrolled units, one per unit, disjoint from the admissions. |
+| `Store.Invariant.evaluationsRegistered`, `Store.Invariant.evaluationIdsDistinct`, `Store.Invariant.evaluationsDistinct`, `Store.Invariant.evaluationsPrefix`, `Store.Invariant.evaluationsEvidence`, `Store.Invariant.evaluationsComponents`, `Store.Invariant.evaluationsRuntime` | the evaluation rows: of registered studies, distinct identities, one per prefix length, claiming a prefix of the current accepted prefix by length and digest, evidence the mean of the components, components the fold under a constant grid, the build digest. |
+| `Store.Invariant.active`, `Store.Invariant.terminal`, `Store.Invariant.evaluationsDecided` | the decisions: `continue` on an active study, the terminal evaluation absorbing every later one, and the decision function applied on every non-copied row. |
+| `Store.Invariant.budgetsDistinct`, `Store.Invariant.budgetsNonneg`, `Store.Invariant.chargesRegistered`, `Store.Invariant.chargesDistinct`, `Store.Invariant.chargesAccounts`, `Store.Invariant.chargesBounded` | the error budgets: distinct accounts with nonnegative bounds, each charge a registered study's `alpha` on its named account, one charge per study, every charge on an existing account, charges within the bound. |
+| `Store.Invariant.initial` | the store before any operation has them, given `budgetsDistinct` and `budgetsNonneg`. |
+| `Store.Invariant.step` | every store-changing operation preserves them. |
+| `Store.Invariant.study_of_mem`, `Store.Invariant.enrollment_of_mem` | a registered study and an enrolled unit are found by their identities. |
+| `inputs_length` | under the invariant every admission contributes one input. |
+| `specification_immutable` | no operation changes a study row's identity, specification, specification digest or score digest. |
+| `evaluation_binds_spec` | every evaluation row names a registered study whose specification digest is that of its specification. |
+| `arms_from_tickets` | on a store passing `armsFromTickets`, every recorded arm is the one its propensity decides with the ticket: the unfolding of the check; the write-order guarantee is `Store.Invariant.armsFromTickets`, carried by `Store.Invariant.step`. |
+| `admit_excludes_disjoint` | under the invariant, no unit is both admitted and excluded. |
+| `terminal_absorbing` | under the invariant, every evaluation at a prefix at least as long as one deciding other than `continue` repeats its decision. |
+| `admit_excludes_disjoint_of_check`, `terminal_absorbing_of_check` | the same two statements on a store passing `admittedNotExcluded` and `evaluationsAbsorbing`: the unfolding of each check. |
+| `terminal_set_once` | no operation changes a study's terminal evaluation once it is set. |
+| `enrollmentsDense_preserved`, `admissionsScored_preserved`, `valuationFixed_preserved` | every operation preserves the three predicates of the specification. |
+| `enrollmentsDense_of_invariant`, `admissionsScored_of_invariant`, `valuationFixed_of_invariant`, `admissionsDense_of_invariant`, `armsFromTickets_of_invariant`, `propensitiesWithinFloor_of_invariant`, `selectionRecorded_of_invariant`, `admittedNotExcluded_of_invariant`, `evaluationsAbsorbing_of_invariant`, `evaluationsSound_of_invariant`, `budgetsDistinct_of_invariant`, `budgetsNonneg_of_invariant` | a store the operations built passes every shipped check. |
+
+Deviations of this layer are recorded under "Phase 4: runtime" in
+`docs/deviations.md`.
+
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE).

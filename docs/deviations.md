@@ -746,3 +746,303 @@ docstrings name them as such.
   (`logWealth`) and its submartingale; and the Azuma–Hoeffding lemmas over
   the centered increments (`centeredIncrement`,
   `ae_ae_condExpKernel_eq_of_stronglyMeasurable`, `condExp_ae_eq_clamp`).
+
+## Phase 4: runtime
+
+The runtime is written over the exact names of Core and Spec. Its modules are
+`Savi.Runtime.Canonical`, `Digest`, `Store`, `Evaluate`, `Ops`, `Checks`,
+`Invariant`, `Preservation` and `InMemory`. Throughout, `decide` inside
+`namespace Savi` is Core's decision function, so every `Bool` test of a
+proposition is written `Decidable.decide`. That a digest identifies one host
+function across calls and restarts, the valuation for `scoreDigest` and the
+stake rule for `StakePolicy.predictable`, is a named modeling assumption of
+the layer: neither function is stored, so `valuationFixed` and
+`evaluationsSound` check what the store carries, the digests and, under a
+constant grid, the components.
+
+- `digest`: the specification applies `digest pre` in `evaluate_cache_eq`
+  and `resume_eq` without defining it. The library defines it as SHA-256
+  (`Digest.ofBytes`, pg-lean's pure primitive) of `Canonical.inputs pre`, the
+  self-delimiting byte encoding of the per-unit inputs. Collision freedom of
+  SHA-256 is the named modeling assumption wherever an equality of digests
+  stands for an equality of prefixes. The encoding is self-delimiting by
+  construction (every value a length-prefixed byte string or a concatenation
+  of such, every constructor tagged by its name, every list prefixed by its
+  length); that it is injective is a property of the encoder stated in its
+  module comment and not proved as a theorem of the library.
+- `specificationDigest`: the specification names the column
+  `specification_digest` (section 5) and defines no function producing it.
+  The library defines it as SHA-256 of `Canonical.studySpec s`, the encoding
+  of the thirteen fields of the specification in declaration order.
+- `acceptedPrefix`: the specification applies `acceptedPrefix adm` without
+  defining it. The library defines it as the admissions ordered by position,
+  by stable insertion (`insertByPosition`), so that the accepted prefix is
+  read from the admission rows in any row order.
+- `acceptedPrefix_append`: takes the hypothesis
+  `h : ∀ b ∈ adm, b.position ≤ a.position`. Since `acceptedPrefix` orders
+  admissions by position, the equation is false for an admission whose
+  position precedes one already present; `admit` appends at position equal
+  to the count of admissions, which satisfies the hypothesis
+  (`Store.Invariant.admissionsDense`). `mem_acceptedPrefix`,
+  `length_acceptedPrefix`, `mem_insertByPosition`, `length_insertByPosition`
+  and `insertByPosition_eq_append` are statements of the library.
+- `evaluate`: the specification's `evaluate s pre` is `StudySpec.evaluate s
+  rules pre`, under the `StudySpec` namespace like `StudySpec.evidence`, with
+  the stake rules explicit per the stake-policies decision: one component
+  wealth per rule, each `componentWealthWith`. `evidenceOf` (the mean of
+  stored components), `continueWealth`, `foldFrom`, `Cache`,
+  `Evaluation.cache`, `evaluateWith` and `continueFrom` are declarations of
+  the library; `StudySpec.length_evaluate`, `evidenceOf_evaluate`,
+  `StudySpec.componentWealthWith_continue`, `foldFrom_evaluate`,
+  `evaluateWith_eq_foldFrom`, `continueFrom_eq_foldFrom` and
+  `evaluateWith_eq_of_sound` are statements of the library; the two
+  `_eq_foldFrom` statements say that an entry matching by length, digest and
+  component count is continued whatever its components, so that the cached
+  path being taken is a checked fact and not only a tested one.
+- `evaluate_cache_eq`: `evaluateWith c s rules pre` takes the rules, and the
+  theorem takes the added hypothesis `hc : c.components = s.evaluate rules
+  pre`, which is what the equation needs: a cache entry's length and digest
+  select the cached path, they do not determine its components.
+  `evaluateWith_eq_of_sound` is the form the runtime uses, with a cache
+  entry of a shorter prefix, and `prefixWealth_eq_evaluate` states that on
+  a store with the invariant the components `evaluate` reads through the
+  latest stored evaluation are the full fold under a constant grid, so that
+  on the executable path `hc` is derived from the invariant, not assumed.
+- `resume_eq`: the same additions (`rules`, `hc`); `continueFrom s rules e
+  pre rest` takes the drained prefix `pre` because a stake rule reads the
+  accepted prefix before each later step. `resume_components_eq` states
+  that on a store with the invariant, for a registered study with a
+  constant grid, the components `Store.resume` returns are the full fold of
+  the accepted prefix on each of its branches: the stored row returned, the
+  row continued, or the prefix replayed from scratch.
+- `evaluation_binds_spec`: an evaluation row has no specification digest
+  column (schema, section 5). Stated as: under `Store.Invariant`, every
+  evaluation row names a registered study whose specification digest is the
+  digest of its registered specification. `specification_immutable` states
+  the "no update path except status" side: after every operation the study
+  row keeps its identity, specification, specification digest and score
+  digest. `terminal_set_once` states the "terminal evaluation set once"
+  side: for the study row an identity finds, no operation changes its
+  terminal evaluation once set.
+- `arms_from_tickets`: takes the hypothesis `armsFromTickets st s.id = true`,
+  the shipped check (`sql/queries/check_arms_from_tickets.sql`), in place of
+  the unstated write order, and is its unfolding; the write-order guarantee
+  is `Store.Invariant.armsFromTickets`, carried by `Store.Invariant.step`,
+  and `armsFromTickets_of_invariant` shows a store the operations built
+  passes the check.
+- `admit_excludes_disjoint`: takes the hypothesis `hst : st.Invariant`,
+  because disjointness is a property the runtime's write order maintains
+  (`Store.Invariant.admittedNotExcluded`, carried by `Store.Invariant.step`)
+  and is false for an arbitrary `Store` value. For a persisted store the
+  checkable form is the shipped check `admittedNotExcluded`
+  (`sql/queries/check_admitted_not_excluded.sql`):
+  `admit_excludes_disjoint_of_check` is its unfolding, the same statement on
+  a store that passes it, and `admittedNotExcluded_of_invariant` shows a
+  store the operations built passes it.
+- `terminal_absorbing`: takes the hypothesis `hst : st.Invariant`, for the
+  reason given under `admit_excludes_disjoint`: the absorption is carried by
+  `Store.Invariant.active` and `Store.Invariant.terminal`. The shipped check
+  is `evaluationsAbsorbing` (`sql/queries/check_evaluations_absorbing.sql`);
+  `terminal_absorbing_of_check` is its unfolding, and
+  `evaluationsAbsorbing_of_invariant` shows a store the operations built
+  passes it.
+- `terminal_absorbing` semantics: `enroll`, `score` and `admit` continue after
+  a terminal decision; `evaluate` on a terminal study recomputes the
+  components and evidence on the current accepted prefix, copies the
+  terminal evaluation's decision and stores the row when the prefix has
+  grown, and refuses with `alreadyEvaluated` when a row at the current prefix
+  length exists, as the schema's unique key `(study_id, prefix_length,
+  runtime_digest)` requires. Section 7 gates none of those calls on status,
+  and the theorem presupposes rows stored after the terminal one. A row
+  stored after the terminal one repeats its decision whatever the verdicts it
+  stores, so `rejectNull_implies_verdicts` and `rejectNull_implies_window`
+  bind the rows of an active study and the terminal row, which decide by
+  `StudySpec.decide` on their own prefix length, evidence and verdicts
+  (`Store.Invariant.evaluationsDecided`), and not the copies. In
+  consequence a `vetoed` decision at prefix length `n` is never re-evaluated
+  at `n` when the conditions later hold: further admissions only copy it.
+  The verdicts row of section 6 (rejecting the null requires every
+  registered condition to hold) therefore binds the rows
+  `Store.Invariant.evaluationsDecided` names, and the query that evaluates
+  it on a persisted store (phase 5) must exclude the copies: the rows of a
+  terminal study other than its terminal evaluation.
+- `enroll`, `admit` (exclusion rules by scope): section 7 has `Admit` apply
+  the registered exclusion rules by scope and append the exclusion row, and
+  `Enroll` write the enrollment row only. The library applies the
+  enrollment-scope rule in `enroll`, from the enrollment data, and appends
+  its exclusion row there, because `EnrollmentData` is not persisted (the
+  schema of section 5 has no column for it) and `admit` takes no data
+  (section 3's `Runtime.admit`). `admit` reports such an exclusion without
+  change and applies only the baseline-scope rule before appending an
+  admission or an exclusion. An exclusion naming a rule not registered with
+  the scope it was applied in is refused (`Error.unregisteredRule`), by
+  `enroll` for the enrollment scope and by `admit` for the baseline scope.
+- `register`, `score`, `admit`, `evaluate` (refusals section 7 does not
+  state): `register` refuses a specification whose `scoreDigest` is not the
+  host's valuation's (`scoreDigestMismatch`), so that `score`'s check is
+  against a digest the study was registered with; `register` refuses a
+  charge that would take an account's charges over its bound
+  (`budgetExceeded`), which no constraint of the schema (section 5) implies,
+  the `error_budgets.bound` column having no check against the sum of the
+  account's charges, and which `Store.Invariant.chargesBounded` and the
+  bound on the expected number of false rejections across the account
+  (section 2, `expected_falseRejections_le`) need; `score` and `admit` refuse
+  a unit that is not selected (`notSelected`), since only selected units are
+  scored and admitted; `evaluate` refuses a verdict list that does not name
+  every registered condition exactly once (`verdictsMismatch`), where the
+  specification's `decide` accepts any list. Each strengthens section 7 and
+  the service layer mirrors it.
+- `Runtime.read : StudyId → m StudyView`: the specification's `m Study` is
+  read as the study with its relations (section 7: "the specification,
+  enrollments, scores, admissions, exclusions, evaluations and verdicts");
+  `Study` is the row.
+- `Runtime.resume`: returns the latest stored evaluation when its length and
+  digest are those of the current accepted prefix, and otherwise an
+  evaluation of the current accepted prefix rebuilt by replay, with a minted
+  identity, its components continued from the latest stored evaluation
+  through `continueFrom` or rebuilt from scratch, the latest verdicts, and
+  the terminal decision when the study is terminal and `continue` otherwise.
+  The rebuilt evaluation is not stored, so its identity names no stored row:
+  it decides nothing without the host's verdicts, and storing it would make
+  the next `evaluate` at that prefix `alreadyEvaluated`. Section 7 restores
+  "from the latest evaluation whose digest matches the stored prefix"; the
+  library consults the latest stored evaluation alone, the row of greatest
+  prefix length, and when that row does not match the prefix it claims,
+  `continueFrom` replays the whole prefix from scratch rather than from an
+  earlier row that matches. Under the invariant the latest row always
+  matches the prefix it claims (`Store.Invariant.evaluationsPrefix`), so on
+  a store the operations built the two readings coincide
+  (`resume_components_eq`).
+- `Evaluation`: gains `id` and `runtimeDigest`, the schema's columns.
+  `Store` accessors take the study identity; `Store.scores st id unit` is
+  per unit, the specification's `st.scores s.id a.unit`; `Store.scoreDigest`
+  is `Option Digest`, so `valuationFixed` compares with `some`.
+- `Store`: the ten relations are eight lists of rows, each row of a per-study
+  relation paired with its study; evaluation components and verdicts are
+  nested in `Evaluation` and read through the derived relations
+  `Store.evaluationComponents` and `Store.verdicts`. `Store.initial budgets`
+  holds the error budget accounts, which exist before any operation and
+  which no operation creates. `Study`, `Score`, `Admission`, `Exclusion`,
+  `ErrorBudget` and `ErrorBudgetCharge` are the row structures of
+  `studies`, `scores`, `admissions`, `exclusions`, `error_budgets` and
+  `error_budget_charges`, and the accessors `Store.rowsOf`, `Store.study`,
+  `Store.enrollments`, `Store.enrollment`, `Store.studyScores`,
+  `Store.scores`, `Store.admissions`, `Store.exclusions`,
+  `Store.evaluations`, `Store.scoreDigest`, `Store.evaluation`,
+  `Store.evaluationComponents`, `Store.verdicts`, `Store.latestEvaluation`,
+  `Store.excluded`, `Store.admitted`, `Store.charged` and `Store.budget`
+  read them.
+  `Store.mem_rowsOf`, `rowsOf_append`, `study_eq_some`, `study_eq_none`,
+  `enrollment_eq_some`, `enrollment_eq_none`, `mem_scores`,
+  `latestEvaluation_mem`, `excluded_eq_none`, `excluded_eq_some`,
+  `admitted_eq_false`, `evaluation_eq_some`, `evaluation_eq_none`,
+  `budget_eq_some`, `charged_append`, `find?_append_singleton_of_isSome`,
+  `inputOf_append`, `scoresComplete_of_inputOf`, `scoresComplete_append`,
+  `eq_of_nodup_map`, `find?_eq_some_of_nodup_map` and
+  `length_filterMap_of_isSome` are statements of the library about the
+  accessors and the lists beneath them.
+- `inputOf` (`paired`): the input is the difference of the two stored
+  per-arm clipped values, `clip bound c - clip bound b`, which `efactor`
+  then clips once more through `betFactor`; the specification's
+  `pairedScore` is the difference of the two raw values, clipped once. The
+  schema stores "the clipped score" per arm row and no raw value, so the
+  runtime reads what the schema keeps. The two differ when an outcome's
+  magnitude exceeds the bound: with bound `2`, candidate `3` and baseline
+  `1`, the specification's score is `2` and the library's is `1`.
+- `enrollmentsDense`, `admissionsScored`, `valuationFixed`: `Bool` through
+  `Decidable.decide`. `admissionsDense`, `armsFromTickets`,
+  `propensitiesWithinFloor`, `selectionRecorded`, `admittedNotExcluded`,
+  `evaluationsAbsorbing`, `evaluationsSound`, `budgetsDistinct` and
+  `budgetsNonneg` are predicates of the library, each with its query
+  (`sql/queries/check_<name>.sql`, phase 5), and each holds on a store with
+  the invariant (its `_of_invariant` theorem). `evaluationsSound` rechecks
+  the components of a constant grid only: a predictable policy's rules are
+  the host's, not stored. Its query must rebuild the canonical encoding, the
+  SHA-256 of every claimed prefix and the exact fold in SQL, so it is
+  materially heavier than the other checks.
+- `runtimeDigest`: the digest of the module name and version
+  (`runtimeVersion`, `"lean-savi 0.1.0"`), not of a compiled binary, which
+  the library cannot read; the schema's comment "identity of the library
+  build" is read so.
+- `sha256_size`: a statement of the library, that pg-lean's `sha256` yields
+  32 bytes, which `Digest.ofBytes` needs. It is proved by unfolding pg-lean's
+  definition at the pinned commit.
+- `StakePolicy.predictable`: `register` refuses with `stakeRuleMismatch`
+  unless `host.stakeRule` carries the policy's digest and at least one
+  component; `enroll` (for the propensity), `evaluate` and `resume` refuse
+  likewise without it. A rule without a component is refused as a constant
+  grid without an exponent is (`StudySpec.Valid.stakes`): the evidence over
+  no component is `0`, so such a study could never reject. That the host
+  supplies the same component functions under the same digest across calls
+  and restarts is the modeling assumption named at the head of this section;
+  `Store.Invariant.evaluationsComponents` and `evaluationsSound` therefore
+  cover constant grids only.
+- `Host`: the specification's `Valuation` plus the optional `StakeRule`
+  (stake-policies decision). `Host.rules?` gives a study's stake rules under
+  the host.
+- `score`: stores the arm as given, `none` except under `paired`; the
+  specification's `Score(study, unit, arm, value)` "refuses a value digest
+  other than the study's" is the check `host.valuation.digest =
+  s.scoreDigest`, since the runtime is built over the host's valuation.
+- `Store.assignment` (`enroll`): records an arm and a propensity only for a
+  comparative design, `assigned` or `paired` with an allocation, as section
+  3 marks `Enrollment.arm` "comparative designs only" and section 7 has
+  `Enroll` compute them "for comparative designs". `StudySpec.Valid` permits
+  an allocation under `scored` and `direct`; such an allocation is
+  registered and never read.
+- `Store.Invariant`: states, beyond the invariants the specification's table
+  names, the fields the preservation proof needs: `enrollmentsRegistered`,
+  `scoresEnrolled`, `exclusionsEnrolled` and `evaluationsRegistered` (every
+  row names a registered study, so that a newly registered study has no
+  rows), `armsWithPropensity` (an arm is recorded exactly when a propensity
+  is, which `armsFromTickets` checks), `propensitiesRecorded` (every
+  recorded propensity lies in `(0, 1)` and inside an adaptive floor, from
+  `propensity_pos_lt_one` and `allocation_within_floor`, so that
+  `efactor_assigned_nonneg`'s hypothesis on stored `assigned` inputs and the
+  enrollments row of section 6 reach stored rows), `evaluationsDecided`
+  (every row of an active study and the terminal row decide by
+  `StudySpec.decide`), `evaluationIdsDistinct` (the schema's primary key on
+  evaluations, which the terminal decision lookup by identity needs),
+  `budgetsDistinct` and `budgetsNonneg` (the accounts' distinct identities
+  and nonnegative bounds, which the budget check by `find?` and
+  `chargesBounded` need), and the distinctness, density, bound and
+  terminal-decision fields listed in the structure. On a persisted store,
+  that the rows were written by the operations is the named modeling
+  assumption whose checkable consequences are the shipped `Bool` predicates.
+- `Store.Invariant.initial`: takes `hd : budgetsDistinct (Store.initial
+  budgets) = true` and `hn : budgetsNonneg (Store.initial budgets) = true`,
+  two `Bool` predicates over the store (`sql/queries/check_budgets_distinct.sql`,
+  `sql/queries/check_budgets_nonneg.sql`). Without them the statement is
+  false: an account with a negative bound violates `chargesBounded` before
+  any charge, and two accounts with one identity let `register` check one
+  bound while `chargesBounded` states both.
+- `admissionsScored_preserved`, `terminal_set_once`: take `hs : st.study s.id
+  = some s`, that `s` is the study row its identity finds. It is a side
+  condition binding the argument `s` to a row, not a hypothesis on the
+  store's content, so it is not a shipped predicate; under the invariant it
+  is `Store.Invariant.study_of_mem`. Without it `admissionsScored_preserved`
+  is false: for a `Study` value with the identity of a registered `scored`
+  study but the design `paired`, `admit` appends an admission whose single
+  score row is complete for `scored` and incomplete for `paired`.
+  `enrollmentsDense_preserved` and `valuationFixed_preserved` hold without
+  any hypothesis.
+- `Error`, `Step`, `Status`, `EvaluationId`, `Study.registered`, `Study.spec`
+  (the specification's `s.spec`, an abbreviation of `Study.specification`),
+  `verdictsMatch`, `prefixWealth`, `Store.assignment`,
+  `Store.baselineExclusion`, `Store.decisionOf`, `Store.markTerminal`,
+  `singleScore?`, `baselineScore?`, `candidateScore?`, `scoresComplete`,
+  `inputOf`, `inputs`, `StudyView`, `hexDigits`, `uuidOfTickets`,
+  `StudyId.ofTickets`, `EvaluationId.ofTickets`, `InMemory` and its helpers,
+  `Digest.ofBytes`, `Digest.toHex`, `Digest.ofHex?`, `runtimeVersion` and the
+  encoders of `Savi.Canonical` (`bytes`, `string`, `nat`, `int`, `rat`,
+  `bool`, `digest`, `list`, `option`, `arm`, `design`, `input`, `inputs`,
+  `verdict`, `selection`, `allocation`, `exclusionScope`, `exclusionRule`,
+  `condition`, `stakePolicy`, `accountId`, `studySpec`): declarations of the
+  library, not of the specification.
+- `inputs_length`, `prefixWealth_eq_evaluate`, `resume_components_eq`,
+  `Store.Invariant.study_of_mem`, `Store.Invariant.enrollment_of_mem`,
+  `Store.Invariant.step`, `Store.Invariant.initial`,
+  `specification_immutable`, `terminal_set_once`,
+  `admit_excludes_disjoint_of_check`, `terminal_absorbing_of_check` and the
+  twelve `*_of_invariant` theorems of the predicates: statements of the
+  library.

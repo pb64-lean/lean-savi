@@ -1,0 +1,133 @@
+import Savi.Runtime.Canonical
+import Savi.Runtime.Digest
+import Savi.Runtime.Store
+import Savi.Runtime.Evaluate
+import Savi.Runtime.Ops
+import Savi.Runtime.Checks
+import Savi.Runtime.Invariant
+import Savi.Runtime.Preservation
+import Savi.Runtime.InMemory
+import Test.AxiomCheck
+
+/-!
+Axiom check of `Savi.Runtime`: every public theorem of the layer, including
+the `Prop`-valued fields of `Store.Invariant`, is enumerated here by name, and
+the check fails unless each depends on no axiom outside `propext`,
+`Classical.choice` and `Quot.sound` and unless every public theorem of the
+layer is enumerated. The test modules of the layer hold no theorem.
+-/
+
+axiom_check "Savi.Runtime" theorems [
+  Savi.sha256_size,
+  Savi.Store.mem_rowsOf,
+  Savi.Store.rowsOf_append,
+  Savi.Store.study_eq_some,
+  Savi.Store.study_eq_none,
+  Savi.Store.enrollment_eq_some,
+  Savi.Store.enrollment_eq_none,
+  Savi.Store.mem_scores,
+  Savi.Store.latestEvaluation_mem,
+  Savi.Store.excluded_eq_none,
+  Savi.Store.excluded_eq_some,
+  Savi.Store.admitted_eq_false,
+  Savi.Store.evaluation_eq_some,
+  Savi.Store.evaluation_eq_none,
+  Savi.Store.budget_eq_some,
+  Savi.Store.charged_append,
+  Savi.mem_insertByPosition,
+  Savi.length_insertByPosition,
+  Savi.insertByPosition_eq_append,
+  Savi.mem_acceptedPrefix,
+  Savi.length_acceptedPrefix,
+  Savi.acceptedPrefix_append,
+  Savi.find?_append_singleton_of_isSome,
+  Savi.inputOf_append,
+  Savi.scoresComplete_of_inputOf,
+  Savi.scoresComplete_append,
+  Savi.StudySpec.length_evaluate,
+  Savi.evidenceOf_evaluate,
+  Savi.StudySpec.componentWealthWith_continue,
+  Savi.foldFrom_evaluate,
+  Savi.evaluateWith_eq_foldFrom,
+  Savi.evaluateWith_eq_of_sound,
+  Savi.evaluate_cache_eq,
+  Savi.continueFrom_eq_foldFrom,
+  Savi.resume_eq,
+  Savi.eq_of_nodup_map,
+  Savi.find?_eq_some_of_nodup_map,
+  Savi.length_filterMap_of_isSome,
+  Savi.Store.Invariant.studiesDistinct,
+  Savi.Store.Invariant.studiesValid,
+  Savi.Store.Invariant.specificationDigests,
+  Savi.Store.Invariant.scoreDigests,
+  Savi.Store.Invariant.statusTerminal,
+  Savi.Store.Invariant.enrollmentsRegistered,
+  Savi.Store.Invariant.enrollmentsDense,
+  Savi.Store.Invariant.unitsDistinct,
+  Savi.Store.Invariant.selectionRecorded,
+  Savi.Store.Invariant.armsWithPropensity,
+  Savi.Store.Invariant.armsFromTickets,
+  Savi.Store.Invariant.propensitiesRecorded,
+  Savi.Store.Invariant.scoresEnrolled,
+  Savi.Store.Invariant.scoresDistinct,
+  Savi.Store.Invariant.scoresBounded,
+  Savi.Store.Invariant.admissionsEnrolled,
+  Savi.Store.Invariant.admissionsDense,
+  Savi.Store.Invariant.admissionsDistinct,
+  Savi.Store.Invariant.admissionsScored,
+  Savi.Store.Invariant.exclusionsEnrolled,
+  Savi.Store.Invariant.exclusionsDistinct,
+  Savi.Store.Invariant.admittedNotExcluded,
+  Savi.Store.Invariant.evaluationsRegistered,
+  Savi.Store.Invariant.evaluationIdsDistinct,
+  Savi.Store.Invariant.evaluationsDistinct,
+  Savi.Store.Invariant.evaluationsPrefix,
+  Savi.Store.Invariant.evaluationsEvidence,
+  Savi.Store.Invariant.evaluationsComponents,
+  Savi.Store.Invariant.evaluationsRuntime,
+  Savi.Store.Invariant.active,
+  Savi.Store.Invariant.terminal,
+  Savi.Store.Invariant.evaluationsDecided,
+  Savi.Store.Invariant.budgetsDistinct,
+  Savi.Store.Invariant.budgetsNonneg,
+  Savi.Store.Invariant.chargesRegistered,
+  Savi.Store.Invariant.chargesDistinct,
+  Savi.Store.Invariant.chargesAccounts,
+  Savi.Store.Invariant.chargesBounded,
+  Savi.Store.Invariant.initial,
+  Savi.Store.Invariant.study_of_mem,
+  Savi.Store.Invariant.enrollment_of_mem,
+  Savi.inputs_length,
+  Savi.evaluation_binds_spec,
+  Savi.evaluation_binds_spec_of_check,
+  Savi.arms_from_tickets,
+  Savi.admit_excludes_disjoint,
+  Savi.admit_excludes_disjoint_of_check,
+  Savi.terminal_absorbing,
+  Savi.terminal_absorbing_of_check,
+  Savi.prefixWealth_eq_evaluate,
+  Savi.resume_components_eq,
+  Savi.enrollmentsDense_of_invariant,
+  Savi.admissionsScored_of_invariant,
+  Savi.valuationFixed_of_invariant,
+  Savi.admissionsDense_of_invariant,
+  Savi.armsFromTickets_of_invariant,
+  Savi.selectionRecorded_of_invariant,
+  Savi.propensitiesWithinFloor_of_invariant,
+  Savi.admittedNotExcluded_of_invariant,
+  Savi.evaluationsAbsorbing_of_invariant,
+  Savi.budgetsDistinct_of_invariant,
+  Savi.budgetsNonneg_of_invariant,
+  Savi.evaluationsSound_of_invariant,
+  Savi.specificationDigestsRecorded_of_invariant,
+  Savi.Store.Invariant.step,
+  Savi.specification_immutable,
+  Savi.terminal_set_once,
+  Savi.enrollmentsDense_preserved,
+  Savi.admissionsScored_preserved,
+  Savi.valuationFixed_preserved
+]
+
+def main : IO UInt32 := do
+  IO.println "PASS: axiom check of Savi.Runtime"
+  return 0

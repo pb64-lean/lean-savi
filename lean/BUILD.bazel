@@ -8,6 +8,7 @@ lean_library(
     strip_module_prefix = "lean",
     deps = [
         "//lean/Savi/Core:core",
+        "//lean/Savi/Runtime:runtime",
         "//lean/Savi/Spec:spec",
         "//lean/Savi/Theory:theory",
     ],

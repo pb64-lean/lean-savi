@@ -1,0 +1,124 @@
+import Savi.Spec.Assign
+import Savi.Runtime.Store
+import Savi.Runtime.Digest
+import Savi.Runtime.Evaluate
+
+/-!
+# Run-checkable predicates
+
+The hypotheses of the theorems that stored data can check, each a `Bool`
+over the store and each evaluated on a persisted store by the query its
+docstring names. A store built by the operations passes every one
+(`Savi.Runtime.Invariant`).
+-/
+
+namespace Savi
+
+/-- The ordinals of a study's enrollments are `0, 1, ...` in row order.
+Evaluated by `sql/queries/check_enrollments_dense.sql`. -/
+def enrollmentsDense (st : Store) (id : StudyId) : Bool :=
+  Decidable.decide
+    ((st.enrollments id).map Enrollment.ordinal = List.range (st.enrollments id).length)
+
+/-- Every admitted unit of a study has complete scores for its design.
+Evaluated by `sql/queries/check_admissions_scored.sql`. -/
+def admissionsScored (st : Store) (s : Study) : Bool :=
+  (st.admissions s.id).all fun a => scoresComplete s.spec.design (st.scores s.id a.unit)
+
+/-- The study row's `score_digest` is the registered specification's.
+Evaluated by `sql/queries/check_valuation_fixed.sql`. -/
+def valuationFixed (st : Store) (s : Study) : Bool :=
+  Decidable.decide (st.scoreDigest s.id = some s.specification.scoreDigest)
+
+/-- The positions of a study's admissions are `0, 1, ...` once ordered.
+Evaluated by `sql/queries/check_admissions_dense.sql`. -/
+def admissionsDense (st : Store) (id : StudyId) : Bool :=
+  Decidable.decide ((acceptedPrefix (st.admissions id)).map Admission.position =
+    List.range (st.admissions id).length)
+
+/-- Every enrollment of a study records an arm and a propensity together or
+neither, and the arm is the one the propensity decides with the ticket.
+Evaluated by `sql/queries/check_arms_from_tickets.sql`. -/
+def armsFromTickets (st : Store) (id : StudyId) : Bool :=
+  (st.enrollments id).all fun e =>
+    match e.arm, e.propensity with
+    | some a, some p => Decidable.decide (a = armOf p e.ticket)
+    | none, none => true
+    | _, _ => false
+
+/-- Every recorded propensity of a study lies strictly between `0` and `1`
+and, under an adaptive allocation with floor `f`, inside `[f, 1 - f]`.
+Evaluated by `sql/queries/check_propensities_within_floor.sql`. -/
+def propensitiesWithinFloor (st : Store) (s : Study) : Bool :=
+  (st.enrollments s.id).all fun e =>
+    match e.propensity with
+    | none => true
+    | some p =>
+      Decidable.decide (0 < p ∧ p < 1) &&
+        match s.specification.allocation with
+        | some (.adaptive f) => Decidable.decide (f ≤ p ∧ p ≤ 1 - f)
+        | _ => true
+
+/-- Every enrollment of a study records the selection its ticket decides
+under the registered specification. Evaluated by
+`sql/queries/check_selection_recorded.sql`. -/
+def selectionRecorded (st : Store) (s : Study) : Bool :=
+  (st.enrollments s.id).all fun e =>
+    Decidable.decide (e.selected = selected s.specification e.ticket)
+
+/-- No unit of a study is both admitted and excluded. Evaluated by
+`sql/queries/check_admitted_not_excluded.sql`. -/
+def admittedNotExcluded (st : Store) (id : StudyId) : Bool :=
+  (st.admissions id).all fun a =>
+    (st.exclusions id).all fun x => Decidable.decide (x.unit ≠ a.unit)
+
+/-- Every evaluation of a study at a prefix at least as long as one that
+decides other than `continue` repeats its decision. Evaluated by
+`sql/queries/check_evaluations_absorbing.sql`. -/
+def evaluationsAbsorbing (st : Store) (id : StudyId) : Bool :=
+  (st.evaluations id).all fun e =>
+    (st.evaluations id).all fun e' =>
+      Decidable.decide (e.decision = .continue) ||
+        Decidable.decide (e'.prefixLength < e.prefixLength) ||
+        Decidable.decide (e'.decision = e.decision)
+
+/-- Every evaluation of a study claims a prefix of the current accepted
+prefix by length and digest, its evidence is the mean of its components and,
+under a constant grid, its components are the component wealths after that
+prefix under the grid's rules; a predictable policy's rules are the host's,
+not stored, so its components are not rechecked. Evaluated by
+`sql/queries/check_evaluations_sound.sql`. -/
+def evaluationsSound (st : Store) (s : Study) : Bool :=
+  let pre := inputs st s
+  (st.evaluations s.id).all fun e =>
+    Decidable.decide (e.prefixLength ≤ pre.length) &&
+    Decidable.decide (e.prefixDigest = digest (pre.take e.prefixLength)) &&
+    Decidable.decide (e.evidence = evidenceOf e.components) &&
+    (match s.specification.stakes with
+      | .constantGrid _ =>
+        Decidable.decide (e.components =
+          s.specification.evaluate s.specification.stakes.rules (pre.take e.prefixLength))
+      | .predictable _ _ => true)
+
+/-- Every evaluation of a study names a registered study row whose
+`specification_digest` is the digest of its registered specification.
+Evaluated by `sql/queries/check_specification_digests_recorded.sql`, which
+rebuilds the canonical encoding and the SHA-256 of the registered
+specification in SQL, as `check_evaluations_sound.sql` does for a prefix. -/
+def specificationDigestsRecorded (st : Store) (id : StudyId) : Bool :=
+  (st.evaluations id).all fun _ =>
+    match st.study id with
+    | some s => Decidable.decide (s.specificationDigest = specificationDigest s.specification)
+    | none => false
+
+/-- The error budget accounts have distinct identities. Evaluated by
+`sql/queries/check_budgets_distinct.sql`. -/
+def budgetsDistinct (st : Store) : Bool :=
+  Decidable.decide (st.errorBudgets.map ErrorBudget.id).Nodup
+
+/-- Every error budget account has a nonnegative bound. Evaluated by
+`sql/queries/check_budgets_nonneg.sql`. -/
+def budgetsNonneg (st : Store) : Bool :=
+  st.errorBudgets.all fun b => Decidable.decide (0 ≤ b.bound)
+
+end Savi

@@ -7,6 +7,15 @@ import Savi.Spec.Study
 import Savi.Spec.Evaluate
 import Savi.Spec.Host
 import Savi.Spec.Assign
+import Savi.Runtime.Canonical
+import Savi.Runtime.Digest
+import Savi.Runtime.Store
+import Savi.Runtime.Evaluate
+import Savi.Runtime.Ops
+import Savi.Runtime.Checks
+import Savi.Runtime.Invariant
+import Savi.Runtime.Preservation
+import Savi.Runtime.InMemory
 import Savi.Theory.Basic
 import Savi.Theory.EFactor
 import Savi.Theory.Martingale

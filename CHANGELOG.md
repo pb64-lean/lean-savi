@@ -72,3 +72,49 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `Savi.Rational.sum_map_one` is stated over a list of any type, not only
   a list of rationals.
+- `Savi.Runtime.Store`: the ten relations of the persistence schema as one
+  `Store` value with its accessors, the accepted prefix as the admissions
+  ordered by position (`acceptedPrefix`, `acceptedPrefix_append`), the
+  per-unit inputs of the accepted prefix (`inputOf`, `inputs`) and
+  `StudyView`.
+- `Savi.Runtime.Canonical` and `Savi.Runtime.Digest`: canonical
+  self-delimiting byte encodings of every digested value, SHA-256 digests
+  over them through pg-lean's pure primitive (`Digest.ofBytes`, `digest`,
+  `specificationDigest`, `runtimeDigest`, `sha256_size`), and the
+  hexadecimal codec (`Digest.toHex`, `Digest.ofHex?`).
+- `Savi.Runtime.Evaluate`: the component wealths under stake rules
+  (`StudySpec.evaluate`), the evidence of stored components, the
+  digest-keyed cache (`Cache`, `evaluateWith`, `continueFrom`) and the
+  theorems `evaluate_cache_eq`, `resume_eq`, `evaluateWith_eq_of_sound`,
+  `evaluateWith_eq_foldFrom`, `continueFrom_eq_foldFrom`,
+  `foldFrom_evaluate`, `componentWealthWith_continue`, and on the executable
+  path `prefixWealth_eq_evaluate` and `resume_components_eq`.
+- `Savi.Runtime.Ops`: the host record (`Host`), the refusals (`Error`) and
+  the seven operations as transitions on the store (`Store.register`,
+  `enroll`, `score`, `admit`, `evaluate`, `resume`, `read`), with `Step`
+  relating a store to the store after one successful operation.
+- `Savi.Runtime.Checks`: the run-checkable predicates `enrollmentsDense`,
+  `admissionsScored`, `valuationFixed`, `admissionsDense`, `armsFromTickets`,
+  `propensitiesWithinFloor`, `selectionRecorded`, `admittedNotExcluded`,
+  `evaluationsAbsorbing`, `evaluationsSound`, `budgetsDistinct` and
+  `budgetsNonneg`, each naming the query that evaluates it on a persisted
+  store.
+- `Savi.Runtime.Invariant` and `Savi.Runtime.Preservation`: `Store.Invariant`
+  with its `initial` and `step` theorems, `specification_immutable`,
+  `terminal_set_once`, `evaluation_binds_spec`, `arms_from_tickets` (over
+  its shipped check), `admit_excludes_disjoint` and `terminal_absorbing`
+  (under the invariant, with `admit_excludes_disjoint_of_check` and
+  `terminal_absorbing_of_check` the unfoldings of their shipped checks),
+  `inputs_length`, the soundness of every predicate on a store the
+  operations built, and the preservation of `enrollmentsDense`,
+  `admissionsScored` and `valuationFixed` by every operation.
+- `Savi.Runtime.InMemory`: the `Runtime` class with the seven operations
+  over the host's monad, identities minted from tickets (`uuidOfTickets`),
+  and the in-memory runtime `InMemory` with its `Runtime` instance.
+- Tests `runtime_test` (a complete study per design on exact rationals,
+  every refusal, the cache path with its continued branch told from a
+  rebuild, a resumption before any evaluation is stored, the terminal
+  repetition, which designs record an arm, a predictable stake rule, the
+  error budget, the predicates with one hand-built store per predicate on
+  which it is `false`, a SHA-256 vector) and `runtime_axioms_test`; the
+  assurance target `runtime_assurance`.
