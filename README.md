@@ -67,6 +67,25 @@ The Mathlib cache is materialized from the single commit pinned in
 [`lake-manifest.json`](lake-manifest.json) without a source fallback, limited
 to the module roots the theory imports.
 
+## Editors
+
+The language server is the Bazel-owned target `//:lean_lsp`, declared in the
+root `BUILD.bazel` with `lean_lsp_server`:
+
+```sh
+bazel run //:lean_lsp
+```
+
+It runs `lean --server` with the registered toolchain and the compiled closure
+of its `deps`, which cover every library a buffer may import, the Mathlib
+cache, pg-lean, the generated database library and the test fixtures, so
+neither Lake nor a sibling checkout is consulted for an opened buffer. An
+editor integration that launches the canonical `//:lean_lsp` target uses it
+directly. Restart the server after changing the migrations, the queries or a
+`BUILD.bazel`, and add a new library to the target's `deps` when buffers may
+import it. The Lake project remains for editors that drive `lake serve`; it
+does not resolve pg-lean or the generated modules.
+
 ## Status
 
 Every phase of [`docs/roadmap.md`](docs/roadmap.md) has landed. `bazel test

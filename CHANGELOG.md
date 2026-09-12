@@ -231,6 +231,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   outline and theorem inventory, and the open items recorded in
   `docs/deviations.md`.
 
+- The language server target `//:lean_lsp` (`lean_lsp_server`), serving the
+  workspace with the registered toolchain and the compiled closure of every
+  library a buffer may import.
+
 ### Changed
 
 - The specification is at version 1.1 (`docs/spec.tex`, `docs/spec.pdf`),

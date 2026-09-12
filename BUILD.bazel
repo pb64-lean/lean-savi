@@ -1,3 +1,5 @@
+load("@rules_lean//lean:defs.bzl", "lean_lsp_server")
+
 package(default_visibility = ["//visibility:public"])
 
 exports_files([
@@ -18,4 +20,32 @@ alias(
 alias(
     name = "service_http",
     actual = "//lean/Savi/Service:http",
+)
+
+# Editor entry point: `bazel run //:lean_lsp` serves this workspace with the
+# registered Lean toolchain and the Bazel-compiled closure of `deps`, so the
+# Mathlib cache and the generated database library are built on demand and
+# Lake is never consulted for an opened buffer. `deps` covers every library a
+# buffer may import, the test fixtures included, which is why the target is
+# `testonly`; add a new library here when buffers may import it, and restart
+# the server after changing the schema or the queries.
+lean_lsp_server(
+    name = "lean_lsp",
+    testonly = True,
+    deps = [
+        "//lean:savi",
+        "//lean/Savi/Core:core",
+        "//lean/Savi/Runtime:runtime",
+        "//lean/Savi/Service:http",
+        "//lean/Savi/Service:service",
+        "//lean/Savi/Spec:spec",
+        "//lean/Savi/Store:savi_db",
+        "//lean/Savi/Store:store",
+        "//lean/Savi/Theory:theory",
+        "//lean/Test:axiom_check",
+        "//lean/Test:scripts",
+        "@mathlib//:Mathlib",
+        "@pg_lean//:pg_lean",
+        "@pg_lean//Pg/Crypto:crypto",
+    ],
 )

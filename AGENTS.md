@@ -62,9 +62,11 @@ nothing about any application domain, and no domain is assumed or named.
 
 ## Builds and dependency metadata
 
-Bazel is the authoritative build and test system. The root `lakefile.lean`
-exists for editors and the language server; release correctness never depends
-on Lake-only behavior.
+Bazel is the authoritative build and test system. The language server is
+the root target `//:lean_lsp` (`bazel run //:lean_lsp`), whose `deps` must
+name every library a buffer may import; the root `lakefile.lean` exists for
+editors that drive Lake instead, and release correctness never depends on
+Lake-only behavior.
 
 Run these checks before handing off a change:
 
