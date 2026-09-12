@@ -12,7 +12,10 @@ decisions, error budgets, and their persistence. The host owns the outcome
 type, the score function, the exclusion rules and the meaning of the null.
 
 The design input is the specification in [`docs/spec.tex`](docs/spec.tex)
-(rendered as [`docs/spec.pdf`](docs/spec.pdf)). Every theorem the
+(rendered as [`docs/spec.pdf`](docs/spec.pdf)), at version 1.1, which is
+revised against the library: every signature in it is the implementation's,
+so the specification and the implementation agree, and its revision notes
+list the ten corrections that building the library found. Every theorem the
 specification attaches to an interface or a persistence invariant is proved in
 Lean with no `sorry`, no custom axioms and no `native_decide`, and the runtime
 computes with exact rationals throughout.
@@ -79,11 +82,15 @@ round-trips a service request, and applies a theorem of the theory.
 
 ## Deviations
 
-Every statement of the specification that could not be stated or proved as
-written is kept under its name in the nearest provable form, and
+Every statement of specification 1.0 that could not be stated or proved as
+written was kept under its name in the nearest provable form, and
 [`docs/deviations.md`](docs/deviations.md) records each change with its
 reason, one entry per declaration, together with the review decisions and
-the open items. In outline:
+the open items. Specification 1.1 states those forms, so the entries it
+resolves are reduced there to a line naming its section; the entries that
+remain are the library's definitions of names the specification applies
+without spelling out and the mechanisms the specification leaves to the
+implementation. In outline, the corrections were:
 
 - Core: `efactor`, `componentWealth`, `evidence` and `decide` take the
   study's numbers explicitly because `StudySpec` lives in the layer above;

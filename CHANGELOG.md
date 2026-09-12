@@ -233,6 +233,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The specification is at version 1.1 (`docs/spec.tex`, `docs/spec.pdf`),
+  revised against the library: every signature in it is the implementation's,
+  its revision notes list the ten corrections that building the library
+  found, and `docs/deviations.md` reduces the entries it resolves to a line
+  naming its section.
 - Statements of the specification restated in their nearest provable form,
   each under its name and recorded with its reason in `docs/deviations.md`:
   the explicit parameters of the core functions, the assigned e-factor's

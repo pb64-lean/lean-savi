@@ -49,23 +49,24 @@
 
 \title{\textbf{lean-savi}\\[4pt]\large Specification of a generic runtime for safe anytime-valid inference}
 \author{}
-\date{September 10, 2026}
+\date{Version 1.1, September 11, 2026}
+
 
 \begin{document}
 \maketitle
 
 \begin{abstract}
 \noindent
-\texttt{lean-savi} is a Lean library and service that owns the sequential-evidence side of a
+\texttt{lean-savi} is a Lean 4 library and service that owns the sequential-evidence side of a
 study while knowing nothing about the subject of the study. Its unit of work is an e-process:
 a nonnegative product of e-factors, evaluated on an accepted prefix of admitted units, with an
 anytime-valid stopping rule, pre-registered external conditions, and an error budget shared
-across studies. Bounded-score betting and two-arm comparative designs are layers that
-produce e-factors; the subject supplies outcomes and a score function and nothing else. This
-specification fixes the boundary, gives Lean signatures for the interface and for the theorem
-attached to each persistence invariant, and gives the persistence schema. Signatures are
-written in Mathlib idiom as proposals and have not been compiled. Appendix A lists the
-references that fix the definitions used here.
+across studies. Bounded-score betting with predictable stakes and two-arm comparative designs
+are layers that produce e-factors; the subject supplies outcomes and a score function and
+nothing else. Version 1.1 is revised against the implementation: every signature below is the
+library's, compiles, and carries the stated theorem with no axiom beyond \texttt{propext},
+\texttt{Classical.choice} and \texttt{Quot.sound}. Section~\ref{sec:revision} lists what changed
+from version 1.0 and why. Appendix~A lists the references that fix the definitions used here.
 \end{abstract}
 
 \section{Boundary}
@@ -85,11 +86,11 @@ conditions, and it returns enrollments and anytime decisions with the theorems a
 \midrule
 study registration and the specification digest & the outcome type and how outcomes arise \\
 enrollment order, selection, assignment, tickets & the score function and its bound \\
-propensities and the allocation policy & exclusion rules, declared by scope \\
+propensities on the ticket grid, the allocation policy & exclusion rules, declared by scope \\
 admission order and the accepted prefix & evaluation of pre-registered conditions \\
 clipping, stakes, e-factors, mixtures & the null as a named modeling assumption \\
-decisions, windows, caps, vetoes & what is done with a decision \\
-error budgets across studies & \\
+decisions, windows, caps, vetoes & the ticket source, uniform and fresh per unit \\
+error budgets across studies & what is done with a decision \\
 persistence, digests, caches, resumption & \\
 \bottomrule
 \end{tabular}
@@ -102,26 +103,27 @@ persistence, digests, caches, resumption & \\
     registration and every stored row is bound to the specification digest.
   \item[Unit] One observation opportunity, identified by the host. A unit is enrolled once,
     scored, and then either admitted to the evidence sequence or excluded by a registered rule.
-  \item[Design] How e-factors arise. \emph{direct}: the host supplies one e-factor per unit.
-    \emph{scored}: the host supplies one bounded score per unit and the library bets on it.
-    \emph{paired}: two outcomes per unit, one per arm; the score is their difference.
-    \emph{assigned}: one arm per unit drawn with a recorded propensity; the score is
-    inverse-propensity weighted.
-  \item[Accepted prefix] The admitted units in admission order, excluding none. This is the
-    sequence the e-process is evaluated on and the filtration the null is conditioned on.
+  \item[Design] How e-factors arise. \emph{direct}: the host supplies one nonnegative e-factor
+    per unit. \emph{scored}: the host supplies one bounded score per unit and the library bets
+    on it. \emph{paired}: two outcomes per unit, one per arm; the score is candidate minus
+    baseline. \emph{assigned}: one arm per unit drawn with a recorded propensity; the library
+    bets on the inverse-propensity-weighted observed score against that score's own range.
+  \item[Accepted prefix] The admitted units in admission order. This is the sequence the
+    e-process is evaluated on and the filtration the null is conditioned on. A prefix of length
+    $n$ is positions $0$ to $n-1$ with their inputs.
   \item[E-factor] A nonnegative rational per admitted unit whose conditional expectation given
     the past is at most one under the null. The evidence after $n$ admissions is the mean over
-    the stake components of the product of their e-factors.
-  \item[Stake policy] A predictable rule producing, per component, the fraction of wealth bet on
-    each unit. The shipped policy is a fixed grid of constant dyadic stakes; any policy whose
-    stake at step $n$ is a function of the accepted prefix of length $n-1$ is admissible.
-  \item[Decision] \emph{continue}; \emph{rejectNull} when the evidence reaches $1/\alpha$ inside
-    the registered window and every condition holds; \emph{vetoed} when the evidence reaches
-    $1/\alpha$ but a condition fails; \emph{exhausted} when the accepted prefix reaches the
-    registered maximum without rejection.
+    the components of the product of their e-factors.
+  \item[Stake rule] Per component, a function from the accepted prefix before a step to the
+    fraction of wealth bet at that step. The shipped policy is a fixed grid of constant dyadic
+    stakes; a predictable policy is any list of such functions, supplied in-process at
+    registration with its digest. The constant grid is the special case of constant rules.
+  \item[Decision] \emph{continue}; \emph{rejectNull} when the evidence reaches $1/\alpha$ at or
+    after the minimum admitted count and every condition holds; \emph{vetoed} when the evidence
+    reaches $1/\alpha$ but a condition fails; \emph{exhausted} when the accepted prefix reaches
+    the maximum without rejection.
   \item[Condition] A named external predicate whose verdict and input digest the host submits
-    at each evaluation. Conditions can only prevent rejection of the null; they never create
-    evidence.
+    at each evaluation. Conditions can only prevent rejection of the null.
   \item[Error budget] An account charged $\alpha$ by each registered study; the expected number
     of false rejections across the account is at most the sum of its charges.
 \end{description}
@@ -134,7 +136,6 @@ persistence, digests, caches, resumption & \\
 namespace Savi
 
 inductive Arm | baseline | candidate
-  deriving DecidableEq, Repr
 
 inductive Design
   | direct                 -- host supplies an e-factor per unit
@@ -142,21 +143,21 @@ inductive Design
   | paired                 -- two outcomes per unit; score is candidate minus baseline
   | assigned               -- one arm per unit with recorded propensity; IPW score
 
-/-- Selection of enrolled units for scoring, decided by the enrollment ticket. -/
+/-- Selection for scoring, decided by the enrollment ticket. -/
 inductive Selection
-  | all
-  | ratio (p : ℚ)          -- 0 < p ≤ 1; selected iff ticket < p · 2^53
+  | all                    -- every enrolled unit is selected
+  | ratio (p : Rat)        -- selected iff ticket < p · 2^53; a valid specification has 0 < p ≤ 1
 
-/-- Assignment policy for comparative designs. The floor keeps every propensity inside
-    [floor, 1 - floor], which the inverse-propensity weights require. -/
+/-- Assignment policy for comparative designs. The recorded propensity is always on the
+    ticket grid: the least k / 2^53 at or above the policy's value, kept strictly inside (0, 1). -/
 inductive Allocation
-  | fixed (candidate : ℚ)
-  | adaptive (floor : ℚ)
+  | fixed (candidate : Rat)
+  | adaptive (floor : Rat) -- the propensity follows the evidence inside [floor, 1 - floor]
 
-/-- What an exclusion rule may read; the host's rule has a type that enforces the scope. -/
+/-- What an exclusion rule may read; the type of the host's rule enforces the scope. -/
 inductive ExclusionScope
   | enrollment             -- data known at enrollment, before any outcome exists
-  | baselineOutcome        -- the baseline arm's outcome only (paired design)
+  | baselineOutcome        -- the baseline arm's stored clipped score only (paired design)
 
 structure ExclusionRule where
   name  : String
@@ -166,33 +167,38 @@ structure Condition where
   name      : String
   statement : String       -- the finite predicate in the host's words
 
-/-- The stake policy. `constantGrid` is shipped; any predictable policy is admissible. -/
 inductive StakePolicy
-  | constantGrid (exponents : List ℕ)      -- components 2^(-e) for e in the list
-  | predictable (name : String) (digest : Digest)
+  | constantGrid (exponents : List Nat)      -- one component 2^(-e) per exponent
+  | predictable (name : String) (digest : Digest)  -- rules supplied in-process at registration
 
 structure StudySpec where
   design        : Design
-  bound         : ℚ                        -- scores are clipped to [-bound, bound]; unused by `direct`
-  margin        : ℚ                        -- null: conditional mean of the clipped score ≤ margin
-  alpha         : ℚ                        -- 0 < alpha < 1; rejection threshold is 1 / alpha
-  minAdmitted   : ℕ                        -- rejection allowed only from this prefix length
-  maxAdmitted   : ℕ                        -- the study is exhausted at this prefix length
+  bound         : Rat                      -- scores are clipped to [-bound, bound]; unused by direct
+  margin        : Rat                      -- null: conditional mean of the clipped score ≤ margin
+  alpha         : Rat                      -- 0 < alpha < 1; the rejection threshold is 1 / alpha
+  minAdmitted   : Nat                      -- rejection allowed only from this prefix length
+  maxAdmitted   : Nat                      -- the study is exhausted at this prefix length
   stakes        : StakePolicy
   selection     : Selection
-  allocation    : Option Allocation        -- required by `assigned`, optional for `paired`
+  allocation    : Option Allocation        -- required by assigned, optional for paired
   exclusions    : List ExclusionRule
   conditions    : List Condition
   scoreDigest   : Digest                   -- identity of the host's score or e-factor function
   budgetAccount : Option AccountId
 
+/-- Well-formedness the registrar checks; `validate_ok_iff_valid` proves the decidable
+    checker equivalent to it. Every theorem below assumes it. -/
 structure StudySpec.Valid (s : StudySpec) : Prop where
-  alpha      : 0 < s.alpha ∧ s.alpha < 1
-  bound      : s.design = .direct ∨ (0 < s.bound ∧ 0 ≤ s.margin ∧ s.margin < s.bound)
-  window     : 0 < s.minAdmitted ∧ s.minAdmitted ≤ s.maxAdmitted
-  allocation : s.design = .assigned → s.allocation.isSome
-  floor      : ∀ f, s.allocation = some (.adaptive f) → 0 < f ∧ f < 1 / 2
-  names      : (s.conditions.map Condition.name).Nodup ∧ (s.exclusions.map ExclusionRule.name).Nodup
+  alpha             : 0 < s.alpha ∧ s.alpha < 1
+  bound             : s.design = .direct ∨ (0 < s.bound ∧ 0 ≤ s.margin ∧ s.margin < s.bound)
+  window            : 0 < s.minAdmitted ∧ s.minAdmitted ≤ s.maxAdmitted
+  allocation        : s.design = .assigned → s.allocation.isSome
+  floor             : ∀ f, s.allocation = some (.adaptive f) → 0 < f ∧ f < 1 / 2
+  names             : (s.conditions.map Condition.name).Nodup ∧ (s.exclusions.map ExclusionRule.name).Nodup
+  fixed             : ∀ c, s.allocation = some (.fixed c) → 0 < c ∧ c < 1
+  selection         : ∀ p, s.selection = .ratio p → 0 < p ∧ p ≤ 1
+  stakes            : ∀ exponents, s.stakes = .constantGrid exponents → exponents ≠ []
+  assignedSelection : s.design = .assigned → s.selection = .all
 \end{lstlisting}
 
 \subsection{What the host supplies}
@@ -201,23 +207,24 @@ structure StudySpec.Valid (s : StudySpec) : Prop where
 /-- The host's valuation of outcomes. `Outcome` is opaque to the runtime. -/
 structure Valuation (Outcome : Type) where
   digest : Digest
-  /-- For `scored`, `paired` and `assigned`: a rational score of one outcome.
-      For `direct`: a nonnegative e-factor. -/
-  value : Outcome → ℚ
-  /-- Exclusions by scope. The candidate outcome is not an argument of either function,
-      so the declared scope is enforced by the type. -/
+  /-- For scored, paired and assigned: a rational score of one outcome. For direct: a
+      nonnegative e-factor. -/
+  value : Outcome → Rat
+  /-- Exclusions by scope. The candidate outcome is not an argument of either function.
+      The baseline rule reads the stored clipped score, since outcomes never cross the
+      runtime boundary. -/
   excludeAtEnrollment : EnrollmentData → Option String
-  excludeByBaseline   : Outcome → Option String
+  excludeByBaseline   : Rat → Option String
 
-/-- Positive favours the candidate. -/
-def pairedScore (v : Valuation O) (baseline candidate : O) : ℚ :=
-  v.value candidate - v.value baseline
+/-- A predictable stake policy, bound at registration like the valuation. -/
+structure StakeRule where
+  digest     : Digest
+  components : List (List Input → Rat)   -- each: the stake of a step from the prefix before it
 
-/-- The host's entropy. Tickets are integers in [0, 2^53), drawn and stored at enrollment. -/
+/-- The host's entropy. Tickets are integers in [0, 2^53), drawn fresh at enrollment. -/
 class TicketSource (m : Type → Type) where
   draw : m Ticket
 
-/-- Verdicts on the registered conditions, supplied per evaluation and stored verbatim. -/
 structure Verdict where
   name         : String
   holds        : Bool
@@ -227,13 +234,20 @@ structure Verdict where
 \subsection{What the library returns}
 
 \begin{lstlisting}[language=Lean]
+/-- The per-unit input the runtime builds for an admitted unit. -/
+inductive Input
+  | direct (e : Rat)                        -- the host's e-factor
+  | scored (d : Rat)                        -- the clipped score
+  | paired (d : Rat)                        -- the clipped score, candidate minus baseline
+  | assigned (arm : Arm) (p : Rat) (d : Rat) -- observed arm, recorded propensity, clipped score
+
 structure Enrollment where
-  ordinal    : ℕ
+  ordinal    : Nat                          -- dense from 0
   unit       : UnitId
   ticket     : Ticket
   selected   : Bool
-  arm        : Option Arm            -- comparative designs only
-  propensity : Option ℚ              -- probability of `candidate` at enrollment
+  arm        : Option Arm                   -- comparative designs only
+  propensity : Option Rat                   -- probability of candidate, on the ticket grid
 
 inductive Decision
   | continue
@@ -242,140 +256,292 @@ inductive Decision
   | exhausted
 
 structure Evaluation where
-  prefixLength : ℕ
-  prefixDigest : Digest
-  components   : List ℚ              -- exact wealth per stake component
-  evidence     : ℚ                   -- mean of the components
-  verdicts     : List Verdict
-  decision     : Decision
+  id            : EvaluationId
+  prefixLength  : Nat
+  prefixDigest  : Digest
+  components    : List Rat                  -- exact wealth per component
+  evidence      : Rat                       -- mean of the components
+  verdicts      : List Verdict
+  decision      : Decision
+  runtimeDigest : Digest                    -- identity of the library build
 
-/-- The runtime. `m` is the host's effect monad; persistence sits behind `Store`. -/
+structure StudyView where
+  study       : Study
+  enrollments : List Enrollment
+  scores      : List Score
+  admissions  : List Admission
+  exclusions  : List Exclusion
+  evaluations : List Evaluation
+
 class Runtime (m : Type → Type) [Monad m] where
   register : StudySpec → m StudyId
   enroll   : StudyId → UnitId → EnrollmentData → m Enrollment
-  score    : StudyId → UnitId → Option Arm → ℚ → m Unit     -- clipped on entry for score designs
-  admit    : StudyId → UnitId → m (Option String)           -- none if admitted, else the rule
+  score    : StudyId → UnitId → Option Arm → Rat → m Unit  -- clipped on entry for score designs
+  admit    : StudyId → UnitId → m (Option String)          -- none if admitted, else the rule
   evaluate : StudyId → List Verdict → m Evaluation
-  resume   : StudyId → m Evaluation
-  read     : StudyId → m Study
+  resume   : StudyId → m Evaluation   -- the stored evaluation of the current prefix, or a rebuild
+  read     : StudyId → m StudyView
 \end{lstlisting}
+
+A rebuilt evaluation from \texttt{resume} carries the terminal decision when the study is
+terminal and \texttt{continue} otherwise; decisions are made only by \texttt{evaluate} with the
+host's verdicts.
 
 \section{Core mathematics}
 
 \begin{lstlisting}[language=Lean]
-def clip (bound x : ℚ) : ℚ := max (-bound) (min bound x)
+def clip (bound x : Rat) : Rat := max (-bound) (min bound x)
 
-/-- The betting e-factor for one unit at stake fraction λ ∈ [0, 1].
-    Nonnegative whenever |d| ≤ bound and 0 ≤ margin < bound. -/
-def betFactor (bound margin λ d : ℚ) : ℚ :=
-  1 + λ * (clip bound d - margin) / (bound + margin)
+/-- One betting factor at stake fraction `stake` in [0, 1]. -/
+def betFactor (bound margin stake d : Rat) : Rat :=
+  1 + stake * (clip bound d - margin) / (bound + margin)
 
-/-- The e-factor of one admitted unit under each design. -/
-def efactor (s : StudySpec) (λ : ℚ) : Input → ℚ
-  | .direct e          => e
-  | .scored d          => betFactor s.bound s.margin λ d
-  | .paired d          => betFactor s.bound s.margin λ d
-  | .assigned arm p d  => betFactor s.bound s.margin λ (ipwScore s.bound arm p d)
+/-- The inverse-propensity-weighted score: positive favours the candidate, and its mean over
+    the arm draw is the candidate's clipped score minus the baseline's. -/
+def ipwScore (bound : Rat) : Arm → Rat → Rat → Rat
+  | .candidate, p, d => clip bound d / p
+  | .baseline,  p, d => -(clip bound d) / (1 - p)
 
-def componentWealth (s : StudySpec) (λ : ℚ) (pre : List Input) : ℚ :=
-  (pre.map (efactor s λ)).prod
+/-- The e-factor of one admitted unit. The assigned case bets against the range of the
+    weighted score, `bound / min p (1 - p)`, so the weighted score enters unclipped;
+    betting against `bound` alone is not an e-factor (`betFactor_ipwScore_counterexample`). -/
+def efactor (bound margin stake : Rat) : Input → Rat
+  | .direct e         => e
+  | .scored d         => betFactor bound margin stake d
+  | .paired d         => betFactor bound margin stake d
+  | .assigned arm p d => betFactor (bound / min p (1 - p)) margin stake (ipwScore bound arm p d)
 
-def evidence (s : StudySpec) (λs : List ℚ) (pre : List Input) : ℚ :=
-  (λs.map (fun λ => componentWealth s λ pre)).sum / λs.length
+/-- Per-step stakes: the wealth of one component under a rule reading the prefix before each step. -/
+def componentWealthWith (bound margin : Rat) (rule : List Input → Rat) (pre : List Input) : Rat
+def evidenceWith (bound margin : Rat) (rules : List (List Input → Rat)) (pre : List Input) : Rat
 
-def decide (s : StudySpec) (n : ℕ) (e : ℚ) (v : List Verdict) : Decision :=
-  if s.minAdmitted ≤ n ∧ 1 / s.alpha ≤ e then
+/-- Constant stakes are the special case. -/
+def componentWealth (bound margin stake : Rat) (pre : List Input) : Rat :=
+  (pre.map (efactor bound margin stake)).prod
+def evidence (bound margin : Rat) (stakes : List Rat) (pre : List Input) : Rat :=
+  (stakes.map (fun stake => componentWealth bound margin stake pre)).sum / stakes.length
+
+theorem evidenceWith_const (bound margin : Rat) (stakes : List Rat) (pre : List Input) :
+    evidenceWith bound margin (stakes.map fun stake => fun _ => stake) pre =
+      evidence bound margin stakes pre
+
+def decide (minAdmitted maxAdmitted : Nat) (alpha : Rat) (n : Nat) (e : Rat)
+    (v : List Verdict) : Decision :=
+  if minAdmitted ≤ n ∧ 1 / alpha ≤ e then
     match v.filter (fun x => !x.holds) with
     | []      => .rejectNull
     | failing => .vetoed (failing.map Verdict.name)
-  else if s.maxAdmitted ≤ n then .exhausted
+  else if maxAdmitted ≤ n then .exhausted
   else .continue
 
-theorem betFactor_nonneg (h : 0 ≤ margin ∧ margin < bound) (hλ : 0 ≤ λ ∧ λ ≤ 1) (d : ℚ) :
-    0 ≤ betFactor bound margin λ d
+theorem betFactor_nonneg {bound margin stake : Rat} (h : 0 ≤ margin ∧ margin < bound)
+    (hs : 0 ≤ stake ∧ stake ≤ 1) (d : Rat) : 0 ≤ betFactor bound margin stake d
 
-theorem componentWealth_append (s) (λ) (pre : List Input) (x : Input) :
-    componentWealth s λ (pre ++ [x]) = componentWealth s λ pre * efactor s λ x
+theorem componentWealth_append (bound margin stake : Rat) (pre : List Input) (x : Input) :
+    componentWealth bound margin stake (pre ++ [x]) =
+      componentWealth bound margin stake pre * efactor bound margin stake x
 
-/-- The null for e-factor sequences: conditional expectation given the past is at most one. -/
-def EFactorNull (μ : Measure Ω) (F : Filtration ℕ mΩ) (E : ℕ → Ω → ℚ) : Prop :=
-  ∀ n, ∀ᵐ ω ∂μ, (μ[fun ω => (E (n + 1) ω : ℝ) | F n]) ω ≤ 1
+theorem evidence_append (bound margin : Rat) (stakes : List Rat) (pre : List Input) (x : Input) :
+    evidence bound margin stakes (pre ++ [x]) =
+      (stakes.map (fun stake => componentWealth bound margin stake pre *
+        efactor bound margin stake x)).sum / stakes.length
 
-/-- The null for score designs: conditional mean of the clipped score is at most the margin. -/
-def ScoreNull (μ : Measure Ω) (F : Filtration ℕ mΩ) (s : StudySpec) (D : ℕ → Ω → ℚ) : Prop :=
-  ∀ n, ∀ᵐ ω ∂μ, (μ[fun ω => (clip s.bound (D (n + 1) ω) : ℝ) | F n]) ω ≤ s.margin
+theorem rejectNull_implies_verdicts (minAdmitted maxAdmitted : Nat) (alpha : Rat) (n : Nat)
+    (e : Rat) (v : List Verdict) :
+    decide minAdmitted maxAdmitted alpha n e v = .rejectNull → ∀ x ∈ v, x.holds = true
 
-/-- Under the score null, every admissible predictable stake yields an e-factor. -/
-theorem betFactor_efactorNull (hs : s.Valid) (hnull : ScoreNull μ F s D)
-    (hλ : ∀ n, Measurable[F n] (Λ n) ∧ ∀ ω, 0 ≤ Λ n ω ∧ Λ n ω ≤ 1) :
-    EFactorNull μ F (fun n ω => betFactor s.bound s.margin (Λ (n - 1) ω) (D n ω))
+theorem rejectNull_implies_window (minAdmitted maxAdmitted : Nat) (alpha : Rat) (n : Nat)
+    (e : Rat) (v : List Verdict) :
+    decide minAdmitted maxAdmitted alpha n e v = .rejectNull → minAdmitted ≤ n ∧ 1 / alpha ≤ e
 
-theorem product_supermartingale (hE : Adapted F (fun n ω => (E n ω : ℝ)))
-    (hnn : ∀ n ω, 0 ≤ E n ω) (hnull : EFactorNull μ F E) :
-    Supermartingale (fun n ω => (∏ i in Finset.range n, (E (i + 1) ω : ℝ))) F μ
+theorem decide_exhausted_iff (minAdmitted maxAdmitted : Nat) (alpha : Rat) (n : Nat) (e : Rat)
+    (v : List Verdict) :
+    decide minAdmitted maxAdmitted alpha n e v = .exhausted ↔
+      ¬ (minAdmitted ≤ n ∧ 1 / alpha ≤ e) ∧ maxAdmitted ≤ n
 
-theorem mixture_supermartingale (h : ∀ λ ∈ λs, Supermartingale (W λ) F μ) (hne : λs ≠ []) :
-    Supermartingale (fun n ω => (λs.map (fun λ => W λ n ω)).sum / λs.length) F μ
+theorem selection_deterministic (s : StudySpec) (t : Ticket) :
+    selected s t = match s.selection with
+      | .all => true
+      | .ratio p => Decidable.decide ((t.value : Rat) < p * 2 ^ 53)
 
-theorem ville {X : ℕ → Ω → ℝ} (hX : Supermartingale X F μ) (h0 : ∀ ω, X 0 ω = 1)
-    (hnn : ∀ n ω, 0 ≤ X n ω) {a : ℝ} (ha : 0 < a) :
-    μ {ω | ∃ n, a ≤ X n ω} ≤ ENNReal.ofReal (1 / a)
+theorem allocation_within_floor {s : StudySpec} {f : Rat} (hs : s.Valid)
+    (h : s.allocation = some (.adaptive f)) (e : Rat) :
+    f ≤ propensity s e ∧ propensity s e ≤ 1 - f
 
-/-- Anytime Type I control: under the null, rejecting at any time has probability at most α. -/
-theorem anytime_typeI_le (hs : s.Valid) (hnull : EFactorNull μ F (efactorSeq s Λ D)) :
-    μ {ω | ∃ n, decide s n (evidence s (Λ n ω) (prefix D n ω)) (verdicts n ω) = .rejectNull}
-      ≤ ENNReal.ofReal s.alpha
-
-/-- Power: with conditional drift δ > margin and bounded scores, the expected first crossing
-    index is bounded by a Wald-type expression in δ, margin, bound and α. -/
-theorem crossingIndex_expectation_le (hdrift : ∀ n, ∀ᵐ ω ∂μ,
-      δ ≤ (μ[fun ω => (clip s.bound (D (n + 1) ω) : ℝ) | F n]) ω) (hδ : s.margin < δ) :
-    μ[crossingIndex s D] ≤ waldBound s δ
-
-/-- Exhaustion: with drift δ the probability of no crossing by the maximum is exponentially
-    small in the maximum (Azuma-Hoeffding on the log-wealth increments). -/
-theorem notCrossed_by_max_le (hdrift : ...) (hδ : s.margin < δ) :
-    μ {ω | ∀ n ≤ s.maxAdmitted, evidence s (Λ n ω) (prefix D n ω) < 1 / s.alpha}
-      ≤ ENNReal.ofReal (Real.exp (-(azumaExponent s δ) * s.maxAdmitted))
-
-/-- Error budget: across the studies charged to one account, the expected number of false
-    rejections is at most the sum of their α. -/
-theorem expected_falseRejections_le (studies : List StudySpec)
-    (hnull : ∀ i, NullHolds i → EFactorNull μ (F i) (E i)) :
-    μ[falseRejectionCount studies] ≤ ∑ i, ((studies.get i).alpha : ℝ)
-
-/-- Exogeneity: the arm at step n+1 is the registered function of the propensity and ticket
-    recorded at step n, both of which are F n measurable. -/
-def AssignmentExogenous (F : Filtration ℕ mΩ) (A : ℕ → Ω → Arm) (P : ℕ → Ω → ℚ)
-    (T : ℕ → Ω → Ticket) : Prop :=
-  ∀ n, Measurable[F n] (P n) ∧ Measurable[F n] (T n) ∧ A (n + 1) = fun ω => armOf (P n ω) (T n ω)
-
-theorem ipw_efactorNull (hex : AssignmentExogenous F A P T) (hfloor : ∀ n ω, f ≤ P n ω ∧ P n ω ≤ 1 - f)
-    (hnull : CounterfactualNull μ F s D) :
-    EFactorNull μ F (fun n ω => betFactor s.bound s.margin (Λ (n - 1) ω) (ipwScore s.bound (A n ω) (P (n - 1) ω) (D n ω)))
-
-theorem allocation_within_floor (h : s.allocation = some (.adaptive f)) (state) :
-    f ≤ propensity s state ∧ propensity s state ≤ 1 - f
+theorem armOf_ticket_bound (k : Nat) (t : Ticket) :
+    armOf (k / 2 ^ 53) t = .candidate ↔ t.value < k
 
 end Savi
 \end{lstlisting}
 
+\section{Theory}
+
+Processes are real-valued: the rational functions of the core enter through the cast to the
+reals. Every hypothesis on a conditional expectation or a distribution is a modeling
+assumption that stored data cannot check. The nulls are structures rather than bare
+inequalities because Mathlib's conditional expectation is zero on a non-integrable function,
+which would make the bare inequality vacuous: nonnegativity and measurability at admission are
+what the supermartingale needs, and boundedness is what makes the wealth integrable.
+
+\begin{lstlisting}[language=Lean]
+namespace Savi
+
+structure EFactorNull (μ : Measure Ω) (F : Filtration ℕ mΩ) (E : ℕ → Ω → ℝ) : Prop where
+  nonneg             : ∀ n ω, 0 ≤ E (n + 1) ω
+  bounded            : ∀ n, ∃ C : ℝ, ∀ ω, E (n + 1) ω ≤ C
+  stronglyMeasurable : ∀ n, StronglyMeasurable[F (n + 1)] (E (n + 1))
+  null               : ∀ n, μ[E (n + 1) | F n] ≤ᵐ[μ] fun _ => (1 : ℝ)
+
+structure ScoreNull (μ : Measure Ω) (F : Filtration ℕ mΩ) (s : StudySpec) (D : ℕ → Ω → ℚ) :
+    Prop where
+  measurable : ∀ n, Measurable[F (n + 1)] (D (n + 1))
+  null : ∀ n, μ[fun ω => ((clip s.bound (D (n + 1) ω) : ℚ) : ℝ) | F n] ≤ᵐ[μ]
+    fun _ => (s.margin : ℝ)
+
+/-- Over both arms' scores of every unit; only the observed arm's is ever stored. -/
+structure CounterfactualNull (μ : Measure Ω) (F : Filtration ℕ mΩ) (s : StudySpec)
+    (Yc Yb : ℕ → Ω → ℚ) : Prop where
+  candidate_measurable : ∀ n, Measurable[F (n + 1)] (Yc (n + 1))
+  baseline_measurable  : ∀ n, Measurable[F (n + 1)] (Yb (n + 1))
+  null : ∀ n, μ[fun ω => ((clip s.bound (Yc (n + 1) ω) - clip s.bound (Yb (n + 1) ω) : ℚ) : ℝ)
+    | F n] ≤ᵐ[μ] fun _ => (s.margin : ℝ)
+
+/-- The propensity is known before the unit, the arm is known with it, and given the past
+    together with both arms' scores of the unit the candidate is assigned with conditional
+    probability equal to the recorded propensity. -/
+structure AssignmentExogenous (μ : Measure Ω) (F : Filtration ℕ mΩ) (A : ℕ → Ω → Arm)
+    (P : ℕ → Ω → ℚ) (Yc Yb : ℕ → Ω → ℚ) : Prop where
+  propensity_measurable : ∀ n, Measurable[F n] (P n)
+  arm_measurable        : ∀ n, Measurable[F (n + 1)] (A (n + 1))
+  exogenous : ∀ n, μ[candidateIndicator A (n + 1) | pastAndScores F Yc Yb n] =ᵐ[μ]
+    fun ω => (P n ω : ℝ)
+
+/-- The ticket source: each ticket uniform on the grid and independent of the past and of
+    the unit's scores. This is what the runtime's ticket draw is required to deliver. -/
+structure UniformTickets (μ : Measure Ω) (F : Filtration ℕ mΩ) (T : ℕ → Ω → Ticket)
+    (Yc Yb : ℕ → Ω → ℚ) : Prop where
+  measurable : ∀ n, Measurable (T n)
+  uniform    : ∀ n, ∀ k ≤ Ticket.space, μ.real {ω | (T n ω).value < k} = (k : ℝ) / 2 ^ 53
+  indep      : ∀ n, Indep (MeasurableSpace.comap (T n) inferInstance) (pastAndScores F Yc Yb n) μ
+
+theorem betFactor_efactorNull {μ : Measure Ω} [IsFiniteMeasure μ] {F : Filtration ℕ mΩ}
+    {s : StudySpec} (hs : s.Valid) (hdesign : s.design ≠ .direct)
+    {D : ℕ → Ω → ℚ} (hnull : ScoreNull μ F s D)
+    {Λ : ℕ → Ω → ℚ} (hΛ : ∀ n, Measurable[F n] (Λ n) ∧ ∀ ω, 0 ≤ Λ n ω ∧ Λ n ω ≤ 1) :
+    EFactorNull μ F (efactorSeq s Λ D)
+
+theorem product_supermartingale {μ : Measure Ω} [IsFiniteMeasure μ] {F : Filtration ℕ mΩ}
+    {E : ℕ → Ω → ℝ} (hnull : EFactorNull μ F E) :
+    Supermartingale (fun n ω => ∏ i ∈ Finset.range n, E (i + 1) ω) F μ
+
+theorem mixture_supermartingale {μ : Measure Ω} {F : Filtration ℕ mΩ}
+    {stakes : List ℚ} {W : ℚ → ℕ → Ω → ℝ}
+    (h : ∀ stake ∈ stakes, Supermartingale (W stake) F μ) :
+    Supermartingale (fun n ω => (stakes.map fun stake => W stake n ω).sum / stakes.length) F μ
+
+theorem ville {μ : Measure Ω} [IsProbabilityMeasure μ] {F : Filtration ℕ mΩ}
+    {X : ℕ → Ω → ℝ} (hX : Supermartingale X F μ) (h0 : ∀ ω, X 0 ω = 1)
+    (hnn : ∀ n ω, 0 ≤ X n ω) {a : ℝ} (ha : 0 < a) :
+    μ {ω | ∃ n, a ≤ X n ω} ≤ ENNReal.ofReal (1 / a)
+
+/-- Anytime Type I control over any input process, hence over every design's accepted prefix
+    as the runtime stores it. -/
+theorem anytime_typeI_le {μ : Measure Ω} [IsProbabilityMeasure μ] {F : Filtration ℕ mΩ}
+    {s : StudySpec} (hs : s.Valid) {X : ℕ → Ω → Input}
+    (hnull : ∀ stake ∈ s.stakes.components,
+      EFactorNull μ F (efactorSeqOf s (fun _ _ => stake) X))
+    (verdicts : ℕ → Ω → List Verdict) :
+    μ {ω | ∃ n, s.decide n (s.evidence s.stakes.components (prefixOf X n ω)) (verdicts n ω)
+        = .rejectNull} ≤ ENNReal.ofReal s.alpha
+
+theorem ipw_efactorNull {μ : Measure Ω} [IsFiniteMeasure μ] {F : Filtration ℕ mΩ}
+    {s : StudySpec} (hs : s.Valid) (hdesign : s.design = .assigned)
+    {A : ℕ → Ω → Arm} {P : ℕ → Ω → ℚ} {Yc Yb : ℕ → Ω → ℚ}
+    (hex : AssignmentExogenous μ F A P Yc Yb)
+    {f : ℚ} (hf : 0 < f) (hfloor : ∀ n ω, f ≤ P n ω ∧ P n ω ≤ 1 - f)
+    (hnull : CounterfactualNull μ F s Yc Yb)
+    {Λ : ℕ → Ω → ℚ} (hΛ : ∀ n, Measurable[F n] (Λ n) ∧ ∀ ω, 0 ≤ Λ n ω ∧ Λ n ω ≤ 1) :
+    EFactorNull μ F (assignedEfactorSeq s Λ A P (observedScore A Yc Yb))
+
+/-- The bridge from stored data to exogeneity: propensities on the ticket grid, tickets fresh
+    and uniform, arms the registered function of both. -/
+theorem AssignmentExogenous_of_uniformTickets {μ : Measure Ω} [IsProbabilityMeasure μ]
+    {F : Filtration ℕ mΩ} {T : ℕ → Ω → Ticket} {Yc Yb : ℕ → Ω → ℚ}
+    (hT : UniformTickets μ F T Yc Yb)
+    (hc : ∀ n, Measurable (Yc (n + 1))) (hb : ∀ n, Measurable (Yb (n + 1)))
+    {P : ℕ → Ω → ℚ} (hP : ∀ n, Measurable[F n] (P n))
+    (hgrid : ∀ n ω, ∃ k : ℕ, k ≤ Ticket.space ∧ P n ω = k / 2 ^ 53)
+    (hTF : ∀ n, Measurable[F (n + 1)] (T n))
+    {A : ℕ → Ω → Arm} (hA : ∀ n ω, A (n + 1) ω = armOf (P n ω) (T n ω)) :
+    AssignmentExogenous μ F A P Yc Yb
+
+/-- Power: for one component with stake at most one half and positive growth rate under
+    conditional drift δ, the expected first crossing index, truncated at the maximum, is
+    bounded by a Wald-type expression. -/
+theorem crossingIndex_expectation_le {μ : Measure Ω} [IsProbabilityMeasure μ]
+    {F : Filtration ℕ mΩ} {s : StudySpec} (hs : s.Valid) (hdesign : s.design ≠ .direct)
+    {D : ℕ → Ω → ℚ} (hD : ∀ n, Measurable[F (n + 1)] (D (n + 1)))
+    {δ : ℝ} (hdrift : ∀ n, (fun _ => δ) ≤ᵐ[μ]
+      μ[fun ω => ((clip s.bound (D (n + 1) ω) : ℚ) : ℝ) | F n])
+    {stake : ℚ} (hstake : stake ∈ s.stakes.components) (hhalf : stake ≤ 1 / 2)
+    (hgrowth : 0 < growthRate s δ stake) :
+    μ[fun ω => (crossingIndex s D ω : ℝ)] ≤ waldBound s δ stake
+
+/-- Exhaustion: when the maximum is large enough for the drift, the probability of no crossing
+    by the maximum is exponentially small in it (Azuma-Hoeffding on the log-wealth increments). -/
+theorem notCrossed_by_max_le {μ : Measure Ω} [IsProbabilityMeasure μ] [StandardBorelSpace Ω]
+    {F : Filtration ℕ mΩ} {s : StudySpec} (hs : s.Valid) (hdesign : s.design ≠ .direct)
+    {D : ℕ → Ω → ℚ} (hD : ∀ n, Measurable[F (n + 1)] (D (n + 1)))
+    {δ : ℝ} (hdrift : ∀ n, (fun _ => δ) ≤ᵐ[μ]
+      μ[fun ω => ((clip s.bound (D (n + 1) ω) : ℚ) : ℝ) | F n])
+    {stake : ℚ} (hstake : stake ∈ s.stakes.components) (hhalf : stake ≤ 1 / 2)
+    (hmax : 2 * Real.log ((s.stakes.components.length : ℝ) / s.alpha) ≤
+      s.maxAdmitted * growthRate s δ stake) :
+    μ {ω | ∀ n ≤ s.maxAdmitted,
+        s.evidence s.stakes.components (prefixInputs D n ω) < 1 / s.alpha}
+      ≤ ENNReal.ofReal (Real.exp (-(azumaExponent s δ stake) * s.maxAdmitted))
+
+/-- Error budget, through a measurable majorant of the false-rejection count. -/
+theorem expected_falseRejections_le {μ : Measure Ω} [IsProbabilityMeasure μ]
+    (studies : List StudySpec) (F : Fin studies.length → Filtration ℕ mΩ)
+    (NullHolds : Fin studies.length → Prop)
+    (X : Fin studies.length → ℕ → Ω → Input) (V : Fin studies.length → ℕ → Ω → List Verdict)
+    (hvalid : ∀ i, (studies.get i).Valid)
+    (hnull : ∀ i, NullHolds i → ∀ stake ∈ (studies.get i).stakes.components,
+      EFactorNull μ (F i) (efactorSeqOf (studies.get i) (fun _ _ => stake) (X i))) :
+    ∃ g : Ω → ENNReal, Measurable g ∧
+      (∀ ω, ENNReal.ofReal (falseRejectionCount studies NullHolds X V ω) ≤ g ω) ∧
+      ∫⁻ ω, g ω ∂μ ≤ ENNReal.ofReal (∑ i, ((studies.get i).alpha : ℝ))
+
+end Savi
+\end{lstlisting}
+
+Here \texttt{growthRate s δ stake} is $\lambda(\delta - m)/(b + m) - \lambda^2$, a lower bound
+on the conditional mean of one log-wealth increment; \texttt{waldBound} and
+\texttt{azumaExponent} are the library's closed forms in the same quantities; and
+\texttt{crossingIndex} is the first prefix length at most the maximum at which the evidence
+reaches the threshold, the maximum when there is none. Variants of the anytime theorem exist
+for the four designs and for stake rules, and of the error budget for stake rules.
+
 \section{Persistence schema}
 
-Ten tables. Rows are appended and never updated, except the study status, which moves
-forward once. Rationals are stored as exact numerator and denominator pairs; tickets are
-integers below $2^{53}$; digests are 32-byte values. Every table after \texttt{studies}
-carries the study identifier. Timestamps appear only where the lifecycle needs them; the
-semantic order of per-unit rows is their ordinal or position.
+Ten tables, exactly as below, under a schema named \texttt{savi}. Rows are appended and never
+updated, except the study status, which moves forward once, and the terminal-evaluation
+reference, which is set once. Rationals are exact numerator and denominator pairs; tickets are
+integers below $2^{53}$; digests are 32-byte values; propensities are stored as pairs but
+always denote a point $k/2^{53}$ of the ticket grid, which a shipped query checks. An
+implementation may realize the closed-set checks as enumerated types and the numeric checks as
+row triggers, as the reference implementation does where its query generator models neither;
+the rule enforced is the same.
 
 \begin{lstlisting}[language=SQL2]
 create table studies (
   id                   uuid primary key,
-  specification        jsonb not null,           -- the registered StudySpec, never updated
+  specification        jsonb not null,            -- the registered StudySpec, never updated
   specification_digest bytea not null,
-  score_digest         bytea not null,           -- identity of the host's value function
+  score_digest         bytea not null,            -- identity of the host's value function
   status               text not null check (status in ('active', 'terminal')),
-  terminal_evaluation  uuid,                     -- set once, when status becomes terminal
+  terminal_evaluation  uuid,                      -- set once, when status becomes terminal
   registered_at        timestamptz not null
 );
 
@@ -397,7 +563,7 @@ create table enrollments (
 create table scores (
   study_id          uuid not null,
   unit_id           text not null,
-  arm               text check (arm in ('baseline', 'candidate')),   -- null except `paired`
+  arm               text check (arm in ('baseline', 'candidate')),   -- null except paired
   value_numerator   numeric not null,            -- the clipped score, or the e-factor
   value_denominator numeric not null check (value_denominator > 0),
   clipped           boolean not null,            -- the stored value differs from the host's
@@ -468,40 +634,38 @@ create table error_budget_charges (
 );
 \end{lstlisting}
 
-\paragraph{What was deliberately left out.}
-Arms are fixed by the design and the specification, so they have no table. Selection is a
-column of enrollment because it is decided by the enrollment ticket. Terminal state is a
-column of the study because it is set once. Resumption has no table because the evaluation
-log already is the chain of digests a restart resumes from. Stake-policy state is not
-persisted because every policy is a function of the accepted prefix and is rebuilt by replay.
-Raw host scores are not persisted because the theorems consume the clipped value; the one
-bit \texttt{clipped} is the only trace that the bound was active. Operational totals that feed
-host conditions stay with the host; the library keeps only the verdict and the digest of what
-the host evaluated.
+\paragraph{What is deliberately left out.}
+Arms are fixed by the design and the specification. Selection is a column of enrollment
+because the enrollment ticket decides it. Terminal state is a column of the study. Resumption
+has no table because the evaluation log is the chain of digests a restart resumes from.
+Stake-rule state is not persisted because every rule is a function of the accepted prefix and
+is rebuilt by replay. Raw host scores are not persisted; one bit records that the bound was
+active. Operational totals that feed host conditions stay with the host.
 
 \section{Invariants and the theorem attached to each}
 
 Two constraints carry the guarantees. Tickets and propensities are written in the enrollment
-row, and a score row cannot exist without its enrollment row, which is the exogeneity the
-inverse-propensity theorems need. Evaluations are keyed by the prefix digest, so the
-incremental cache and a resumed evaluation are provably equal to the full fold, and a
-mismatch forces a rebuild rather than a silent divergence.
+row, a score row cannot exist without its enrollment row, and propensities lie on the ticket
+grid, so the stored equation \texttt{arm = armOf propensity ticket} composes with the
+uniform-ticket assumption to give exogeneity. Evaluations are keyed by the prefix digest, so
+the cache and a resumed evaluation equal the full fold whenever the stored components were
+sound, which the store invariant guarantees and a shipped query checks.
 
-\begingroup\small
-\begin{longtable}{@{}p{0.13\textwidth}p{0.29\textwidth}p{0.19\textwidth}p{0.29\textwidth}@{}}
+\begingroup\footnotesize\urlstyle{tt}
+\begin{longtable}{@{}p{0.12\textwidth}p{0.25\textwidth}p{0.26\textwidth}p{0.27\textwidth}@{}}
 \toprule
 \textbf{table} & \textbf{invariant} & \textbf{enforced by} & \textbf{theorem or hypothesis} \\
 \midrule
 \endhead
-studies & specification immutable; status moves forward once & no update path except status; terminal evaluation set once & \texttt{evaluation\_binds\_spec}; \texttt{terminal\_absorbing} \\
-enrollments & ordinals dense; ticket and propensity recorded at enrollment; arm is the registered function of both & writer order; \texttt{enrollments\_dense} and \texttt{arms\_from\_tickets} queries & \texttt{AssignmentExogenous}, consumed by \texttt{ipw\_efactorNull}; \texttt{allocation\_within\_floor}; \texttt{selection\_deterministic} \\
-scores & one value per unit and arm; value from the registered function; e-factors nonnegative & primary key; \texttt{score\_digest} bound to the study; check on entry & hypothesis \texttt{ValuationFixed} of \texttt{anytime\_typeI\_le}; \texttt{betFactor\_nonneg} \\
-admissions & positions dense; every admitted unit is enrolled and scored & primary key; foreign key; \texttt{admissions\_scored} query & \texttt{acceptedPrefix\_append}; the null is stated on this sequence \\
-exclusions & a unit is admitted or excluded, never both; the rule respects its declared scope & disjoint unique keys; scope enforced by the rule's type & \texttt{admit\_excludes\_disjoint} \\
-evaluations & keyed by prefix digest; evidence is the exact mean of the components & unique index; numeric pairs & \texttt{evidence\_append}; \texttt{evaluate\_cache\_eq}; \texttt{resume\_eq}; \texttt{anytime\_typeI\_le} \\
-evaluation components & one wealth per stake component & primary key & \texttt{componentWealth\_append} \\
-verdicts & rejecting the null requires every registered condition to hold & decision function & \texttt{rejectNull\_implies\_verdicts}; \texttt{rejectNull\_implies\_window} \\
-error budget charges & each study charges its account exactly once & unique study & \texttt{expected\_falseRejections\_le} \\
+studies & specification immutable; status forward once; digest recorded & no update path except status; trigger; \path{check_specification_digests_recorded} & \path{evaluation_binds_spec}; \path{terminal_absorbing} \\
+enrollments & ordinals dense; ticket and propensity recorded at enrollment; propensity on the grid; arm the registered function of both & writer order; \path{check_enrollments_dense}, \path{check_propensities_on_grid}, \path{check_arms_from_tickets} & \path{arms_from_tickets}, \path{propensities_on_grid}, composed with \path{AssignmentExogenous_of_uniformTickets} into \path{ipw_efactorNull}; \path{allocation_within_floor}; \path{selection_deterministic} \\
+scores & one value per unit and arm; value from the registered function; bounded & unique key; \path{check_valuation_fixed}, \path{check_scores_bounded} & hypothesis of \path{anytime_typeI_le}; \path{betFactor_nonneg} \\
+admissions & positions dense; every admitted unit enrolled and scored & primary key; foreign key; \path{check_admissions_dense}, \path{check_admissions_scored} & \path{acceptedPrefix_append}; the null is stated on this sequence \\
+exclusions & admitted or excluded, never both; rule respects its scope & disjoint keys; \path{check_admitted_not_excluded}; scope by the rule's type & \path{admit_excludes_disjoint} \\
+evaluations & keyed by prefix digest; components sound; decisions absorbing & unique index; \path{check_evaluations_sound}, \path{check_evaluations_absorbing} & \path{evaluate_cache_eq}; \path{resume_eq}; \path{anytime_typeI_le} \\
+evaluation components & one wealth per component & primary key & \path{componentWealth_append} \\
+verdicts & rejection requires every registered condition to hold & decision function & \path{rejectNull_implies_verdicts}; \path{rejectNull_implies_window} \\
+error budget charges & each study charges once; budgets nonnegative and distinct & unique study; \path{check_budgets_nonneg}, \path{check_budgets_distinct} & \path{expected_falseRejections_le} \\
 \bottomrule
 \end{longtable}
 \endgroup
@@ -509,89 +673,101 @@ error budget charges & each study charges its account exactly once & unique stud
 \begin{lstlisting}[language=Lean]
 namespace Savi
 
-theorem evaluation_binds_spec (st : Store) (s : Study) (e : Evaluation)
-    (h : e ∈ st.evaluations s.id) : e.specificationDigest = s.specificationDigest
-
-theorem selection_deterministic (s : StudySpec) (t : Ticket) :
-    selected s t = match s.selection with
-      | .all => true
-      | .ratio p => (t : ℚ) < p * 2 ^ 53
-
-theorem arms_from_tickets (st : Store) (s : Study) (e : Enrollment)
-    (h : e ∈ st.enrollments s.id) (harm : e.arm = some a) (hp : e.propensity = some p) :
-    a = armOf p e.ticket
-
-theorem acceptedPrefix_append (adm : List Admission) (a : Admission) :
+theorem acceptedPrefix_append (adm : List Admission) (a : Admission)
+    (h : ∀ b ∈ adm, b.position ≤ a.position) :
     acceptedPrefix (adm ++ [a]) = acceptedPrefix adm ++ [a]
 
-theorem admit_excludes_disjoint (st : Store) (s : Study) (u : UnitId) :
+/-- Using a cache whose length and digest match returns its components; when those components
+    are the full fold, so is the result. Soundness of stored components is the store invariant. -/
+theorem evaluate_cache_eq (s : StudySpec) (rules : List (List Input → Rat)) (c : Cache)
+    (pre : List Input) (hl : c.prefixLength = pre.length) (hd : c.prefixDigest = digest pre)
+    (hn : c.components.length = rules.length) :
+    evaluateWith c s rules pre = c.components ∧
+      (c.components = s.evaluate rules pre → evaluateWith c s rules pre = s.evaluate rules pre)
+
+theorem resume_eq (s : StudySpec) (rules : List (List Input → Rat)) (e : Evaluation)
+    (pre rest : List Input) (hl : e.prefixLength = pre.length) (hd : e.prefixDigest = digest pre)
+    (hn : e.components.length = rules.length) :
+    continueFrom s rules e pre rest = foldFrom s rules e.components pre rest ∧
+      (e.components = s.evaluate rules pre →
+        continueFrom s rules e pre rest = s.evaluate rules (pre ++ rest))
+
+theorem admit_excludes_disjoint {st : Store} (hst : st.Invariant) (s : Study) (u : UnitId) :
     ¬ (u ∈ (st.admissions s.id).map Admission.unit ∧ u ∈ (st.exclusions s.id).map Exclusion.unit)
 
-theorem evidence_append (s) (λs) (pre : List Input) (x : Input) :
-    evidence s λs (pre ++ [x]) =
-      (λs.map (fun λ => componentWealth s λ pre * efactor s λ x)).sum / λs.length
+theorem arms_from_tickets (st : Store) (s : Study) (e : Enrollment)
+    (h : armsFromTickets st s.id = true) (he : e ∈ st.enrollments s.id) {a : Arm} {p : Rat}
+    (harm : e.arm = some a) (hp : e.propensity = some p) : a = armOf p e.ticket
 
-/-- The cache is indexed by prefix length and digest; when both match, using it equals the
-    full fold over the accepted prefix. -/
-theorem evaluate_cache_eq (s) (c : Cache) (pre : List Input)
-    (hl : c.prefixLength = pre.length) (hd : c.prefixDigest = digest pre) :
-    evaluateWith c s pre = evaluate s pre
+theorem propensities_on_grid (st : Store) (id : StudyId) (e : Enrollment)
+    (h : propensitiesOnGrid st id = true) (he : e ∈ st.enrollments id) {p : Rat}
+    (hp : e.propensity = some p) : ∃ k : Nat, 0 < k ∧ k < 2 ^ 53 ∧ p = k / 2 ^ 53
 
-/-- Continuing from a stored evaluation whose digest matches the drained prefix equals
-    evaluating the whole accepted prefix from scratch. -/
-theorem resume_eq (s) (e : Evaluation) (pre rest : List Input)
-    (hl : e.prefixLength = pre.length) (hd : e.prefixDigest = digest pre) :
-    continueFrom s e rest = evaluate s (pre ++ rest)
+theorem evaluation_binds_spec {st : Store} (hst : st.Invariant) (id : StudyId) (e : Evaluation)
+    (he : e ∈ st.evaluations id) :
+    ∃ s ∈ st.studies, s.id = id ∧ s.specificationDigest = specificationDigest s.specification
 
-theorem rejectNull_implies_verdicts (s) (n e v) :
-    decide s n e v = .rejectNull → ∀ x ∈ v, x.holds = true
-
-theorem rejectNull_implies_window (s) (n e v) :
-    decide s n e v = .rejectNull → s.minAdmitted ≤ n ∧ 1 / s.alpha ≤ e
-
-/-- Every evaluation stored after a terminal one repeats its decision. -/
-theorem terminal_absorbing (st : Store) (s : Study) (e e' : Evaluation)
+theorem terminal_absorbing {st : Store} (hst : st.Invariant) (s : Study) (e e' : Evaluation)
     (he : e ∈ st.evaluations s.id) (he' : e' ∈ st.evaluations s.id)
     (hle : e.prefixLength ≤ e'.prefixLength) (ht : e.decision ≠ .continue) :
     e'.decision = e.decision
 
-/-- Run-checkable hypotheses, each shipped with its query. -/
-def enrollmentsDense (st : Store) (id : StudyId) : Bool :=
-  (st.enrollments id).map Enrollment.ordinal = List.range (st.enrollments id).length
-
-def admissionsScored (st : Store) (s : Study) : Bool :=
-  (st.admissions s.id).all fun a => scoresComplete s.spec.design (st.scores s.id a.unit)
-
-def valuationFixed (st : Store) (s : Study) : Bool :=
-  st.scoreDigest s.id = s.specification.scoreDigest
+/-- The store invariant is preserved by every operation from the initial store
+    (`Store.Invariant.initial`, `Store.Invariant.step`), and each run-checkable predicate
+    follows from it (`enrollmentsDense_of_invariant`, `admissionsScored_of_invariant`,
+    `valuationFixed_of_invariant`, ...); each also ships as a query. -/
 
 end Savi
 \end{lstlisting}
 
 \section{Service surface}
 
-The service exposes the runtime one call per method. Requests and responses carry exact
-rationals as decimal numerator and denominator strings and digests as hexadecimal.
+The seven calls of the runtime, one request and one response type each, encoded as JSON with
+exact rationals as decimal numerator and denominator strings and digests as hexadecimal, with a
+round-trip theorem per request and response and a text form for the bodies. Registration over
+the wire refuses a predictable stake policy, since the wire cannot carry a function; such a
+policy is bound in-process. A malformed body, an unknown study, or a runtime failure answers
+with a typed error. The transport is the consumer's choice; the shipped binding is a separate
+target over the Lean toolchain's HTTP/1.1 server so that a consumer of the encoding alone does
+not link a server.
 
 \begin{itemize}[leftmargin=1.4em]
-  \item \texttt{Register(spec)}: checks \texttt{StudySpec.Valid}, digests the specification, charges the error budget when an account is named, and returns the study identifier.
-  \item \texttt{Enroll(study, unit, data)}: draws the ticket, decides selection, computes the propensity and arm for comparative designs, writes the enrollment row, and returns it.
+  \item \texttt{Register(spec)}: checks validity, digests the specification, charges the error budget when an account is named, and returns the study identifier.
+  \item \texttt{Enroll(study, unit, data)}: draws the ticket, decides selection, computes the grid propensity and arm for comparative designs, writes the enrollment row, and returns it.
   \item \texttt{Score(study, unit, arm, value)}: refuses a value digest other than the study's, clips for score designs, rejects a negative e-factor for the direct design, and writes the row.
   \item \texttt{Admit(study, unit)}: applies the registered exclusion rules by scope, then appends either an admission at the next position or an exclusion with its rule.
-  \item \texttt{Evaluate(study, verdicts)}: folds the accepted prefix through the cache, stores the component wealth, evidence, verdicts and decision, and marks the study terminal when the decision is not \texttt{continue}.
-  \item \texttt{Resume(study)}: restores from the latest evaluation whose digest matches the stored prefix, or rebuilds by replay.
-  \item \texttt{Read(study)}: the specification, enrollments, scores, admissions, exclusions, evaluations and verdicts, for the host and for the shipped queries.
+  \item \texttt{Evaluate(study, verdicts)}: folds the accepted prefix through the cache, stores the components, evidence, verdicts and decision, and marks the study terminal when the decision is not \texttt{continue}.
+  \item \texttt{Resume(study)}: the stored evaluation of the current prefix, or a rebuild by replay that carries no fresh decision.
+  \item \texttt{Read(study)}: the study with its relations.
 \end{itemize}
 
 \section{Non-goals}
 
 The library does not store outcomes, does not compute the host's conditions, does not manage
-what the arms refer to, and does not decide whether the null holds. The null is a named
-modeling assumption at the host boundary. Assignment exogeneity, fixedness of the value
-function, density of ordinals and positions, and completeness of scores before admission are
-guaranteed by the runtime's write order and shipped as run-checkable queries. This split is
-what lets the theorems be stated once and reused across subjects.
+what the arms refer to, and does not decide whether the null holds. The nulls and the ticket
+source are named modeling assumptions at the host boundary. Assignment exogeneity follows from
+them by theorem; fixedness of the value function, density of ordinals and positions,
+propensities on the grid, and completeness of scores before admission are guaranteed by the
+runtime's write order and shipped as run-checkable queries.
 
+\section{Revision notes}\label{sec:revision}
+
+Version 1.0 was written before the implementation. Building the library against it found the
+following defects, each recorded with its reason in the library's deviations file; version 1.1
+states the corrected forms.
+
+\begin{enumerate}[leftmargin=1.6em,itemsep=2pt]
+  \item \textbf{Assigned design.} Betting against the raw bound after inverse-propensity weighting clips the weighted score and is not an e-factor; a named counterexample exists. The bet is now against the weighted score's range, $b/\min(p, 1-p)$.
+  \item \textbf{Predictable stakes.} Evidence took one constant stake per component, so a predictable policy had no evaluation path. Evaluation is now per step over stake rules, with the constant grid the proved special case, rules bound in-process, and the wire refusing them.
+  \item \textbf{Exogeneity.} A ticket measurable before the unit makes the arm predictable and biases the weighting. Exogeneity is now a conditional-probability statement, and a uniform fresh ticket source is the named assumption from which it is proved.
+  \item \textbf{Grid propensities.} The bridge holds exactly only when the recorded propensity is the realized fraction of tickets below the cut, so propensities are quantized to $k/2^{53}$ and a query checks it.
+  \item \textbf{Nulls as structures.} Bare conditional-expectation inequalities are vacuous for non-integrable functions under Mathlib's conditional expectation; the nulls now carry nonnegativity, boundedness, and measurability at admission.
+  \item \textbf{Counterfactual null.} It ranges over both arms' scores of every unit, only one of which is ever stored.
+  \item \textbf{Power and exhaustion.} Both hold per component for a stake at most one half; exhaustion also needs the maximum large enough for the drift, and the crossing index is truncated at the maximum so its expectation exists.
+  \item \textbf{Cache and resumption.} Equality with the full fold is conditional on the stored components being sound, which the store invariant and a shipped query supply.
+  \item \textbf{Error budget.} Stated through a measurable majorant of the false-rejection count.
+  \item \textbf{Undefined names.} \texttt{ipwScore}, \texttt{efactorSeq}, \texttt{prefix}, \texttt{crossingIndex}, \texttt{AccountId}, \texttt{StudyId}, \texttt{UnitId}, \texttt{EnrollmentData}, the stake policy's components, and the exclusion rule reading the baseline's stored clipped score rather than its outcome, are now defined. Validity gained five checks: fixed allocation in $(0,1)$, selection ratio in $(0,1]$, a nonempty grid, and the assigned design selecting every unit.
+\end{enumerate}
 
 \appendix
 \section{References}

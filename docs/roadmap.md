@@ -1,7 +1,9 @@
 # Roadmap
 
-lean-savi implements the specification in [`spec.tex`](spec.tex) in phases.
-Each phase is a checkpoint: `bazel build //...` and `bazel test //...` pass,
+lean-savi implements the specification in [`spec.tex`](spec.tex) in phases;
+the specification is at version 1.1, revised against the finished library so
+that the specification and the implementation agree. Each phase is a
+checkpoint: `bazel build //...` and `bazel test //...` pass,
 every public theorem of the phase is named in an axiom check, and the
 statements the phase had to restate are recorded in
 [`deviations.md`](deviations.md).
@@ -88,3 +90,10 @@ Landed: the final commit of the series.
 
 The consolidated axiom check over the whole facade, the README theorem
 inventory and deviations, the downstream fixture and the changelog.
+
+## Specification 1.1
+
+Landed with the phases: the specification revised against the library, every
+signature in it the implementation's, its revision notes listing the ten
+corrections that building the library found, and the deviations file
+reconciled with it.
