@@ -19,8 +19,6 @@ nothing about any application domain, and no domain is assumed or named.
   canonical serialization and digests. It imports Spec, never Theory.
 - `lean/Savi/Store` holds the PostgreSQL store over `sql/migrations` and
   `sql/queries`. It imports Runtime.
-- `lean/Savi/Service` holds the request and response encoding and the
-  transport binding. It imports Runtime and Store.
 - `sql/migrations` and `sql/queries` hold the persistence schema and the
   checked queries the store generates its database library from.
 - `lean/Test/` holds cross-package tests and fixtures. Code used only by tests
@@ -85,7 +83,7 @@ interrupted review rounds.
 
 `bazel test //...` covers, for each layer, its unit tests, its
 `lean_assurance_test` and its axiom check, the live PostgreSQL tests of the
-store, the loopback test of the service binding, and the consolidated
+store, and the consolidated checks
 `//lean:savi_assurance` and `//lean/Test:facade_axioms_test` over the facade.
 A new public theorem is added to its layer's assurance list, its layer's
 axiom check and the facade check.

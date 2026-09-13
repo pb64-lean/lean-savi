@@ -9,7 +9,6 @@ lean_library(
     deps = [
         "//lean/Savi/Core:core",
         "//lean/Savi/Runtime:runtime",
-        "//lean/Savi/Service:service",
         "//lean/Savi/Spec:spec",
         "//lean/Savi/Store:store",
         "//lean/Savi/Theory:theory",
@@ -126,4 +125,3 @@ lean_assurance_test(
     ],
     deps = [":savi"],
 )
-

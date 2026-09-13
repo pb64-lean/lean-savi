@@ -25,8 +25,6 @@ import Savi.Store.Load
 import Savi.Store.Write
 import Savi.Store.Postgres
 import Savi.Store.Check
-import Savi.Service.Encoding
-import Savi.Service.Calls
 import Savi.Theory.Basic
 import Savi.Theory.Tickets
 import Savi.Theory.EFactor

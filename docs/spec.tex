@@ -49,7 +49,7 @@
 
 \title{\textbf{lean-savi}\\[4pt]\large Specification of a generic runtime for safe anytime-valid inference}
 \author{}
-\date{Version 1.1, September 11, 2026}
+\date{Version 1.2, September 13, 2026}
 
 
 \begin{document}
@@ -57,13 +57,13 @@
 
 \begin{abstract}
 \noindent
-\texttt{lean-savi} is a Lean 4 library and service that owns the sequential-evidence side of a
+\texttt{lean-savi} is a Lean 4 library that owns the sequential-evidence side of a
 study while knowing nothing about the subject of the study. Its unit of work is an e-process:
 a nonnegative product of e-factors, evaluated on an accepted prefix of admitted units, with an
 anytime-valid stopping rule, pre-registered external conditions, and an error budget shared
 across studies. Bounded-score betting with predictable stakes and two-arm comparative designs
 are layers that produce e-factors; the subject supplies outcomes and a score function and
-nothing else. Version 1.1 is revised against the implementation: every signature below is the
+nothing else. Version 1.2 is revised against the implementation: every signature below is the
 library's, compiles, and carries the stated theorem with no axiom beyond \texttt{propext},
 \texttt{Classical.choice} and \texttt{Quot.sound}. Section~\ref{sec:revision} lists what changed
 from version 1.0 and why. Appendix~A lists the references that fix the definitions used here.
@@ -720,21 +720,18 @@ theorem terminal_absorbing {st : Store} (hst : st.Invariant) (s : Study) (e e' :
 end Savi
 \end{lstlisting}
 
-\section{Service surface}
+\section{Runtime interface}
 
-The seven calls of the runtime, one request and one response type each, encoded as JSON with
-exact rationals as decimal numerator and denominator strings and digests as hexadecimal, with a
-round-trip theorem per request and response and a text form for the bodies. Registration over
-the wire refuses a predictable stake policy, since the wire cannot carry a function; such a
-policy is bound in-process. A malformed body, an unknown study, or a runtime failure answers
-with a typed error. The transport is the consumer's choice; the shipped binding is a separate
-target over the Lean toolchain's HTTP/1.1 server so that a consumer of the encoding alone does
-not link a server.
+A Lean application calls the seven operations of \texttt{Savi.Runtime} directly, using
+\texttt{Savi.InMemory} or \texttt{Savi.Store.Postgres}. Arguments and results are Lean values,
+with exact rationals and typed refusals. The host supplies the valuation, predictable stake
+rules when named by the specification, and the ticket source. These bindings and the runtime
+execute within the same application.
 
 \begin{itemize}[leftmargin=1.4em]
   \item \texttt{Register(spec)}: checks validity, digests the specification, charges the error budget when an account is named, and returns the study identifier.
   \item \texttt{Enroll(study, unit, data)}: draws the ticket, decides selection, computes the grid propensity and arm for comparative designs, writes the enrollment row, and returns it.
-  \item \texttt{Score(study, unit, arm, value)}: refuses a value digest other than the study's, clips for score designs, rejects a negative e-factor for the direct design, and writes the row.
+  \item \texttt{Score(study, unit, arm, value)}: checks that the host's valuation digest matches the study's, clips for score designs, rejects a negative e-factor for the direct design, and writes the row.
   \item \texttt{Admit(study, unit)}: applies the registered exclusion rules by scope, then appends either an admission at the next position or an exclusion with its rule.
   \item \texttt{Evaluate(study, verdicts)}: folds the accepted prefix through the cache, stores the components, evidence, verdicts and decision, and marks the study terminal when the decision is not \texttt{continue}.
   \item \texttt{Resume(study)}: the stored evaluation of the current prefix, or a rebuild by replay that carries no fresh decision.
@@ -754,11 +751,12 @@ runtime's write order and shipped as run-checkable queries.
 
 Version 1.0 was written before the implementation. Building the library against it found the
 following defects, each recorded with its reason in the library's deviations file; version 1.1
-states the corrected forms.
+states the corrected forms. Version 1.2 specifies direct integration through the runtime
+interface in section 8.
 
 \begin{enumerate}[leftmargin=1.6em,itemsep=2pt]
   \item \textbf{Assigned design.} Betting against the raw bound after inverse-propensity weighting clips the weighted score and is not an e-factor; a named counterexample exists. The bet is now against the weighted score's range, $b/\min(p, 1-p)$.
-  \item \textbf{Predictable stakes.} Evidence took one constant stake per component, so a predictable policy had no evaluation path. Evaluation is now per step over stake rules, with the constant grid the proved special case, rules bound in-process, and the wire refusing them.
+  \item \textbf{Predictable stakes.} Evidence took one constant stake per component, so a predictable policy had no evaluation path. Evaluation is now per step over stake rules, with the constant grid the proved special case and rules bound in-process.
   \item \textbf{Exogeneity.} A ticket measurable before the unit makes the arm predictable and biases the weighting. Exogeneity is now a conditional-probability statement, and a uniform fresh ticket source is the named assumption from which it is proved.
   \item \textbf{Grid propensities.} The bridge holds exactly only when the recorded propensity is the realized fraction of tickets below the cut, so propensities are quantized to $k/2^{53}$ and a query checks it.
   \item \textbf{Nulls as structures.} Bare conditional-expectation inequalities are vacuous for non-integrable functions under Mathlib's conditional expectation; the nulls now carry nonnegativity, boundedness, and measurability at admission.

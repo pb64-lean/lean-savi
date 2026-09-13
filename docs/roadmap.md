@@ -1,7 +1,7 @@
 # Roadmap
 
 lean-savi implements the specification in [`spec.tex`](spec.tex) in phases;
-the specification is at version 1.1, revised against the finished library so
+the specification is at version 1.2, revised against the finished library so
 that the specification and the implementation agree. Each phase is a
 checkpoint: `bazel build //...` and `bazel test //...` pass,
 every public theorem of the phase is named in an axiom check, and the
@@ -75,21 +75,18 @@ PostgreSQL store, and a live test driving the runtime end to end against a
 transient database, with the database constraints listed next to the theorem
 each one discharges.
 
-## Phase 6: service
+## Phase 6: removed
 
-Landed: commit 6338350 (Phase 6).
-
-The seven calls as a transport-agnostic request and response encoding with
-exact rationals as decimal numerator and denominator strings and digests as
-hexadecimal, round-trip theorems and tests, and one thin binding over a
-transport a consumer would actually use.
+The request and response encoding and HTTP binding are removed from the
+library, together with the `Savi.Service` namespace and its tests. The
+seven operations remain the direct `Runtime` interface of section 8.
 
 ## Phase 7: assurance and documentation
 
 Landed: the final commit of the series.
 
 The consolidated axiom check over the whole facade, the README theorem
-inventory and deviations, the downstream fixture and the changelog.
+inventory and deviations, and the downstream fixture.
 
 ## Specification 1.1
 
@@ -97,3 +94,9 @@ Landed with the phases: the specification revised against the library, every
 signature in it the implementation's, its revision notes listing the ten
 corrections that building the library found, and the deviations file
 reconciled with it.
+
+## Specification 1.2
+
+The specification describes the in-process library, with section 8 stating
+the direct `Runtime` interface. The mathematical statements and persistence
+invariants of version 1.1 are retained.

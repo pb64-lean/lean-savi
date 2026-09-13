@@ -4,21 +4,21 @@
 [![Assurance](https://github.com/pb64-lean/lean-savi/actions/workflows/assurance.yml/badge.svg)](https://github.com/pb64-lean/lean-savi/actions/workflows/assurance.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-lean-savi is a Lean 4 library and service for safe anytime-valid inference. It
-owns the sequential-evidence side of a study while knowing nothing about the
+lean-savi is a Lean 4 library for safe anytime-valid inference. It owns the
+sequential-evidence side of a study while knowing nothing about the
 subject of the study: enrollment order, selection, assignment, tickets,
 propensities, admission order, clipping, stakes, e-factors, mixtures,
 decisions, error budgets, and their persistence. The host owns the outcome
 type, the score function, the exclusion rules and the meaning of the null.
 
 The design input is the specification in [`docs/spec.tex`](docs/spec.tex)
-(rendered as [`docs/spec.pdf`](docs/spec.pdf)), at version 1.1, which is
+(rendered as [`docs/spec.pdf`](docs/spec.pdf)), at version 1.2, which is
 revised against the library: every signature in it is the implementation's,
-so the specification and the implementation agree, and its revision notes
-list the ten corrections that building the library found. Every theorem the
-specification attaches to an interface or a persistence invariant is proved in
-Lean with no `sorry`, no custom axioms and no `native_decide`, and the runtime
-computes with exact rationals throughout.
+so the specification and the implementation agree. Its revision notes
+record the mathematical corrections and the scope of the in-process library.
+Every theorem the specification attaches to an interface or a persistence
+invariant is proved in Lean with no `sorry`, no custom axioms and no
+`native_decide`, and the runtime computes with exact rationals throughout.
 
 > [!IMPORTANT]
 > lean-savi is pre-release software. The `0.1.0` module version is a
@@ -35,19 +35,16 @@ computes with exact rationals throughout.
 | `lean/Savi/Theory` | `Savi.Theory` | The nulls, supermartingale and anytime-validity theorems (Mathlib) |
 | `lean/Savi/Runtime` | `Savi.Runtime` | The store relations, the operations, the evaluation cache, digests |
 | `lean/Savi/Store` | `Savi.Store` | The PostgreSQL store over the migrations and queries in `sql/` |
-| `lean/Savi/Service` | `Savi.Service` | The request and response encoding of the seven calls, the dispatch, and the binding over the toolchain's HTTP/1.1 server |
 | `sql/migrations`, `sql/queries` | | The persistence schema as ordered migrations and the checked queries the store and its predicates run |
 | `lean/Test` | | Cross-package tests and fixtures, the axiom check command, and the consolidated axiom check over the facade |
 | `integration/downstream` | | A separate Bazel root that consumes the module |
 
 The dependency direction is Core ← Spec ← Theory and
-Core ← Spec ← Runtime ← Store ← Service. The facade imports the encoding
-and the dispatch of the service; its binding over the toolchain's HTTP/1.1
-server is the separate target `//lean/Savi/Service:http` (alias
-`//:service_http`), so a consumer of the encoding alone does not link the
-server.
-Bazel is the authoritative build; the Lake project mirrors the layout for
-editors.
+Core ← Spec ← Runtime ← Store. Applications call the `Runtime` operations
+directly through the in-memory or PostgreSQL implementation;
+[`integration/downstream/PublicApiTest.lean`](integration/downstream/PublicApiTest.lean)
+shows this in a downstream Lean application. Bazel is the authoritative
+build; the Lake project mirrors the layout for editors.
 
 ## Prerequisites
 
@@ -92,16 +89,16 @@ does not resolve pg-lean or the generated modules.
 
 ## Status
 
-Every phase of [`docs/roadmap.md`](docs/roadmap.md) has landed. `bazel test
-//...` runs, for each layer, its unit tests, its `lean_assurance_test` in
-exact mode and its axiom check, plus the live PostgreSQL tests of the store
-on PostgreSQL 17 and 18, the loopback test of the service binding, and the
-two consolidated checks over the facade: `//lean:savi_assurance` and
+The library phases of [`docs/roadmap.md`](docs/roadmap.md) have landed.
+`bazel test //...` runs, for each layer, its unit tests, its
+`lean_assurance_test` in exact mode and its axiom check, plus the live
+PostgreSQL tests of the store on PostgreSQL 17 and 18, and the two
+consolidated checks over the facade: `//lean:savi_assurance` and
 `//lean/Test:facade_axioms_test`, which enumerates every public theorem of
-every layer (478 at this writing) and fails when one is missing or depends
+every layer (433 at this writing) and fails when one is missing or depends
 on an axiom outside the three of the toolchain. The consumer fixture under
-`integration/downstream` drives a study through the in-memory runtime,
-round-trips a service request, and applies a theorem of the theory.
+`integration/downstream` drives a study through the in-memory runtime
+and applies a theorem of the theory.
 
 ## Deviations
 
@@ -109,8 +106,8 @@ Every statement of specification 1.0 that could not be stated or proved as
 written was kept under its name in the nearest provable form, and
 [`docs/deviations.md`](docs/deviations.md) records each change with its
 reason, one entry per declaration, together with the review decisions and
-the open items. Specification 1.1 states those forms, so the entries it
-resolves are reduced there to a line naming its section; the entries that
+the open items. Specification 1.1 states those forms, which version 1.2
+retains, so the resolved entries name its section; the entries that
 remain are the library's definitions of names the specification applies
 without spelling out and the mechanisms the specification leaves to the
 implementation. In outline, the corrections were:
@@ -140,9 +137,6 @@ implementation. In outline, the corrections were:
 - Store: the schema lives in the `savi` schema with enumerated types for
   the closed sets and row triggers where the generator models no check;
   every constraint of the specification is enforced.
-- Service: the transport is the toolchain's HTTP/1.1 server; predictable
-  policies are refused on the wire; texts are admitted within a depth
-  bound and without fractions or exponents.
 
 ## Theorem inventory
 
@@ -381,86 +375,6 @@ PostgreSQL 18 and 17 against the in-memory runtime.
 The decision audit compares the specification's admission limits as
 `numeric`, so a valid JSON limit above the `bigint` range does not overflow
 the query.
-
-### `Savi.Service`
-
-The service surface of specification section 8: the request and response
-types of the seven calls (`Register`, `Enroll`, `Score`, `Admit`,
-`Evaluate`, `Resume`, `Read`) with their JSON encoding in
-`Savi.Service.Encoding` (exact rationals as objects of decimal numerator and
-denominator strings, digests as 64 hexadecimal digits, identities as
-strings, natural numbers as JSON numbers, each closed set by its constructor
-name, a refusal as its code and message), the tagged forms `Request` and
-`Response` for a transport that multiplexes calls, the transport-agnostic
-dispatch `Savi.Service.call` through any `Runtime` in `Savi.Service.Calls`,
-and the binding `Savi.Service.Http` over the toolchain's `Std.Http.Server`
-with one route per call. Every theorem is enumerated in
-`//lean/Savi/Service:service_assurance` and `service_axioms_test`; every
-round trip is unconditional, the well-formedness of a digest and of a
-ticket being carried by the value.
-
-Registration admits a constant grid only when every exponent is at most
-1024 and the sum of `e + 1` over its exponents is at most 4096. These fixed
-service bounds limit both denominator bit lengths and the component count.
-The check runs before the runtime constructs any dyadic stake; an excess
-returns `stakeGridTooLarge` with HTTP 422. The specification, in-process
-runtime and generic codecs remain unrestricted, and their round-trip
-theorems retain the statements listed below.
-
-| theorem | statement |
-|---|---|
-| `Service.Json.getObjVal?_bind_mkObj`, `Service.Json.getObjVal?_mkObj_single`, `Service.Json.getObjVal?_mkObj_single_ne` | looking up a key of a JSON object built from pairs with distinct keys and decoding it yields what the key's value decodes to; looking up the key of a one-key object finds its value, and looking it up under another key fails. |
-| `Service.Json.bool_roundtrip`, `string_roundtrip`, `ticket_roundtrip`, `arm_roundtrip`, `studyId_roundtrip`, `unitId_roundtrip`, `evaluationId_roundtrip`, `status_roundtrip` | the JSON encoding of a Boolean, a string, a ticket, an arm, each identity and a status decodes to it. |
-| `Service.Json.encodeString_ne_null`, `encodeRat_ne_null`, `encodeArm_ne_null`, `encodeEvaluationId_ne_null` | the encodings that stand in for an optional value are never `null`. |
-| `Service.Json.attribute_roundtrip`, `enrollmentData_roundtrip`, `enrollment_roundtrip`, `verdict_roundtrip`, `decision_roundtrip`, `evaluation_roundtrip`, `study_roundtrip`, `score_roundtrip`, `admission_roundtrip`, `exclusion_roundtrip`, `studyView_roundtrip` | the JSON encoding of enrollment data and its attributes, an enrollment, a verdict, a decision, an evaluation, a study row, a score row, an admission, an exclusion and a study with its relations decodes to it. |
-| `Service.error_roundtrip`, `Service.call_name_roundtrip` | the JSON encoding of a refusal decodes to it; the name of a call names that call. |
-| `Service.registerRequest_roundtrip`, `enrollRequest_roundtrip`, `scoreRequest_roundtrip`, `admitRequest_roundtrip`, `evaluateRequest_roundtrip`, `resumeRequest_roundtrip`, `readRequest_roundtrip` | the JSON encoding of the request of each call decodes to it. |
-| `Service.registerResponse_roundtrip`, `enrollResponse_roundtrip`, `scoreResponse_roundtrip`, `admitResponse_roundtrip`, `evaluateResponse_roundtrip`, `resumeResponse_roundtrip`, `readResponse_roundtrip` | the JSON encoding of what each call returns decodes to it. |
-| `Service.request_ofCall_untagged`, `Service.request_roundtrip`, `Service.response_roundtrip` | the untagged object of a request, read as a request of its call, is that request; the tagged forms of a request and of a response decode to them. |
-
-Deviations of this layer are recorded under "Phase 6: service" in
-`docs/deviations.md`.
-
-#### Routes
-
-The binding serves one route per call, `POST /<call>` with a JSON body,
-and answers with the response object of the call. Rationals are
-`{"num": "<decimal>", "den": "<decimal>"}`, digests 64 hexadecimal digits,
-identities strings, natural numbers JSON numbers; `<StudySpec>` is the
-store's encoding of the specification, `<Enrollment>`, `<Evaluation>` and
-`<StudyView>` the objects of `Savi.Service.Encoding`.
-
-| Call | Route | Request body | 200 body | Refusal codes beyond the runtime's |
-| --- | --- | --- | --- | --- |
-| Register | `POST /register` | `{"specification": <StudySpec>}` | `{"study": "<StudyId>"}` | `predictablePolicy`, `stakeGridTooLarge` |
-| Enroll | `POST /enroll` | `{"study", "unit", "data": {"attributes": [{"name", "value"}, …]}}` | `<Enrollment>` | |
-| Score | `POST /score` | `{"study", "unit", "arm": null \| "baseline" \| "candidate", "value": <Rat>, "valueDigest": <Digest>}` | `{}` | `scoreDigestMismatch` (before the runtime) |
-| Admit | `POST /admit` | `{"study", "unit"}` | `{"rule": null \| "<rule>"}` | |
-| Evaluate | `POST /evaluate` | `{"study", "verdicts": [{"name", "holds", "inputsDigest"}, …]}` | `<Evaluation>` | |
-| Resume | `POST /resume` | `{"study"}` | `<Evaluation>` | |
-| Read | `POST /read` | `{"study"}` | `<StudyView>` | |
-
-| Outcome | Status | Body |
-| --- | --- | --- |
-| the call returned | 200 | the response object |
-| a refusal, the runtime's or the dispatch's | 422 Unprocessable Content | `{"code", "message"}` with the refusal's code |
-| the body is not JSON, exceeds the bracket depth bound, carries a fraction or exponent in a number, or is not the route's request | 400 Bad Request | `{"code": "malformedRequest", …}` |
-| the path is none of the seven | 404 Not Found | `{"code": "unknownRoute", …}` |
-| a route requested with a method other than `POST` | 405 Method Not Allowed, `Allow: POST` | `{"code": "methodNotAllowed", …}` |
-| the host's run raised a failure that is not a refusal | 500 Internal Server Error | `{"code": "failure", …}` |
-
-The refusal codes are the constructor names of `Savi.Error`
-(`invalidSpecification`, `scoreDigestMismatch`, `stakeRuleMismatch`,
-`duplicateStudy`, `unknownStudy`, `unknownAccount`, `budgetExceeded`,
-`duplicateUnit`, `notEnrolled`, `notSelected`, `unregisteredRule`,
-`armRequired`, `armNotAllowed`, `alreadyScored`, `negativeEFactor`,
-`alreadyAdmitted`, `scoresIncomplete`, `verdictsMismatch`,
-`alreadyEvaluated`, `duplicateEvaluation`) and the dispatch's
-`predictablePolicy` and `stakeGridTooLarge`. A host serves the application with
-`Savi.Service.Http.serve address (Application.ofRuntime run)`, where `run`
-executes the host's runtime monad in `IO` and translates its refusals; the
-loopback test `//lean/Savi/Service:loopback_test` serves the in-memory
-runtime and drives a study through the seven routes.
 
 ## License
 

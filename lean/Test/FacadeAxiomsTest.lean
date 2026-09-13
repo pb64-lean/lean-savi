@@ -9,7 +9,7 @@ unless every public theorem of every layer is enumerated. The per-layer
 checks remain; this one guards the facade as a consumer imports it.
 -/
 
-axiom_check "Savi.Core", "Savi.Spec", "Savi.Theory", "Savi.Runtime", "Savi.Store", "Savi.Service"
+axiom_check "Savi.Core", "Savi.Spec", "Savi.Theory", "Savi.Runtime", "Savi.Store"
   theorems [
   Savi.Digest.size,
   Savi.Ticket.lt,
@@ -443,52 +443,7 @@ axiom_check "Savi.Core", "Savi.Spec", "Savi.Theory", "Savi.Runtime", "Savi.Store
   Savi.Store.Json.field_decodes,
   Savi.Store.Json.decodeStudySpec_encodeStudySpec,
   Savi.Store.terminalMarks_self,
-  Savi.Store.appended_self,
-  Savi.Service.error_roundtrip,
-  Savi.Service.Json.getObjVal?_bind_mkObj,
-  Savi.Service.Json.getObjVal?_mkObj_single_ne,
-  Savi.Service.Json.getObjVal?_mkObj_single,
-  Savi.Service.Json.bool_roundtrip,
-  Savi.Service.Json.string_roundtrip,
-  Savi.Service.Json.encodeString_ne_null,
-  Savi.Service.Json.encodeRat_ne_null,
-  Savi.Service.Json.ticket_roundtrip,
-  Savi.Service.Json.arm_roundtrip,
-  Savi.Service.Json.encodeArm_ne_null,
-  Savi.Service.Json.studyId_roundtrip,
-  Savi.Service.Json.unitId_roundtrip,
-  Savi.Service.Json.evaluationId_roundtrip,
-  Savi.Service.Json.encodeEvaluationId_ne_null,
-  Savi.Service.Json.status_roundtrip,
-  Savi.Service.Json.attribute_roundtrip,
-  Savi.Service.Json.enrollmentData_roundtrip,
-  Savi.Service.Json.enrollment_roundtrip,
-  Savi.Service.Json.verdict_roundtrip,
-  Savi.Service.Json.decision_roundtrip,
-  Savi.Service.Json.evaluation_roundtrip,
-  Savi.Service.Json.study_roundtrip,
-  Savi.Service.Json.score_roundtrip,
-  Savi.Service.Json.admission_roundtrip,
-  Savi.Service.Json.exclusion_roundtrip,
-  Savi.Service.Json.studyView_roundtrip,
-  Savi.Service.call_name_roundtrip,
-  Savi.Service.registerRequest_roundtrip,
-  Savi.Service.enrollRequest_roundtrip,
-  Savi.Service.scoreRequest_roundtrip,
-  Savi.Service.admitRequest_roundtrip,
-  Savi.Service.evaluateRequest_roundtrip,
-  Savi.Service.resumeRequest_roundtrip,
-  Savi.Service.readRequest_roundtrip,
-  Savi.Service.registerResponse_roundtrip,
-  Savi.Service.enrollResponse_roundtrip,
-  Savi.Service.scoreResponse_roundtrip,
-  Savi.Service.admitResponse_roundtrip,
-  Savi.Service.evaluateResponse_roundtrip,
-  Savi.Service.resumeResponse_roundtrip,
-  Savi.Service.readResponse_roundtrip,
-  Savi.Service.request_ofCall_untagged,
-  Savi.Service.request_roundtrip,
-  Savi.Service.response_roundtrip
+  Savi.Store.appended_self
 ]
 
 def main : IO UInt32 := do

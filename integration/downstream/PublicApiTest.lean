@@ -2,9 +2,9 @@ import Savi
 
 /-!
 A consumer of the module: a study registered, enrolled, scored, admitted and
-evaluated through the in-memory runtime with the exact rationals of its
-evaluations asserted, one request of the service encoded and decoded, and
-one theorem of the theory applied.
+evaluated through the in-memory runtime in the same Lean application, with
+the exact rationals of its evaluations asserted and one theorem of the
+theory applied.
 -/
 
 open Savi
@@ -86,11 +86,5 @@ def main : IO UInt32 := do
       | return ← fail "the study row is missing"
     unless enrollmentsDense st id && valuationFixed st study do
       return ← fail "the store fails a shipped check"
-    let request : Savi.Service.Request := .read ⟨id⟩
-    unless Savi.Service.Request.ofText? request.toText = .ok request do
-      return ← fail "the read request does not round-trip through its text"
-    let response : Savi.Service.Response := .evaluate ⟨e2⟩
-    unless Savi.Service.Response.ofText? response.toText = .ok response do
-      return ← fail "the evaluate response does not round-trip through its text"
     IO.println "PASS: lean-savi consumed end to end"
     return 0

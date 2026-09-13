@@ -14,14 +14,6 @@ alias(
     actual = "//lean:savi",
 )
 
-# The binding of the service over the toolchain's HTTP/1.1 server, kept
-# apart from the facade so that a consumer of the encoding alone does not
-# link the server.
-alias(
-    name = "service_http",
-    actual = "//lean/Savi/Service:http",
-)
-
 # Editor entry point: `bazel run //:lean_lsp` serves this workspace with the
 # registered Lean toolchain and the Bazel-compiled closure of `deps`, so the
 # Mathlib cache and the generated database library are built on demand and
@@ -36,8 +28,6 @@ lean_lsp_server(
         "//lean:savi",
         "//lean/Savi/Core:core",
         "//lean/Savi/Runtime:runtime",
-        "//lean/Savi/Service:http",
-        "//lean/Savi/Service:service",
         "//lean/Savi/Spec:spec",
         "//lean/Savi/Store:savi_db",
         "//lean/Savi/Store:store",

@@ -5,12 +5,13 @@ written is kept under its name in the nearest provable form. This file records
 each such change and its reason. Entries are grouped by phase and name the
 declaration they concern.
 
-Version 1.1 of the specification (`docs/spec.tex`) is revised against the
-library: every signature in it is the implementation's, and its revision
-notes list the corrections that building the library found. An entry that
-version 1.1 states as written is reduced to a line saying so and naming the
-section; an entry that remains a difference stays as it was. Section numbers
-are those of version 1.1.
+Version 1.1 of the specification reconciles the mathematical statements
+with the library. An entry that version 1.1 states as written is reduced
+to a line saying so and naming the section; an entry that remains a
+difference records its reason. The current version 1.2 (`docs/spec.tex`)
+retains those statements and section numbers and describes the in-process
+`Runtime` interface in section 8. The library scope entry below records
+the removal of the former wrapper layer.
 
 ## Phase 0: scaffold
 
@@ -203,10 +204,9 @@ declarations it governs.
   supplied in-process at registration as a stake rule (`StakeRule`: the
   rule's digest and its component functions) and is bound to the study like
   the valuation: registration refuses a `predictable` policy whose digest
-  is not the supplied rule's, and evaluation applies the rule. The service
-  surface refuses `predictable` policies at `Register` with the stated
-  reason that a wire encoding cannot carry a function. `betFactor_efactorNull`
-  quantifies over predictable stakes, so the theory covers both paths.
+  is not the supplied rule's, and evaluation applies the rule.
+  `betFactor_efactorNull` quantifies over predictable stakes, so the theory
+  covers both paths.
 
 ## Phase 3: theory
 
@@ -676,9 +676,9 @@ constant grid, the components.
   a unit that is not selected (`notSelected`), since only selected units are
   scored and admitted; `evaluate` refuses a verdict list that does not name
   every registered condition exactly once (`verdictsMismatch`), where the
-  specification's `decide` accepts any list. Each strengthens section 8 and
-  the service layer mirrors it. The remaining refusals mirror a constraint
-  of the schema (section 6) or a row of the table of section 7:
+  specification's `decide` accepts any list. Each strengthens section 8.
+  The remaining refusals mirror a constraint of the schema (section 6) or a
+  row of the table of section 7:
   `duplicateStudy` the primary key of `studies`; `unknownStudy` the foreign
   key from every other table to `studies`; `unknownAccount` the foreign key
   from `error_budget_charges` to `error_budgets`; `duplicateUnit` the unique
@@ -1144,7 +1144,7 @@ or section 8 and why.
   the Lean side: text that is not a UUID fails through PostgreSQL as
   `Error.database` (SQLSTATE 22P02) where the in-memory runtime refuses
   `unknownStudy`, and the rows a study's identity finds are paired with the
-  identity the study row carries (`loadStudy`), so that a request under
+  identity the study row carries (`loadStudy`), so that a lookup under
   another spelling of an existing identity loads a self-consistent store
   and is refused `unknownStudy`. `jsonb` refuses a NUL character inside a
   string, so a condition name or statement holding one registers in memory
@@ -1154,8 +1154,7 @@ or section 8 and why.
   later-written one.
 - `Savi.Store.Json` imports `Lean.Data.Json`, so the store, the facade and
   every consumer link the `Lean` package, which no earlier production layer
-  does; the assurance test accepts it, and the Service layer reuses the
-  encoders.
+  does; the assurance test accepts it.
 - The live test runs the same runner on PostgreSQL 18 (`live_test`) and 17
   (`live_test_17`); the compatibility test compares the generated contract
   across both.
@@ -1177,173 +1176,27 @@ or section 8 and why.
   `decodeStudySpec_encodeStudySpec`); and `terminalMarks_self` and
   `appended_self` on the rows a transition appends.
 
-## Phase 6: service
+## Library scope
 
-The service layer is written over the Runtime and Store layers as the
-request and response encoding `Savi.Service.Encoding`, the dispatch
-`Savi.Service.Calls` and the binding `Savi.Service.Http` over the
-toolchain's HTTP/1.1 server. Section 8 names the seven calls, states that
-requests and responses carry exact rationals as decimal numerator and
-denominator strings and digests as hexadecimal, and leaves the transport,
-the shape of every other value and the answers to a malformed request
-open. Each entry names what the layer decides beyond the literal section 8
-and why.
-
-- Transport: resolved in specification 1.1, section 8, which leaves the
-  transport to the consumer and names the shipped binding over the
-  toolchain's HTTP/1.1 server as a separate target (`//lean/Savi/Service:http`,
-  alias `//:service_http`). The pb64-lean HTTP/1.1 library is not a public
-  repository, which is why no transport dependency is pinned.
-- Numbers, strings and the values the section leaves open: a rational is
-  `{"num": "<decimal integer>", "den": "<decimal natural>"}`, the reduced
-  form with a positive denominator, the store's codec of the
-  `specification` column (section 8's "decimal numerator and denominator
-  strings", two strings; the `Rat` of the toolchain is reduced, so the
-  encoder emits the reduced pair); a natural number (ordinals, positions,
-  prefix lengths, window bounds, grid exponents, tickets) is a JSON number
-  without a fractional part or a sign, every such count lying below `2^53`,
-  the range every JSON consumer carries exactly, while the unbounded
-  numerator and denominator of a rational travel as strings; a digest is 64
-  lowercase hexadecimal digits, either case accepted; an identity (`StudyId`,
-  `UnitId`, `AccountId`, `EvaluationId`) is its text; a closed set
-  (`Design`, `Arm`, `Status`, `ExclusionScope`, the constant decisions) is
-  its constructor name, a constructor with fields a one-key object
-  (`{"vetoed": [...]}`, `{"constantGrid": [...]}`, `{"ratio": ...}`); an
-  optional value is `null` or the value; an object has named keys, which
-  `Lean.Json.compress` renders in sorted order. The decoders accept
-  uppercase hexadecimal, an unreduced pair (`{"num": "6", "den": "14"}`
-  decodes to `3 / 7`), leading zeros and `-0` in a decimal string, a JSON
-  number the parser normalizes to an integer (`1e3`), a duplicated key (the
-  parser keeps the last value) and keys they do not read; they refuse a
-  zero or negative denominator, a numerator or denominator that is not
-  `-?[0-9]+` (`+3`, ` 3`, `1e3`, the empty string, `-`) or is a JSON number,
-  a digest of another length or with a character outside `[0-9a-fA-F]`, a
-  number with a fractional part (`2.0`) or a sign where a natural is
-  expected, a ticket at or above `2^53`, an unknown constructor name, a
-  missing field, a value of another kind, and text that is not JSON. The
-  round trips are proved at the `Lean.Json` tree level and tested through
-  the text level.
-- `Register` refuses a `predictable` stake policy: resolved in specification
-  1.1, section 8 and revision note 2. The dispatch decides on the stake
-  policy alone, before the runtime validates the specification, and answers
-  with the code `predictablePolicy`.
-- `Register` admits a constant grid only when every exponent is at most
-  `maxStakeGridExponent` (1024) and the sum of `e + 1` is at most
-  `maxStakeGridCost` (4096), checked by `stakeGridAdmissible` before calling
-  the runtime. An exponent `e` describes a denominator `2^e` with `e + 1`
-  bits; the aggregate also bounds the component count when exponents are
-  zero. The check uses comparisons and subtraction, stops at the first
-  excess, and never exponentiates. A refused grid returns `stakeGridTooLarge`
-  with HTTP 422. Section 8 states no resource limits; these fixed bounds
-  supplement its text admission. `StudySpec.Valid`, the
-  in-process runtime and the generic codecs retain their unrestricted
-  natural exponents and unconditional round-trip statements.
-- `Score` carries `valueDigest`, the identity of the value function that
-  produced the value, and the dispatch reads the study and refuses a digest
-  other than the study's `scoreDigest` with the code `scoreDigestMismatch`
-  before the runtime is called, section 8's "refuses a value digest other
-  than the study's" at the wire boundary; the runtime's own check of the
-  in-process host's valuation stays as recorded under Phase 4. The `Runtime`
-  class carries no accessor for a study's digest, so the dispatch performs a
-  `Read`; the study's digest never changes (`specification_immutable`), so
-  the read and the score need no atomicity. The check precedes the runtime,
-  so a foreign digest is refused before `notEnrolled`, `alreadyScored` or
-  any other refusal of the unit.
-- Routes: one route per call, `POST /register`, `/enroll`, `/score`,
-  `/admit`, `/evaluate`, `/resume` and `/read`, the seven names in
-  lowercase, every parameter in the JSON body, the reads included, so that
-  every request has one shape (a body decoded by the call's `fromJson?`)
-  and no study identity travels in a path segment, where it would need
-  percent-decoding and a second decoder. The specification names the calls
-  and leaves the transport open.
-- Statuses: 200 with the untagged response object when the call returned;
-  422 Unprocessable Content with an `Error` object for every refusal, the
-  runtime's or the dispatch's, the code in the body telling them apart;
-  400 Bad Request (`malformedRequest`) when the body is not JSON or is not
-  the route's request; 404 Not Found (`unknownRoute`) when the path is none
-  of the seven; 405 Method Not Allowed (`methodNotAllowed`) for a route
-  requested with a method other than `POST`; 500 Internal Server Error
-  (`failure`) when the host's run raised something that is not a refusal.
-  A request the toolchain's server rejects before the handler (a malformed
-  message, a body over its `maxBodySize`, an unsupported version) is
-  answered by the server itself with an empty body and is the transport's,
-  outside the service's contract.
-- Responses: a scalar return is wrapped in a one-field object named after
-  what it is (`{"study": ...}` for `Register`, `{"rule": ...}` for `Admit`,
-  `{}` for `Score`), a structure return is sent as its object (`Enroll`,
-  `Evaluate` and `Resume` return the enrollment or evaluation object);
-  `Read` returns the `StudyView` object, section 8's "specification,
-  enrollments, scores, admissions, exclusions, evaluations and verdicts",
-  the verdicts and components nested in the evaluations as the Runtime's
-  `StudyView` nests them.
-- The tagged forms `Request` and `Response` (one-key objects keyed by the
-  call's name, `{"admit": {...}}`, or by `refused`) exist for a transport
-  that multiplexes calls on one channel; the HTTP binding sends and receives
-  the untagged bodies, the route carrying the tag.
-- `Application.call` runs in `IO`, and the host's `run` parameter of
-  `Application.ofRuntime` is where the host's monad meets `IO` and where its
-  refusals are translated to the wire `Error` (`Error.ofRuntime` maps a
-  `Savi.Error` to its constructor name as the code); the two `Runtime`
-  instances raise different types (`Savi.Error` in the in-memory runtime,
-  `Savi.Store.Error` in the PostgreSQL runtime), so the transport-agnostic
-  dispatch neither catches nor translates them. A failure that is not a
-  refusal is answered 500. The toolchain serves connections concurrently,
-  so `Application.call` may run concurrently; the PostgreSQL runtime holds
-  connection ownership throughout each transaction and uses row locks
-  across different connections, and the in-memory runner of the
-  loopback test serializes through a reference.
-- Verdict order on the wire is the array's order; the in-memory runtime
-  keeps it and the PostgreSQL runtime sorts by name (Phase 5), so a
-  `vetoed` decision's names may come back in name order from the latter.
-- `admissible`, `parseAdmitted`, `Request.ofText?`, `Response.ofText?`,
-  `Application.handle`: section 8 says nothing about the text a call may
-  carry. The toolchain's parser recurses without a depth bound and expands
-  a positive exponent into its digits, so a small request could cost the
-  serving process its stack or memory. The binding and the text entry points
-  therefore admit a text only after one pass over it (`admissible`): no
-  bracket depth above `depthBound` (16, against the five levels of the
-  deepest wire shape) and no fraction or exponent inside a number token,
-  with string literals and their escapes tracked so that nothing inside a
-  string counts. A refused text is answered 400 with `malformedRequest`.
-  Every number the service reads is a natural written in digits, and the
-  encoders render naturals as digits, so every text the encoders produce is
-  admitted; that acceptance is established by the tests on every request
-  and response value the test suite encodes, not by a theorem, because the
-  toolchain states no lemma about the shape of `Lean.Json.compress`.
-- `Application.handle` answers a method other than `POST` with 405 and an
-  `Allow: POST` header, as a 405 requires.
+The library exposes the seven operations of section 8 directly through
+`Runtime`, with in-memory and PostgreSQL implementations. The
+`Savi.Service` namespace and its package are removed in full, including its
+request and response types, JSON codecs, dispatch, HTTP binding, and all 45
+public theorems. Their assurance inventories and tests are removed
+with the namespace. This is an intentional change of scope; no statement
+of the remaining layers is weakened or renamed. Section 8 describes the
+in-process runtime interface. The store's JSON encoding of a study
+specification remains part of PostgreSQL persistence.
 
 ## Open items
 
 Advisory findings of the reviews that were not acted on, recorded here so
 that they are not lost. None affects a proved statement.
 
-- Service: the 500 answer carries the text of whatever the host's run
-  raised; a host serving publicly may prefer a fixed message.
-- Service: the tagged forms `Request` and `Response` (`request_roundtrip`,
-  `response_roundtrip`, the text forms) have no consumer in the repository;
-  the binding sends and receives untagged bodies. They stay for a transport
-  that multiplexes calls.
-- Service: `Register` refuses every `predictable` policy, including one
-  whose digest the serving process's host does carry; the in-process host's
-  valuation digest and exclusion rules still bind wire calls, as recorded
-  under Phase 4. The wire also bounds constant-grid resource costs as
-  recorded under Phase 6.
-- Service: the generic `decodeNat` accepts `-0` and naturals of any
-  magnitude. Registration imposes the Phase 6 constant-grid bounds before
-  evaluation; other natural fields keep their stated type bounds.
-- Service: a multi-key tagged object decodes by the first matching key in
-  call order; an optional value is sent as `null`, never omitted.
-- Service: only the scored design crosses the dispatch and the wire end to
-  end in the tests; the other designs are covered by the codec round trips
-  and by the runtime and store tests.
-- Service: `loopback_test` needs loopback TCP inside the sandbox; a runner
-  that forbids sandbox networking would need it tagged `requires-network`.
-- Tests: the scripted ticket source and the run abbreviation are restated
-  in three test modules.
+- Tests: the runtime and store tests define their own scripted ticket
+  sources and run abbreviations.
 - Review coverage: each layer was reviewed adversarially from three
   perspectives and its blocking findings fixed. The confirming rounds that
-  never ran are the third Runtime round, the second Theory round after its
-  fixes, and the second Service round after the text admission; the fixes
-  of those rounds were verified by the checks and by one further reading,
-  not by another review.
+  never ran are the third Runtime round and the second Theory round after
+  its fixes; those fixes were verified by the checks and by one further
+  reading, not by another review.
