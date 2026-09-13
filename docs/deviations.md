@@ -1089,10 +1089,17 @@ or section 8 and why.
 - Timestamps: `registered_at` and `evaluated_at` are written by `now()` in
   the inserts and never read into Lean; the semantic order of rows is the
   ordinal, position or prefix length, as the specification says.
-- Transactions and concurrency: one transaction per operation on one
-  connection, with `select ... for update` on the study row (`lock_study`)
+- Transactions and concurrency: `Conn` owns a checked connection and one
+  asynchronous ownership permit. `attach` takes an idle raw connection once;
+  the host then uses only the managed connection and closes it with
+  `Conn.close`. Copies of `Conn` or `Env` share the permit. `transaction`
+  acquires it before `begin` and releases it after `commit` or `rollback`,
+  including when the action returns a refusal or raises an exception.
+  Waiters suspend without blocking a worker thread. There is one transaction
+  per operation, with `select ... for update` on the study row (`lock_study`)
   and, for `register`, on the account's row (`lock_budget`) serializing
-  the writers of a study or an account; `resume`, `read`, `check` and
+  the writers of a study or an account across different connections;
+  `resume`, `read`, `check` and
   `checkSql` run in a `repeatable read read only` transaction, one
   snapshot. The layer issues `begin`, `commit` and `rollback` itself
   (`transaction`) rather than through pg-lean's `withTransaction`, whose
@@ -1102,6 +1109,18 @@ or section 8 and why.
   `commit` is reported as `Error.transaction "commit"` with its outcome
   unknown, a failed `rollback` replaces the primary failure only when that
   was itself a transaction failure.
+- `Session` is the generated checked connection exposed within a
+  `Conn.withSession` or `transaction` callback. The low-level loaders,
+  writer and generated query runners take that session; it must not escape
+  the callback, which must not reacquire the same connection. Runtime
+  operations, `check`, `checkSql` and `createBudget` acquire ownership
+  themselves. This replaces the unowned `Conn` alias and raw-connection
+  transaction signature so overlapping calls cannot share a transaction.
+- `check_evaluations_decided.sql` reads `minAdmitted` and `maxAdmitted` as
+  `numeric`. The specification's limits are naturals stored in JSON, not
+  `bigint` columns, and valid limits above the `bigint` range must compare
+  against a stored prefix length without narrowing. The live tests check
+  agreement with the Lean report for such limits.
 - `register` refuses `duplicateStudy` when a study row already has the
   drawn identity, checked with `lock_study` before the transition, which
   runs on the loaded account and no study.
@@ -1208,6 +1227,17 @@ and why.
   1.1, section 8 and revision note 2. The dispatch decides on the stake
   policy alone, before the runtime validates the specification, and answers
   with the code `predictablePolicy`.
+- `Register` admits a constant grid only when every exponent is at most
+  `maxStakeGridExponent` (1024) and the sum of `e + 1` is at most
+  `maxStakeGridCost` (4096), checked by `stakeGridAdmissible` before calling
+  the runtime. An exponent `e` describes a denominator `2^e` with `e + 1`
+  bits; the aggregate also bounds the component count when exponents are
+  zero. The check uses comparisons and subtraction, stops at the first
+  excess, and never exponentiates. A refused grid returns `stakeGridTooLarge`
+  with HTTP 422. Section 8 states no resource limits; these fixed bounds
+  supplement its text admission. `StudySpec.Valid`, the
+  in-process runtime and the generic codecs retain their unrestricted
+  natural exponents and unconditional round-trip statements.
 - `Score` carries `valueDigest`, the identity of the value function that
   produced the value, and the dispatch reads the study and refuses a digest
   other than the study's `scoreDigest` with the code `scoreDigestMismatch`
@@ -1258,8 +1288,9 @@ and why.
   `Savi.Store.Error` in the PostgreSQL runtime), so the transport-agnostic
   dispatch neither catches nor translates them. A failure that is not a
   refusal is answered 500. The toolchain serves connections concurrently,
-  so `Application.call` may run concurrently; the PostgreSQL runtime
-  serializes writers by its row locks, and the in-memory runner of the
+  so `Application.call` may run concurrently; the PostgreSQL runtime holds
+  connection ownership throughout each transaction and uses row locks
+  across different connections, and the in-memory runner of the
   loopback test serializes through a reference.
 - Verdict order on the wire is the array's order; the in-memory runtime
   keeps it and the PostgreSQL runtime sorts by name (Phase 5), so a
@@ -1296,10 +1327,11 @@ that they are not lost. None affects a proved statement.
 - Service: `Register` refuses every `predictable` policy, including one
   whose digest the serving process's host does carry; the in-process host's
   valuation digest and exclusion rules still bind wire calls, as recorded
-  under Phase 4, so the wire and the library differ only in that the wire
-  cannot name a stake rule.
-- Service: `decodeNat` accepts `-0` and naturals of any magnitude; the
-  service emits naturals below 2^53 and states no input bound.
+  under Phase 4. The wire also bounds constant-grid resource costs as
+  recorded under Phase 6.
+- Service: the generic `decodeNat` accepts `-0` and naturals of any
+  magnitude. Registration imposes the Phase 6 constant-grid bounds before
+  evaluation; other natural fields keep their stated type bounds.
 - Service: a multi-key tagged object decodes by the first matching key in
   call order; an optional value is sent as `null`, never omitted.
 - Service: only the scored design crosses the dispatch and the wire end to
@@ -1315,4 +1347,3 @@ that they are not lost. None affects a proved statement.
   fixes, and the second Service round after the text admission; the fixes
   of those rounds were verified by the checks and by one further reading,
   not by another review.
-

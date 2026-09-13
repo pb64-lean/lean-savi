@@ -151,7 +151,7 @@ def evaluationOfRows (terminal : Option EvaluationId) (terminalFailing : List St
 scores, admissions, exclusions and evaluations, each paired with the
 identity the study row carries, and no other study, budget or charge;
 `none` when no study row has the identity. -/
-def loadStudy (conn : Conn) (id : StudyId) : DbM (Option Store) := do
+def loadStudy (conn : Session) (id : StudyId) : DbM (Option Store) := do
   match ← DbM.query (SelectStudy.run conn { id := id.value }) with
   | none => pure none
   | some row =>
@@ -181,7 +181,7 @@ def loadStudy (conn : Conn) (id : StudyId) : DbM (Option Store) := do
 
 /-- The store `register` reads: the named account's budget and charges, and
 no study. -/
-def loadAccount (conn : Conn) (account : Option AccountId) : DbM Store := do
+def loadAccount (conn : Session) (account : Option AccountId) : DbM Store := do
   match account with
   | none => pure (Store.initial [])
   | some a =>
@@ -197,7 +197,7 @@ def loadAccount (conn : Conn) (account : Option AccountId) : DbM Store := do
     pure { Store.initial budgets with errorBudgetCharges := chargeRows }
 
 /-- `loadStudy`, refusing an unknown study. -/
-def load (conn : Conn) (id : StudyId) : DbM Store := do
+def load (conn : Session) (id : StudyId) : DbM Store := do
   match ← loadStudy conn id with
   | some st => pure st
   | none => throw (.refused .unknownStudy)

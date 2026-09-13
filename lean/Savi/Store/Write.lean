@@ -157,7 +157,7 @@ def verdictParams (e : Evaluation) (v : Verdict) : InsertVerdict.Params :=
 enrollments, scores, admissions, exclusions, evaluations, each with its
 components then its verdicts, then the terminal marks, each of which must
 change one row. -/
-def write (conn : Conn) (a : Appended) : DbM Unit := do
+def write (conn : Session) (a : Appended) : DbM Unit := do
   for s in a.studies do
     let _ ← DbM.query (InsertStudy.run conn (studyParams s))
   for c in a.charges do

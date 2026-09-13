@@ -89,7 +89,7 @@ def Report.ofStore (st : Store) (s : Study) : Report :=
     budgetsNonneg := Savi.budgetsNonneg st }
 
 /-- The error budget accounts, which the two budget predicates read. -/
-def loadBudgets (conn : Conn) : DbM (List ErrorBudget) := do
+def loadBudgets (conn : Session) : DbM (List ErrorBudget) := do
   let budgets ← DbM.query (SelectBudgets.run conn {})
   DbM.ofExcept (budgets.toList.mapM fun b =>
     budgetOf b.val.id b.val.boundNumerator b.val.boundDenominator)
@@ -97,7 +97,7 @@ def loadBudgets (conn : Conn) : DbM (List ErrorBudget) := do
 /-- Loads the study and the error budget accounts in a read-only snapshot
 and evaluates the predicates on the loaded store. -/
 def check (conn : Conn) (id : StudyId) : DbM Report :=
-  transaction conn.raw true do
+  transaction conn true fun conn => do
     let st ← load conn id
     let budgets ← loadBudgets conn
     let st := { st with errorBudgets := budgets }
@@ -141,7 +141,7 @@ loaded enrollments, scores and admissions. The clause of
 therefore never reached here; on a persisted store the foreign key
 `evaluations_study_id_fkey` discharges it. -/
 def checkSql (conn : Conn) (id : StudyId) : DbM Report :=
-  transaction conn.raw true do
+  transaction conn true fun conn => do
     let st ← load conn id
     let some s := st.study id | throw (.refused .unknownStudy)
     let params : String := id.value

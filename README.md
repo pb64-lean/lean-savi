@@ -67,6 +67,10 @@ The Mathlib cache is materialized from the single commit pinned in
 [`lake-manifest.json`](lake-manifest.json) without a source fallback, limited
 to the module roots the theory imports.
 
+[`tools/check.sh`](tools/check.sh) runs the build, root tests and downstream
+consumer fixture in order, stopping at the first failure and returning its
+exit status.
+
 ## Editors
 
 The language server is the Bazel-owned target `//:lean_lsp`, declared in the
@@ -297,7 +301,7 @@ Deviations of this layer are recorded under "Phase 4: runtime" in
 
 ### `Savi.Store`
 
-The PostgreSQL store: the schema of specification section 5 as the
+The PostgreSQL store: the schema of specification section 6 as the
 migrations under `sql/migrations` (the schema `savi`, its enumerated types,
 one table per file in dependency order, the trigger functions and triggers,
 the deferred foreign key), one query per runtime operation and per
@@ -307,6 +311,19 @@ and the schema's columns, the JSON encoding of the specification, the
 loader and the writer, the PostgreSQL runtime and the predicates evaluated
 on a persisted store. Every theorem is enumerated in
 `//lean/Savi/Store:store_assurance` and `store_axioms_test`.
+
+`Store.attach` takes ownership of an idle raw connection and returns a
+managed `Store.Conn`. Attach each raw connection once, then use only the
+managed connection and close it with `Conn.close`. Copies of `Conn`,
+including copies in different `Store.Env` values, share one asynchronous
+ownership permit. Each transaction holds that permit through commit or
+rollback; row locks serialize writers using different connections.
+
+The low-level loader, writer and generated queries use a `Store.Session`
+inside `conn.withSession fun session => ...` or
+`Store.transaction conn readOnly fun session => ...`. Keep the session
+inside its callback and do not reacquire the same connection there. Runtime
+operations, `check`, `checkSql` and `createBudget` acquire ownership themselves.
 
 | theorem | statement |
 |---|---|
@@ -329,7 +346,7 @@ Deviations of this layer are recorded under "Phase 5: persistence" in
 
 #### Enforced by
 
-The table of specification section 6, with the constraint, trigger or
+The table of specification section 7, with the constraint, trigger or
 shipped check of the persistence layer that discharges each invariant next
 to the theorem or hypothesis attached to it. Constraint names are those of
 the migrations; `check_*.sql` names the query under `sql/queries` that
@@ -361,10 +378,13 @@ every update of the other nine tables and `studies_forward_once` refuses
 every update of a study row but the one move. The live tests `live_test`
 and `live_test_17` drive the runtime through the PostgreSQL store on
 PostgreSQL 18 and 17 against the in-memory runtime.
+The decision audit compares the specification's admission limits as
+`numeric`, so a valid JSON limit above the `bigint` range does not overflow
+the query.
 
 ### `Savi.Service`
 
-The service surface of specification section 7: the request and response
+The service surface of specification section 8: the request and response
 types of the seven calls (`Register`, `Enroll`, `Score`, `Admit`,
 `Evaluate`, `Resume`, `Read`) with their JSON encoding in
 `Savi.Service.Encoding` (exact rationals as objects of decimal numerator and
@@ -378,6 +398,14 @@ with one route per call. Every theorem is enumerated in
 `//lean/Savi/Service:service_assurance` and `service_axioms_test`; every
 round trip is unconditional, the well-formedness of a digest and of a
 ticket being carried by the value.
+
+Registration admits a constant grid only when every exponent is at most
+1024 and the sum of `e + 1` over its exponents is at most 4096. These fixed
+service bounds limit both denominator bit lengths and the component count.
+The check runs before the runtime constructs any dyadic stake; an excess
+returns `stakeGridTooLarge` with HTTP 422. The specification, in-process
+runtime and generic codecs remain unrestricted, and their round-trip
+theorems retain the statements listed below.
 
 | theorem | statement |
 |---|---|
@@ -404,7 +432,7 @@ store's encoding of the specification, `<Enrollment>`, `<Evaluation>` and
 
 | Call | Route | Request body | 200 body | Refusal codes beyond the runtime's |
 | --- | --- | --- | --- | --- |
-| Register | `POST /register` | `{"specification": <StudySpec>}` | `{"study": "<StudyId>"}` | `predictablePolicy` |
+| Register | `POST /register` | `{"specification": <StudySpec>}` | `{"study": "<StudyId>"}` | `predictablePolicy`, `stakeGridTooLarge` |
 | Enroll | `POST /enroll` | `{"study", "unit", "data": {"attributes": [{"name", "value"}, …]}}` | `<Enrollment>` | |
 | Score | `POST /score` | `{"study", "unit", "arm": null \| "baseline" \| "candidate", "value": <Rat>, "valueDigest": <Digest>}` | `{}` | `scoreDigestMismatch` (before the runtime) |
 | Admit | `POST /admit` | `{"study", "unit"}` | `{"rule": null \| "<rule>"}` | |
@@ -428,7 +456,7 @@ The refusal codes are the constructor names of `Savi.Error`
 `armRequired`, `armNotAllowed`, `alreadyScored`, `negativeEFactor`,
 `alreadyAdmitted`, `scoresIncomplete`, `verdictsMismatch`,
 `alreadyEvaluated`, `duplicateEvaluation`) and the dispatch's
-`predictablePolicy`. A host serves the application with
+`predictablePolicy` and `stakeGridTooLarge`. A host serves the application with
 `Savi.Service.Http.serve address (Application.ofRuntime run)`, where `run`
 executes the host's runtime monad in `IO` and translates its refusals; the
 loopback test `//lean/Savi/Service:loopback_test` serves the in-memory

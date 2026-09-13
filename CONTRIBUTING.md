@@ -15,12 +15,18 @@ Bazelisk, or Bazel as selected by [`.bazelversion`](.bazelversion), elan with
 the toolchain named by [`lean-toolchain`](lean-toolchain), and Nix, which the
 persistence layer's build rules use to provision PostgreSQL.
 
-Run the authoritative checks from the repository root:
+Run the authoritative checks, including the separately rooted consumer
+fixture, from the repository root:
 
 ```sh
-bazel build //...
-bazel test //...
+tools/check.sh
 ```
+
+The script stops on the first failing command and returns its exit status.
+When filtering output in other Bash scripts, enable `set -euo pipefail`;
+matching a line containing `FAILED` must never turn a failed check into a
+successful gate. Required reviews must return successfully before a change
+is considered reviewed; an interrupted review leaves its findings unresolved.
 
 The test run includes every layer's assurance target and axiom check, the
 live PostgreSQL tests of the store, the loopback test of the service

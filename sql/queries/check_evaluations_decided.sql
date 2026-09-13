@@ -2,8 +2,8 @@ select e.id
 from savi.evaluations as e
 join savi.studies as s on s.id = e.study_id
 cross join lateral (
-  select (s.specification ->> 'minAdmitted')::bigint as min_admitted,
-         (s.specification ->> 'maxAdmitted')::bigint as max_admitted,
+  select (s.specification ->> 'minAdmitted')::numeric as min_admitted,
+         (s.specification ->> 'maxAdmitted')::numeric as max_admitted,
          (s.specification -> 'alpha' ->> 'num')::numeric as alpha_num,
          (s.specification -> 'alpha' ->> 'den')::numeric as alpha_den
 ) as p

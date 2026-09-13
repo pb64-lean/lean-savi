@@ -74,6 +74,12 @@ def Error.predictablePolicy : Error :=
   ⟨"predictablePolicy",
    "the wire encoding cannot carry a stake rule; a predictable policy is bound in-process at registration"⟩
 
+/-- The refusal of a constant stake grid exceeding the service's exponent
+or aggregate cost bound before registration materializes its components. -/
+def Error.stakeGridTooLarge : Error :=
+  ⟨"stakeGridTooLarge",
+   "the constant stake grid exceeds the service's exponent or aggregate cost limit"⟩
+
 /-- The refusal of a request that is not JSON or does not decode as the
 request of its call, with the decoder's message. -/
 def Error.malformedRequest (message : String) : Error := ⟨"malformedRequest", message⟩

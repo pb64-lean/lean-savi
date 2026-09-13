@@ -17,7 +17,8 @@ acceptances the decoders make (either case of hexadecimal, an unreduced
 pair, leading zeros, a negative zero, an exponent the parser normalizes, a
 duplicated key, an unread key); and the dispatch through the in-memory
 runtime: the refusal of a predictable stake policy at `Register` with
-nothing registered, the refusal of a foreign value digest at `Score` with
+nothing registered, constant-grid admission boundaries with a runtime that
+counts registration calls, the refusal of a foreign value digest at `Score` with
 nothing scored, the scored study driven through requests against the
 runtime's own program, and a refusal of the runtime raised in its monad.
 Every failure is printed and the process exits nonzero.
@@ -349,6 +350,51 @@ def scoreTwice : Run (Response × Store × Response) := do
   let r2 ← call (.score ⟨id, unit "u1", none, 5, digest0⟩)
   pure (r1, st, r2)
 
+/-- Counts dispatches to registration without constructing stake components;
+any other operation fails the test. -/
+abbrev RegisterProbe := StateT Nat (Except String)
+
+instance : Runtime RegisterProbe where
+  register _ := do
+    modify (· + 1)
+    pure ⟨"registered"⟩
+  enroll _ _ _ := throw "unexpected enrollment"
+  score _ _ _ _ := throw "unexpected scoring"
+  admit _ _ := throw "unexpected admission"
+  evaluate _ _ := throw "unexpected evaluation"
+  resume _ := throw "unexpected resume"
+  read _ := throw "unexpected read"
+
+/-- A grid is admitted to the runtime exactly when expected; a refusal
+must answer before any registration call. The wire codec still round-trips
+specifications on either side of the service admission bounds. -/
+def checkGridDispatch (name : String) (exponents : List Nat) (accepted : Bool) : Check Unit := do
+  let request : Request := .register ⟨{ scoredSpec with stakes := .constantGrid exponents }⟩
+  checkEq s!"grid: {name}: codec round trip" (Request.ofText? request.toText) (.ok request)
+  let expected : Response := if accepted then .register ⟨⟨"registered"⟩⟩
+    else .refused Savi.Service.Error.stakeGridTooLarge
+  checkEq s!"grid: {name}: response and runtime calls"
+    ((call (m := RegisterProbe) request).run 0) (.ok (expected, if accepted then 1 else 0))
+
+def gridAdmissionTests : Check Unit := do
+  checkGridDispatch "exponent boundary" [1024] true
+  checkGridDispatch "excessive exponent" [1025] false
+  checkGridDispatch "large decimal exponent without component construction"
+    [1000000000000000000000000000000] false
+  checkGridDispatch "zero exponents at aggregate boundary" (List.replicate 4096 0) true
+  checkGridDispatch "too many zero exponents" (List.replicate 4097 0) false
+  checkGridDispatch "low exponents at aggregate boundary" (List.replicate 2048 1) true
+  checkGridDispatch "too many low exponents" (List.replicate 2049 1) false
+  checkGridDispatch "mixed aggregate boundary" [1024, 1024, 1024, 1020] true
+  checkGridDispatch "mixed aggregate excess" [1024, 1024, 1024, 1021] false
+  match runFresh (call (.register ⟨{ scoredSpec with stakes := .constantGrid [1024] }⟩)) with
+  | .ok (.register _, st) =>
+    checkEq "grid: exponent boundary reaches in-memory registration" st.studies.length 1
+  | _ => check "grid: exponent boundary registration failed" false
+  match runFresh (call (.register ⟨{ scoredSpec with stakes := .constantGrid [] }⟩)) with
+  | .error (.invalidSpecification _) => pure ()
+  | _ => check "grid: empty grid must still fail runtime validation" false
+
 def dispatchTests : Check Unit := do
   match runFresh (call (.register ⟨predictableSpec⟩)) with
   | .ok (r, st) =>
@@ -382,6 +428,7 @@ def tests : Check Unit := do
   rejectionTests
   admissionTests
   acceptanceTests
+  gridAdmissionTests
   dispatchTests
 
 def main : IO UInt32 := do

@@ -8,6 +8,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- PostgreSQL operations sharing a managed connection hold exclusive
+  asynchronous ownership through transaction completion, so one call's
+  rollback cannot erase another call's acknowledged writes. `Conn` owns
+  the connection; low-level query callbacks receive a `Session`.
+- Service registration refuses constant grids with an exponent above 1024
+  or aggregate `sum(e + 1)` above 4096 before constructing dyadic stakes,
+  returning `stakeGridTooLarge`. Mathematical types and codec round trips
+  remain unrestricted.
+- The SQL decision audit compares JSON admission limits as `numeric`,
+  preserving valid limits above the `bigint` range.
+- `tools/check.sh` preserves build and test failures and stops before later
+  checks; contribution guidance requires successful reviewer completion and
+  retention of unresolved findings across interrupted review rounds.
+
 ### Added
 
 - Standalone Bazel and Lake project definitions with archive-pinned public

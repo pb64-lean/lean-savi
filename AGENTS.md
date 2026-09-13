@@ -76,6 +76,13 @@ bazel test //...
 (cd integration/downstream && bazel test //... --lockfile_mode=error)
 ```
 
+`tools/check.sh` runs all three checks and stops on the first failure. When
+filtering command output in a shell, use `set -euo pipefail` and retain the
+build or test command's exit status. A matching output line is not evidence
+that the command passed. A review is complete only when every required
+reviewer returns successfully; retain unresolved findings across failed or
+interrupted review rounds.
+
 `bazel test //...` covers, for each layer, its unit tests, its
 `lean_assurance_test` and its axiom check, the live PostgreSQL tests of the
 store, the loopback test of the service binding, and the consolidated

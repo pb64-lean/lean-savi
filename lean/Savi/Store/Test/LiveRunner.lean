@@ -68,8 +68,6 @@ def memScript (l : List Nat) : Mem Unit :=
 
 /-- The connection, the shared ticket state and the failures. -/
 structure Ctx where
-  /-- The raw connection. -/
-  raw : Pg.Connection
   /-- The checked connection. -/
   conn : Conn
   /-- The ticket state both runtimes draw from. -/
@@ -183,7 +181,7 @@ def reports (ctx : Ctx) (name : String) (st : Store) (id : StudyId) : Async Unit
       assert ctx s!"{name}: every predicate holds" lean.all
     | .error e, _ => fail ctx s!"{name}: check failed with {repr e}"
     | _, .error e => fail ctx s!"{name}: checkSql failed with {repr e}"
-    match ← (load ctx.conn id).run with
+    match ← (transaction ctx.conn true fun session => load session id).run with
     | .ok loaded =>
       assertEq ctx s!"{name}: specification column" ((loaded.study id).map (·.specification))
         (some s.specification)
@@ -207,15 +205,17 @@ def corrupted (ctx : Ctx) (name : String) (id : StudyId) (field : Report → Boo
 
 /-- Executes a statement that must succeed. -/
 def exec (ctx : Ctx) (name : String) (sql : String) : Async Unit := do
-  match ← ctx.raw.exec sql with
-  | .ok _ => pure ()
+  match ← (ctx.conn.withSession fun session => do pure (← session.raw.exec sql)).run with
+  | .ok (.ok _) => pure ()
+  | .ok (.error e) => fail ctx s!"{name}: {repr e}"
   | .error e => fail ctx s!"{name}: {repr e}"
 
 /-- Executes a statement that must fail with the SQLSTATE. -/
 def expectSqlState (ctx : Ctx) (name : String) (sql : String) (code : String) : Async Unit := do
-  match ← ctx.raw.exec sql with
-  | .ok _ => fail ctx s!"{name}: the statement succeeded"
-  | .error e => assertEq ctx name e.sqlState? (some code)
+  match ← (ctx.conn.withSession fun session => do pure (← session.raw.exec sql)).run with
+  | .ok (.ok _) => fail ctx s!"{name}: the statement succeeded"
+  | .ok (.error e) => assertEq ctx name e.sqlState? (some code)
+  | .error e => fail ctx s!"{name}: {repr e}"
 
 /-- A `bytea` literal of a digest. -/
 def bytea (d : Digest) : String := s!"decode('{d.toHexString}', 'hex')"
@@ -459,7 +459,7 @@ def databaseSection (ctx : Ctx) (scored : Scored) : Async Unit := do
   expectSqlState ctx "database: study registered terminal"
     s!"insert into savi.studies (id, specification, specification_digest, score_digest, status, terminal_evaluation, registered_at) values (gen_random_uuid(), '\{}', {zeros}, {zeros}, 'terminal', null, now())"
     "23514"
-  match ← (DbM.query (MarkTerminal.run ctx.conn
+  match ← (ctx.conn.withSession fun session => DbM.query (MarkTerminal.run session
       { id, terminalEvaluation := scored.out.e2.id.value })).run with
   | .ok result => assertEq ctx "database: mark_terminal a second time" result.tag "UPDATE 0"
   | .error e => fail ctx s!"database: mark_terminal failed with {repr e}"
@@ -610,7 +610,7 @@ def corruptionSection (ctx : Ctx) (scored : Scored) : Async Unit := do
     exec ctx "corrupt: evaluationsAbsorbing after a veto: verdicts"
       (rawVerdicts "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" [("c1", true)])
     agree ctx "evaluationsAbsorbing after a veto" id (·.evaluationsAbsorbing) true
-    match ← (load ctx.conn id).run with
+    match ← (transaction ctx.conn true fun session => load session id).run with
     | .ok st =>
       assertEq ctx "corrupt: evaluationsAbsorbing after a veto: the terminal names are repeated"
         ((st.evaluations id).map (·.decision)) [e.decision, e.decision]
@@ -629,8 +629,121 @@ def connect (config : Pg.ConnectConfig) (migrations : Array String) (tickets : I
     | .ok _ => pure ()
     | .error e => throw (IO.userError s!"migration {path}: {repr e}")
   match ← (attach raw).run with
-  | .ok conn => pure ⟨raw, conn, tickets, failures⟩
+  | .ok conn => pure ⟨conn, tickets, failures⟩
   | .error e => throw (IO.userError s!"attach: {repr e}")
+
+/-- Overlapping operations share ownership from begin through cleanup.
+The first writer pauses after its insert; converting each competitor to a
+task runs its synchronous prefix, queuing its ownership request before the
+first writer is released. Refusal and exception rollbacks cannot erase the
+first writer's acknowledged insert, and later writes and reads still run. -/
+def ownershipSection (ctx : Ctx) : Async Unit := do
+  let some id ← pgOnly ctx "ownership: register" (Runtime.register Scripts.scoredSpec) | pure ()
+  let env := ctx.env Scripts.host
+  let inserted : IO.Promise Unit ← IO.Promise.new
+  let release : IO.Promise Unit ← IO.Promise.new
+  let first ← Async.toIO <| (transaction ctx.conn false fun session => do
+    let _ ← DbM.query (InsertErrorBudget.run session (budgetParams ⟨⟨"ownership-commit"⟩, 1⟩))
+    inserted.resolve ()
+    await release).run
+  await inserted
+  let refusedTask ← Async.toIO <| (transaction ctx.conn false fun session => do
+    let _ ← DbM.query (InsertErrorBudget.run session (budgetParams ⟨⟨"ownership-refusal"⟩, 1⟩))
+    throw (.refused .unknownStudy) : DbM Unit).run
+  let exceptionTask ← Async.toIO do
+    try
+      let _ ← (transaction ctx.conn false fun session => do
+        let _ ← DbM.query (InsertErrorBudget.run session (budgetParams ⟨⟨"ownership-exception"⟩, 1⟩))
+        monadLift (throw (IO.userError "ownership exception") : Async Unit)).run
+      pure false
+    catch e => pure (e.toString == "ownership exception")
+  let budgetTask ← Async.toIO <| (createBudget ctx.conn ⟨⟨"ownership-after"⟩, 1⟩).run
+  let enrollTask ← Async.toIO <| (Runtime.enroll id (Scripts.unit "owned") Scripts.plain :
+    Postgres Rat Enrollment).run env
+  let reportTask ← Async.toIO <| (check ctx.conn id).run
+  let sqlTask ← Async.toIO <| (checkSql ctx.conn id).run
+  assert ctx "ownership: refusal waits for the active transaction" (!(← IO.hasFinished refusedTask))
+  assert ctx "ownership: exception waits for the active transaction" (!(← IO.hasFinished exceptionTask))
+  assert ctx "ownership: budget waits for the active transaction" (!(← IO.hasFinished budgetTask))
+  assert ctx "ownership: runtime waits for the active transaction" (!(← IO.hasFinished enrollTask))
+  assert ctx "ownership: check waits for the active transaction" (!(← IO.hasFinished reportTask))
+  assert ctx "ownership: checkSql waits for the active transaction" (!(← IO.hasFinished sqlTask))
+  release.resolve ()
+  match ← await first with
+  | .ok () => pure ()
+  | .error e => fail ctx s!"ownership: first writer failed with {repr e}"
+  match ← await refusedTask with
+  | .error e => assertEq ctx "ownership: refusal preserved" e.refused? (some .unknownStudy)
+  | .ok () => fail ctx "ownership: refusing transaction succeeded"
+  assert ctx "ownership: exception preserved" (← await exceptionTask)
+  match ← await budgetTask with
+  | .ok () => pure ()
+  | .error e => fail ctx s!"ownership: write after cleanup failed with {repr e}"
+  match ← await enrollTask with
+  | .ok e => assertEq ctx "ownership: runtime enrollment" e.unit (Scripts.unit "owned")
+  | .error e => fail ctx s!"ownership: runtime write failed with {repr e}"
+  match ← (Runtime.read id : Postgres Rat StudyView).run env with
+  | .ok view =>
+    assertEq ctx "ownership: same environment reads its write"
+      (view.enrollments.map (·.unit)) [Scripts.unit "owned"]
+  | .error e => fail ctx s!"ownership: runtime read failed with {repr e}"
+  match ← await reportTask, ← await sqlTask with
+  | .ok lean, .ok sql =>
+    assert ctx "ownership: loaded predicates hold" lean.all
+    assertEq ctx "ownership: shipped queries agree" sql lean
+  | .error e, _ => fail ctx s!"ownership: check failed with {repr e}"
+  | _, .error e => fail ctx s!"ownership: checkSql failed with {repr e}"
+  for (name, present) in [("ownership-commit", true), ("ownership-refusal", false),
+      ("ownership-exception", false), ("ownership-after", true)] do
+    match ← (ctx.conn.withSession fun session =>
+        DbM.query (SelectBudget.run session { id := name })).run with
+    | .ok row => assertEq ctx s!"ownership: persisted {name}" row.isSome present
+    | .error e => fail ctx s!"ownership: reading {name} failed with {repr e}"
+
+/-- A deferred foreign key rejects COMMIT after the body succeeds. The
+transaction reports the commit failure, discards its insert and temporary
+tables, and releases the connection for another managed write and read. -/
+def commitFailureSection (ctx : Ctx) : Async Unit := do
+  let result ← (transaction ctx.conn false fun session => do
+    match ← session.raw.exec
+        "create temporary table savi_commit_parent (id integer primary key); \
+         create temporary table savi_commit_child (parent_id integer references savi_commit_parent (id) deferrable initially deferred); \
+         insert into savi_commit_child (parent_id) values (1)" with
+    | .ok _ => pure ()
+    | .error e => throw (.transaction "body" e)
+    let _ ← DbM.query (InsertErrorBudget.run session
+      (budgetParams ⟨⟨"commit-failed"⟩, 1⟩))).run
+  match result with
+  | .error (.transaction stage e) =>
+    assertEq ctx "commit failure: stage" stage "commit"
+    assertEq ctx "commit failure: deferred foreign key" e.sqlState? (some "23503")
+  | .error e => fail ctx s!"commit failure: unexpected failure {repr e}"
+  | .ok () => fail ctx "commit failure: transaction succeeded"
+  match ← (createBudget ctx.conn ⟨⟨"commit-recovered"⟩, 1⟩).run with
+  | .ok () => pure ()
+  | .error e => fail ctx s!"commit failure: later managed write failed with {repr e}"
+  for (name, present) in [("commit-failed", false), ("commit-recovered", true)] do
+    match ← (transaction ctx.conn true fun session =>
+        DbM.query (SelectBudget.run session { id := name })).run with
+    | .ok row => assertEq ctx s!"commit failure: persisted {name}" row.isSome present
+    | .error e => fail ctx s!"commit failure: later managed read failed with {repr e}"
+
+/-- Natural admission limits beyond the bigint range survive persistence;
+the shipped decision query agrees with the exact predicate at prefix zero. -/
+def largeLimitsSection (ctx : Ctx) : Async Unit := do
+  for minimum in [1, 2 ^ 63] do
+    let spec := { Scripts.scoredSpec with minAdmitted := minimum, maxAdmitted := 2 ^ 63 }
+    let name := s!"large admission limits: minimum {minimum}"
+    let some ((id, e), st) ← both ctx name Scripts.host (Store.initial [])
+        (do let id ← Runtime.register spec
+            let e ← Runtime.evaluate id Scripts.holds
+            pure (id, e))
+        (do let id ← Runtime.register spec
+            let e ← Runtime.evaluate id Scripts.holds
+            pure (id, e)) | continue
+    assertEq ctx s!"{name}: prefix zero" e.prefixLength 0
+    assertEq ctx s!"{name}: continues" e.decision .continue
+    reports ctx name st id
 
 /-- The whole test. -/
 def run (options : Options) : Async UInt32 := do
@@ -640,20 +753,23 @@ def run (options : Options) : Async UInt32 := do
   let failures ← IO.mkRef (#[] : Array String)
   let tickets ← IO.mkRef (([] : List Nat), 1)
   let ctx ← connect config options.migrations tickets failures
+  ownershipSection ctx
+  commitFailureSection ctx
+  largeLimitsSection ctx
   let scored ← scoredSection ctx
   designSections ctx
   conditionsSection ctx
   refusalSections ctx
   budgetSection ctx
   let direct ← directSection ctx
-  ctx.raw.close
+  ctx.conn.close
   let ctx ← connect config #[] tickets failures
   if let some direct := direct then
     freshSection ctx direct
   if let some scored := scored then
     databaseSection ctx scored
     corruptionSection ctx scored
-  ctx.raw.close
+  ctx.conn.close
   let fs ← failures.get
   if fs.isEmpty then
     IO.println "PASS lean-savi live test"

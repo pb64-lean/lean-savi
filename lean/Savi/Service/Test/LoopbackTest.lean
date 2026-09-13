@@ -13,6 +13,7 @@ terminal study, with the exact rationals of the component wealths and the
 evidence asserted from the decoded bodies and from the raw text. Then the
 refusals: a foreign value digest at `Score` (before the runtime, which
 would refuse the repeated score), a predictable stake policy at `Register`,
+constant grids above the service's exponent and aggregate cost bounds,
 an evaluation at the terminal prefix, a study that is not registered, three
 malformed bodies, a path that is none of the seven and a method other than
 `POST`, each answered with the status and the code of the binding's
@@ -273,6 +274,25 @@ def transport (f : Failures) (addr : Std.Net.SocketAddress) (id : StudyId) : Asy
   checkEq f "method not allowed: status" s16b .methodNotAllowed
   checkEq f "method not allowed: code" (← codeOf b16b) "methodNotAllowed"
 
+/-- Constant-grid admission through the wire: the exponent boundary
+registers, while excess exponents and aggregate costs are refused with 422. -/
+def gridAdmission (f : Failures) (addr : Std.Net.SocketAddress) : Async Unit := do
+  let boundary := { scoredSpec with stakes := .constantGrid [1024] }
+  let (boundaryStatus, body) ← send addr (.register ⟨boundary⟩)
+  checkEq f "grid exponent boundary: status" boundaryStatus .ok
+  let registered ← decodeBody RegisterResponse.fromJson? body
+  let (_, readBody) ← send addr (.read ⟨registered.study⟩)
+  checkEq f "grid exponent boundary: stored specification"
+    (← decodeBody ReadResponse.fromJson? readBody).view.study.specification boundary
+  for (name, exponents) in
+      [("excessive exponent", [1025]),
+       ("too many zero exponents", List.replicate 4097 0),
+       ("mixed aggregate excess", [1024, 1024, 1024, 1021])] do
+    let (status, refusal) ← send addr
+      (.register ⟨{ scoredSpec with stakes := .constantGrid exponents }⟩)
+    checkEq f s!"grid {name}: status" status .unprocessableEntity
+    checkEq f s!"grid {name}: code" (← codeOf refusal) "stakeGridTooLarge"
+
 /-- The seven routes driven through a scored study, then the refusals. -/
 def scenario (f : Failures) (addr : Std.Net.SocketAddress) : Async Unit := do
   let (id, e5) ← firstUnit f addr
@@ -280,6 +300,7 @@ def scenario (f : Failures) (addr : Std.Net.SocketAddress) : Async Unit := do
   terminalStudy f addr id e5 e8
   refusals f addr id
   transport f addr id
+  gridAdmission f addr
 
 /-- Serves the application over the in-memory runtime, runs the scenario
 against it and stops the server. -/
