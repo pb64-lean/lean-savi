@@ -6,7 +6,7 @@ package(default_visibility = ["//visibility:public"])
 # value, the seven operations as transitions on it, the digest-keyed
 # evaluation cache, canonical serialization and digests over pg-lean's pure
 # SHA-256, the run-checkable predicates, the invariant the operations
-# maintain with the theorems the specification attaches to the relations,
+# maintain with the theorems about the relations,
 # and the in-memory runtime. Imports Core, Spec and pg-lean's crypto
 # primitives, never Theory.
 lean_library(

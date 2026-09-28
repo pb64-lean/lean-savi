@@ -1,6 +1,6 @@
 package(default_visibility = ["//visibility:public"])
 
-# The persistence schema of specification section 5 as ordered migrations,
+# The persistence schema as ordered migrations,
 # and the query set: one statement per file, described by queries.json. The
 # generated database library that consumes them is //lean/Savi/Store:savi_db.
 exports_files(glob([

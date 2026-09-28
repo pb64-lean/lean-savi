@@ -145,9 +145,9 @@ theorem efactor_assigned_eq {bound p : Rat} (hb : 0 ≤ bound) (hp : 0 < p ∧ p
 
 /-- Three closed identities with bound 1, margin 0, stake 1, propensity 3/4 of
 the candidate arm and a clipped score of 1 on either arm, each arm weighted by
-its propensity: the propensity-weighted sum of the weighted score is 0, of the
-specification's form `betFactor bound margin stake (ipwScore bound arm p d)`
-is 3/2, and of `efactor` is 1. -/
+its propensity: the propensity-weighted sum of the weighted score is 0, of
+the bet `betFactor bound margin stake (ipwScore bound arm p d)` against the
+raw bound is 3/2, and of `efactor` is 1. -/
 theorem betFactor_ipwScore_counterexample :
     (3 / 4 : Rat) * ipwScore 1 .candidate (3 / 4) 1
         + 1 / 4 * ipwScore 1 .baseline (3 / 4) 1 = 0 ∧

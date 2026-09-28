@@ -59,11 +59,10 @@ namespace Savi.Theory
 
 variable {Ω : Type*} {mΩ : MeasurableSpace Ω}
 
-/-- The specification's form of assignment exogeneity, the arm of unit `n + 1`
-the one the propensity `P n` decides with a ticket `T n` measurable at time
-`n`, is incompatible with `AssignmentExogenous` under a positive floor on the
-propensity, on a probability measure with both arms' scores of the unit
-measurable at time `n + 1`: such an arm is measurable at time `n`
+/-- An arm of unit `n + 1` determined by propensity `P n` and a ticket `T n`
+measurable at time `n` is incompatible with `AssignmentExogenous` under a
+positive floor on the propensity, on a probability measure with both arms'
+scores of the unit measurable at time `n + 1`: such an arm is measurable at time `n`
 (`assignmentExogenous_not_predictable`); `AssignmentExogenous_of_uniformTickets`
 takes the ticket of unit `n + 1` measurable at time `n + 1`. -/
 theorem assignmentExogenous_not_of_ticket_predictable {μ : Measure Ω} [IsProbabilityMeasure μ]

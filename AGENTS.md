@@ -2,9 +2,10 @@
 
 lean-savi is a Lean 4 library built and tested with Bazel. Keep changes
 suitable for a public Apache-2.0 project: no machine-specific paths, private
-service references, credentials, or undocumented dependencies. The
-specification in `docs/spec.tex` is the only design input; the library knows
-nothing about any application domain, and no domain is assumed or named.
+service references, credentials, or undocumented dependencies. The library
+knows nothing about any application domain, and no domain is assumed or
+named. Lean declarations define the library's mathematical and runtime
+contracts; `docs/deviations.md` records their qualifications and limits.
 
 ## Layout and dependency direction
 
@@ -52,10 +53,10 @@ nothing about any application domain, and no domain is assumed or named.
   cannot check are named modeling assumptions; hypotheses that stored data can
   check ship as a `Bool`-valued predicate over the store with the SQL query
   that evaluates it.
-- A statement of the specification that is false or unprovable as written is
-  kept under its name in the corrected form, or as a named counterexample, and
-  recorded in `docs/deviations.md`. Never drop a name silently.
-- Comments are timeless. Use the specification's vocabulary and no other.
+- A public statement that is false or unprovable as written is kept under
+  its name in the corrected form, or as a named counterexample, and recorded
+  in `docs/deviations.md`. Never drop a name silently.
+- Comments are timeless. Use the library's vocabulary.
 - No configuration option without a second scenario that needs it.
 
 ## Builds and dependency metadata

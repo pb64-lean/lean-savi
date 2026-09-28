@@ -1,10 +1,6 @@
--- The schema of the persistence layer and its closed sets. The ten tables of
--- specification section 5 live in the schema `savi`, which the generated
--- database library names. The sets the specification writes as
--- `check (column in (...))` are enumerated types with exactly the
--- specification's labels: the generator models enum equality and not text
--- membership, and an enumerated column refuses every other value as the
--- check would.
+-- The persistence tables live in the schema `savi`, which the generated
+-- database library names. Closed sets use enumerated types: the generator
+-- models enum equality rather than text membership checks.
 create schema savi;
 
 create type savi.study_status as enum ('active', 'terminal');

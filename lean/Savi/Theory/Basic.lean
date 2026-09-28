@@ -140,11 +140,9 @@ ticket grid. The ticket and the arm of unit `n + 1` enter the filtration at
 time `n + 1` and not at time `n`: under a positive floor on the propensity,
 the `exogenous` field excludes an arm of unit `n + 1` measurable at time `n`
 (`Theory.assignmentExogenous_not_predictable`), hence a ticket measurable at
-time `n`, which is what the specification's form of exogeneity asks
-(`Theory.assignmentExogenous_not_of_ticket_predictable`). The past `F n`
-therefore carries nothing of the ticket of unit `n + 1`; an admission order
-chosen from the tickets or arms of units not yet admitted would put it
-there. -/
+time `n` (`Theory.assignmentExogenous_not_of_ticket_predictable`). The host
+must establish exogeneity for the process in admission order; recording a
+ticket before scoring does not establish that conditional probability. -/
 structure AssignmentExogenous (μ : Measure Ω) (F : Filtration ℕ mΩ) (A : ℕ → Ω → Arm)
     (P : ℕ → Ω → ℚ) (Yc Yb : ℕ → Ω → ℚ) : Prop where
   /-- The propensity recorded at step `n` is measurable at time `n`. -/
@@ -581,9 +579,8 @@ theorem pastAndScores_le {F : Filtration ℕ mΩ} {Yc Yb : ℕ → Ω → ℚ} {
 measure with both arms' scores of the unit measurable at time `n + 1`: the
 conditional probability of the candidate arm given the past together with
 both scores is then the arm's own indicator, which takes no value in
-`[f, 1 - f]`. The specification's form of exogeneity, whose ticket of unit
-`n + 1` is measurable at time `n`, is therefore incompatible with the
-library's, and not merely insufficient for `ipw_efactorNull`
+`[f, 1 - f]`. A ticket measurable at time `n` that determines the next arm
+by `armOf` is likewise incompatible with exogeneity
 (`assignmentExogenous_not_of_ticket_predictable`). -/
 theorem assignmentExogenous_not_predictable {μ : Measure Ω} [IsProbabilityMeasure μ]
     {F : Filtration ℕ mΩ} {A : ℕ → Ω → Arm} {P Yc Yb : ℕ → Ω → ℚ}

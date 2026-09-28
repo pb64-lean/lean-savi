@@ -5,8 +5,8 @@ package(default_visibility = ["//visibility:public"])
 # The theory layer over Mathlib: the nulls and uniform tickets as named
 # modeling assumptions, assignment exogeneity and its derivation from
 # uniform tickets, the e-factor and wealth processes, their connection
-# to the core mathematics over an accepted prefix, and the theorems of the
-# specification: bet factors are e-factors, the wealth and its mixtures are
+# to the core mathematics over an accepted prefix, and the theorems:
+# bet factors are e-factors, the wealth and its mixtures are
 # supermartingales, Ville's inequality, anytime Type I control, the error
 # budget, the expected first crossing index and the exhaustion bound. The
 # only layer that imports Mathlib.

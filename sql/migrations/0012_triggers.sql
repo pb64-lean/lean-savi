@@ -1,5 +1,5 @@
--- The rules of specification section 5 that the generator does not model as
--- check constraints, enforced by row triggers instead: positive
+-- Rules the generator does not model as check constraints are enforced by
+-- row triggers instead: positive
 -- denominators (`check (x_denominator > 0)`; the generator models no numeric
 -- comparison), the coupling of arm and propensity in enrollments (`check
 -- ((arm is null) = (propensity_numerator is null))`; the generator models no
@@ -10,7 +10,7 @@
 
 -- A denominator is positive and finite; every `*_denominator` column of the
 -- schema stores the denominator of an exact rational. `NaN` and `Infinity`
--- are refused as well: the specification's `check (x_denominator > 0)`
+-- are refused as well: `check (x_denominator > 0)`
 -- admits both, since PostgreSQL orders them above every number, and
 -- neither is the denominator of a rational.
 create function savi.require_positive(value numeric, column_name text) returns void

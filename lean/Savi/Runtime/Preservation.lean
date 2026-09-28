@@ -8,9 +8,9 @@ Every store-changing operation preserves `Store.Invariant`
 (`specification_immutable`) or a terminal evaluation once set
 (`terminal_set_once`), no operation removes an enrollment row
 (`enrollment_persists`) or shortens the accepted prefix
-(`acceptedPrefix_persists`), and the three run-checkable predicates the
-specification attaches to its relations are preserved by every operation
-without the invariant.
+(`acceptedPrefix_persists`), and `enrollmentsDense`, `admissionsScored` and
+`valuationFixed` are preserved without the invariant, under the hypotheses
+of their preservation theorems.
 -/
 
 namespace Savi

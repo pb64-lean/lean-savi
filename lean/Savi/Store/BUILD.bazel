@@ -53,9 +53,9 @@ pg_query_set(
     manifest = "//sql:queries/queries.json",
 )
 
-# The generated database library: the schema of specification section 5
-# replayed from the ordered migrations into a transient PostgreSQL, the
-# queries described against it, and checked Lean types, rows and query
+# The generated database library: the schema replayed from the ordered
+# migrations into a transient PostgreSQL, the queries described against it,
+# and checked Lean types, rows and query
 # runners under the module prefix `SaviDb`.
 lean_pg_library(
     name = "savi_db",
