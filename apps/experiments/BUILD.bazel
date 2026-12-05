@@ -1,0 +1,70 @@
+load("@rules_lean//lean:defs.bzl", "lean_assurance_test", "lean_binary", "lean_library")
+
+package(default_visibility = ["//visibility:public"])
+
+lean_library(
+    name = "engine",
+    srcs = ["Model.lean", "Sql.lean", "Engine.lean"],
+    strip_module_prefix = "apps",
+    deps = ["//lean/Savi/Store:store"],
+)
+
+lean_library(
+    name = "http",
+    srcs = ["Http.lean"],
+    strip_module_prefix = "apps",
+    deps = [":engine"],
+)
+
+lean_binary(
+    name = "server",
+    srcs = ["Main.lean"],
+    strip_module_prefix = "apps",
+    deps = [":server_runtime"],
+    data = [
+        "//sql:migrations/0001_schema_and_types.sql",
+        "//sql:migrations/0002_studies.sql",
+        "//sql:migrations/0003_enrollments.sql",
+        "//sql:migrations/0004_scores.sql",
+        "//sql:migrations/0005_admissions.sql",
+        "//sql:migrations/0006_exclusions.sql",
+        "//sql:migrations/0007_evaluations.sql",
+        "//sql:migrations/0008_evaluation_components.sql",
+        "//sql:migrations/0009_verdicts.sql",
+        "//sql:migrations/0010_error_budgets.sql",
+        "//sql:migrations/0011_error_budget_charges.sql",
+        "//sql:migrations/0012_triggers.sql",
+        "//sql:migrations/0013_terminal_evaluation.sql",
+    ],
+)
+
+lean_library(
+    name = "server_runtime",
+    srcs = ["Server.lean"],
+    strip_module_prefix = "apps",
+    deps = [":http"],
+)
+
+lean_assurance_test(
+    name = "assurance",
+    size = "small",
+    policy_mode = "exact",
+    module_prefixes = ["experiments"],
+    unaudited_module_prefixes = [
+        "Savi", "Pg", "Pgx", "SaviDb", "Tls", "TLS13", "HaclStar",
+    ],
+    principal_theorems = [],
+    principal_theorem_types = {},
+    allowed_axioms = ["propext", "Classical.choice", "Quot.sound"],
+    expected_unsafe_constants = [],
+    expected_partial_definitions = [],
+    expected_opaque_constants = [],
+    expected_implemented_by = {},
+    expected_extern_declarations = {},
+    expected_native_targets = [
+        "@tls13-lean++_repo_rules+hacl//:hacl",
+        "@tls13-lean+//HaclStar:hacl_shim",
+        "@tls13-lean+//HaclStar:lean_runtime_headers",
+    ],
+    deps = [":server_runtime"],
+)

@@ -25,6 +25,7 @@ lean_lsp_server(
     name = "lean_lsp",
     testonly = True,
     deps = [
+        "//apps/experiments:server",
         "//lean:savi",
         "//lean/Savi/Core:core",
         "//lean/Savi/Runtime:runtime",

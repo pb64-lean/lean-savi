@@ -102,6 +102,25 @@ and applies a theorem of the theory.
 qualifications, modeling assumptions and operational limits that matter
 when applying the theorems or using the runtime and PostgreSQL store.
 
+## Experiments HTTP application
+
+[`apps/experiments`](apps/experiments/README.md) is a separate application
+package importing the library. Its `//apps/experiments:server` Lean binary
+serves a Statsig-comparable subset for registering an immutable two-arm
+experiment, retrieving a persistent assignment, recording finalized scalar
+outcomes, and reading SAVI evidence and decisions. PostgreSQL stores the
+application catalog and the library's study state. The application uses
+the pinned toolchain's `Std.Http.Server`; the library layers do not import
+the application.
+
+The application fixes allocation at 50/50 and uses a constant stake grid.
+It admits completed outcomes in enrollment order and makes repeated
+assignment and outcome requests idempotent. Its HTTP, catalog, and
+scheduling behavior are covered by application tests, not additional
+mathematical guarantees. The theorem inventory below remains the
+library's contract; the application documents the host assumptions and
+the differences from Statsig's analysis methods.
+
 ## Theorem inventory
 
 Every public theorem is named in the `lean_assurance_test` of its package

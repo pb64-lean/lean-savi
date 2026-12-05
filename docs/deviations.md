@@ -259,3 +259,26 @@ linked declarations give the precise statements; the
     replaces the primary error only when it was a transaction error.
     See [Store/Basic.lean](../lean/Savi/Store/Basic.lean) and
     [Store/Postgres.lean](../lean/Savi/Store/Postgres.lean).
+
+## Experiments HTTP application
+
+23. **The application is a restricted adapter, with its own tested contract.**
+    `//apps/experiments:server` serves immutable, two-arm studies with fixed
+    allocation, a constant stake grid, and one finalized scalar outcome per
+    unit. Its catalog, HTTP protocol adapter, retry behavior, and scheduler
+    do not add mathematical theorems to the library's inventory. The
+    application uses the existing pure transitions within PostgreSQL
+    transactions; its catalog SQL is fixed and parameterized, not generated
+    by the library's checked-query pipeline. The application rejects scores
+    outside the bound so distinct submitted values cannot collapse to the
+    same clipped score on a retry. It admits only the contiguous completed
+    enrollment prefix and evaluates each newly admitted unit. Missing
+    outcomes can therefore delay every later admission. This ordering does
+    not establish the null, correct outcome attribution, or the host's
+    exogeneity assumptions. The client asserts that each outcome is final
+    after its prespecified observation window, including non-events.
+    The result reports SAVI evidence and decisions, not Statsig's p-values,
+    confidence intervals, or likelihood ratios. A terminal decision is
+    retained while outstanding outcomes may continue to update evidence;
+    `exhausted` is not acceptance of the null. See the
+    [application contract](../apps/experiments/README.md).

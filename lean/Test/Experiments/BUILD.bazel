@@ -1,0 +1,31 @@
+load("@lean-pgx//bazel:defs.bzl", "pg_live_test")
+load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_test")
+
+package(default_visibility = ["//visibility:public"])
+
+lean_test(
+    name = "unit_test",
+    size = "small",
+    srcs = ["Unit.lean"],
+    strip_module_prefix = "lean",
+    deps = ["//apps/experiments:http"],
+)
+
+lean_binary(
+    name = "live_runner",
+    testonly = True,
+    srcs = ["Live.lean"],
+    strip_module_prefix = "lean",
+    deps = [
+        "//apps/experiments:http",
+        "//lean/Savi/Store:store",
+    ],
+)
+
+pg_live_test(
+    name = "live_test",
+    size = "medium",
+    timeout = "moderate",
+    database = "//lean/Savi/Store:savi_db",
+    runner = ":live_runner",
+)
