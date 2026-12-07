@@ -19,7 +19,11 @@ def digest1 : Digest := ⟨ByteArray.mk (Array.replicate 32 1), rfl⟩
 
 /-- A stake rule that halves the stake at every step: `1 / 2^(n + 1)` at
 step `n`. -/
-def halving (q : List Input) : Rat := 1 / 2 ^ (q.length + 1)
+def halving (q : List Input) : Stake :=
+  let value : Rat := 1 / 2 ^ (q.length + 1)
+  have bounds := StakePolicy.mem_components (policy := .constantGrid [q.length + 1])
+    (stake := value) List.mem_cons_self
+  ⟨value, Rat.le_of_lt bounds.1, bounds.2⟩
 
 /-- The host of the tests: outcomes are their own scores, the enrollment
 rule `late` excludes a unit whose data says so, the baseline rule `negative`

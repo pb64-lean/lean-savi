@@ -35,7 +35,7 @@ lean_exe «spec_test» where
 
 lean_lib «AxiomCheck» where
   srcDir := "lean"
-  roots := #[`Test.AxiomCheck]
+  roots := #[`Test.AxiomCheck, `Test.AxiomCheckFixture]
 
 lean_exe «core_axioms_test» where
   srcDir := "lean"

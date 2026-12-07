@@ -315,14 +315,15 @@ namespace Savi
 
 variable {Ω : Type*} {mΩ : MeasurableSpace Ω}
 
-/-- Power: under a valid specification whose design is not `direct`, scores
-measurable at admission, conditional drift `δ` above the margin (the
+/-- Under a valid scored or paired specification, scores measurable at
+admission, conditional drift `δ` above the margin (the
 conditional mean given the past of the clipped score of every unit is at
 least `δ`), and a component `stake` of the grid at most `1/2` with positive
 growth rate, the expected first crossing index, truncated at `maxAdmitted`,
 is at most the Wald-type bound through that component: the log of the number
 of components over `alpha`, plus the log of `1 + stake`, over the growth
-rate. The measurability of the scores at admission and the conditional drift
+rate. In the paired design the score is the difference of the two clipped
+arm scores. The measurability of the scores at admission and the conditional drift
 are modeling assumptions on the probability model. The expectation is a
 genuine one: the first crossing index is measurable
 (`Theory.crossingIndex_measurable`) and bounded by `maxAdmitted`. The
@@ -332,7 +333,8 @@ at which the component's wealth reaches the number of components over
 `alpha` bounds the expected stopping time, and the evidence reaches
 `1 / alpha` no later than that. -/
 theorem crossingIndex_expectation_le {μ : Measure Ω} [IsProbabilityMeasure μ]
-    {F : Filtration ℕ mΩ} {s : StudySpec} (hs : s.Valid) (hdesign : s.design ≠ .direct)
+    {F : Filtration ℕ mΩ} {s : StudySpec} (hs : s.Valid)
+    (hdesign : s.design = .scored ∨ s.design = .paired)
     {D : ℕ → Ω → ℚ} (hD : ∀ n, Measurable[F (n + 1)] (D (n + 1)))
     {δ : ℝ} (hdrift : ∀ n, (fun _ => δ) ≤ᵐ[μ]
       μ[fun ω => ((clip s.bound (D (n + 1) ω) : ℚ) : ℝ) | F n])
@@ -341,7 +343,7 @@ theorem crossingIndex_expectation_le {μ : Measure Ω} [IsProbabilityMeasure μ]
     μ[fun ω => (crossingIndex s D ω : ℝ)] ≤ waldBound s δ stake := by
   have h : 0 ≤ s.margin ∧ s.margin < s.bound := by
     rcases hs.bound with h | h
-    · exact absurd h hdesign
+    · simp [h] at hdesign
     · exact ⟨h.2.1, h.2.2⟩
   have hpos := StakePolicy.mem_components hstake
   have hstake' : 0 ≤ stake ∧ stake ≤ 1 / 2 := ⟨hpos.1.le, hhalf⟩

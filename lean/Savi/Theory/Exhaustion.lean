@@ -264,7 +264,7 @@ open Theory
 
 variable {Ω : Type*} {mΩ : MeasurableSpace Ω}
 
-/-- Exhaustion: under a valid specification whose design is not `direct`,
+/-- Under a valid scored or paired specification,
 scores measurable at admission, conditional drift `δ` (the conditional mean
 given the past of the clipped score of every unit is at least `δ`), a
 component `stake ≤ 1 / 2` of the constant grid, and a registered maximum with
@@ -272,7 +272,8 @@ component `stake ≤ 1 / 2` of the constant grid, and a registered maximum with
 components, which makes the growth rate positive since `K / alpha > 1`, the
 probability that the evidence of the constant grid stays below `1 / alpha`
 at every prefix length up to the registered maximum is at most
-`exp (-(azumaExponent s δ stake) · maxAdmitted)`. The measurability of the
+`exp (-(azumaExponent s δ stake) · maxAdmitted)`. In the paired design the
+score is the difference of the two clipped arm scores. The measurability of the
 scores at admission and the conditional drift are modeling assumptions on the
 probability model. On that event the log-wealth
 of the component stays below `log (K / alpha)`, while its increments, centered
@@ -282,7 +283,8 @@ least the growth rate; the Azuma–Hoeffding inequality bounds the shortfall.
 The standard Borel structure on the outcomes is what the conditional
 expectation kernel needs. -/
 theorem notCrossed_by_max_le {μ : Measure Ω} [IsProbabilityMeasure μ] [StandardBorelSpace Ω]
-    {F : Filtration ℕ mΩ} {s : StudySpec} (hs : s.Valid) (hdesign : s.design ≠ .direct)
+    {F : Filtration ℕ mΩ} {s : StudySpec} (hs : s.Valid)
+    (hdesign : s.design = .scored ∨ s.design = .paired)
     {D : ℕ → Ω → ℚ} (hD : ∀ n, Measurable[F (n + 1)] (D (n + 1)))
     {δ : ℝ} (hdrift : ∀ n, (fun _ => δ) ≤ᵐ[μ]
       μ[fun ω => ((clip s.bound (D (n + 1) ω) : ℚ) : ℝ) | F n])
@@ -295,7 +297,7 @@ theorem notCrossed_by_max_le {μ : Measure Ω} [IsProbabilityMeasure μ] [Standa
   -- validity, the stake and the constants
   have hb : 0 ≤ s.margin ∧ s.margin < s.bound := by
     rcases hs.bound with h | h
-    · exact absurd h hdesign
+    · simp [h] at hdesign
     · exact ⟨h.2.1, h.2.2⟩
   have hst := StakePolicy.mem_components hstake
   have hstake1 : 0 ≤ stake ∧ stake < 1 := ⟨hst.1.le, by linarith⟩

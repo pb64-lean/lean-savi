@@ -28,11 +28,10 @@ structure Host (Outcome : Type) where
   /-- The host's stake rule, if it supplies one. -/
   stakeRule : Option StakeRule
 
-/-- The stake rules of a study under the host: a constant grid's constant
-rules, or the components of the host's stake rule when its digest is the
-predictable policy's and it has at least one component; none otherwise. A
-rule without a component is refused as a constant grid without an exponent
-is (`StudySpec.Valid.stakes`): the evidence over no component is `0`. -/
+/-- Resolves a constant grid to its constant rules. For a predictable policy,
+each rule projects the rational value of its host component's `Stake` on the
+given prefix. Resolution succeeds when the host supplies a nonempty list of
+components with the registered digest. -/
 def Host.rules? {Outcome : Type} (host : Host Outcome) (s : StudySpec) :
     Option (List (List Input → Rat)) :=
   match s.stakes with
@@ -40,10 +39,29 @@ def Host.rules? {Outcome : Type} (host : Host Outcome) (s : StudySpec) :
   | .predictable _ d =>
     match host.stakeRule with
     | some r =>
-      match r.components with
-      | [] => none
-      | c :: cs => if r.digest = d then some (c :: cs) else none
+      if !r.components.isEmpty && r.digest == d then
+        some (r.components.map fun f pre => (f pre).value)
+      else none
     | none => none
+
+/-- Every rule resolved by the host returns a stake in `[0, 1]` on every prefix. -/
+theorem Host.rules?_mem_bounds {Outcome : Type} {host : Host Outcome} {s : StudySpec}
+    {rules : List (List Input → Rat)} (h : host.rules? s = some rules) :
+    ∀ r ∈ rules, ∀ pre, 0 ≤ r pre ∧ r pre ≤ 1 := by
+  intro r hr pre
+  unfold Host.rules? at h
+  split at h
+  · cases h
+    obtain ⟨stake, hstake, rfl⟩ := List.mem_map.mp hr
+    have hb := StakePolicy.mem_components hstake
+    exact ⟨Rat.le_of_lt hb.1, hb.2⟩
+  · split at h
+    · split at h
+      · cases h
+        obtain ⟨f, _, rfl⟩ := List.mem_map.mp hr
+        exact ⟨(f pre).nonneg, (f pre).le_one⟩
+      · contradiction
+    · contradiction
 
 /-- The refusals of the operations. -/
 inductive Error

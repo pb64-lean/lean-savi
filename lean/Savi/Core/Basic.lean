@@ -1,7 +1,7 @@
 /-!
 # Core value types
 
-The identities, tickets, arms, designs, per-unit inputs, verdicts and
+The identities, tickets, stakes, arms, designs, per-unit inputs, verdicts and
 decisions that every layer of the library shares. This module imports
 nothing outside the toolchain.
 -/
@@ -40,6 +40,16 @@ def Ticket.space : Nat := 2 ^ 53
 /-- The value of every ticket is below `Ticket.space`. -/
 theorem Ticket.value_lt_space (t : Ticket) : t.value < Ticket.space := t.lt
 
+/-- The fraction of a component's wealth bet at one step. -/
+structure Stake where
+  /-- The stake as an exact rational. -/
+  value : Rat
+  /-- The stake is nonnegative. -/
+  nonneg : 0 ≤ value
+  /-- The stake is at most one. -/
+  le_one : value ≤ 1
+deriving DecidableEq, Repr
+
 /-- The two arms of a comparative design. -/
 inductive Arm
   | baseline
@@ -59,14 +69,15 @@ inductive Design
   | assigned
 deriving DecidableEq, Repr
 
-/-- The per-unit input to the e-factor. Values are the stored scores, already
-clipped for the score designs. -/
+/-- The per-unit input to the e-factor, derived from the stored values. -/
 inductive Input
   /-- The host's e-factor for the unit. -/
   | direct (e : Rat)
   /-- The clipped score of the unit. -/
   | scored (d : Rat)
-  /-- The clipped score of the unit: candidate minus baseline. -/
+  /-- The stored, clipped candidate score minus the stored, clipped baseline
+  score. Their difference lies in `[-2 * bound, 2 * bound]` for a valid paired
+  study. The e-factor clips the difference to `[-bound, bound]`. -/
   | paired (d : Rat)
   /-- The observed arm, the recorded propensity of the candidate arm, and
   the clipped score of the observed outcome. -/

@@ -61,8 +61,9 @@ structure Condition where
   statement : String
 deriving DecidableEq, Repr
 
-/-- The stake policy. `constantGrid` is shipped; any predictable policy is
-admissible. -/
+/-- A constant grid uses dyadic stakes. A predictable policy uses the host's
+`StakeRule`, whose components each return a `Stake` in `[0, 1]` for every
+accepted prefix. -/
 inductive StakePolicy
   /-- A fixed grid of constant dyadic stakes: one component `2^(-e)` per
   exponent. -/
@@ -141,7 +142,9 @@ structure StudySpec where
   alpha : Rat
   /-- Rejection is allowed only from this prefix length. -/
   minAdmitted : Nat
-  /-- The study is exhausted at this prefix length. -/
+  /-- Exhaustion applies at or above this prefix length. If the prefix has
+  reached the minimum and evidence reaches the threshold, rejection or veto
+  takes priority even above this maximum. -/
   maxAdmitted : Nat
   /-- The stake policy. -/
   stakes : StakePolicy

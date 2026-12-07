@@ -30,6 +30,7 @@ axiom_check "Savi.Theory" theorems [
   Savi.CounterfactualNull.null,
   Savi.AssignmentExogenous.propensity_measurable,
   Savi.AssignmentExogenous.arm_measurable,
+  Savi.AssignmentExogenous.scores_le,
   Savi.AssignmentExogenous.exogenous,
   Savi.Input.instCountable,
   Savi.Ticket.instCountable,

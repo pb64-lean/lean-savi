@@ -14,16 +14,19 @@ linked declarations give the precise statements; the
    `0`, stake `1`, propensity `3/4` and score `1` on both arms.
    See [Core/Bet.lean](../lean/Savi/Core/Bet.lean).
 
-2. **Paired scores are clipped twice.** The runtime stores each arm's
-   clipped score, forms `D = clip bound c - clip bound b`, and bets on
+2. **Paired scores are clipped twice.** `pairedScore` is the raw
+   candidate score minus the raw baseline score. `clippedPairedScore`
+   computes the runtime input `D = clip bound c - clip bound b`, whose
+   range is `[-2 * bound, 2 * bound]` for a nonnegative bound. The bet uses
    `clip bound D`. With bound `2`, candidate score `3` and baseline score
-   `1`, this gives `1`; clipping the raw difference gives `2`.
+   `1`, the raw difference is `2` and the stored difference is `1`.
    `anytime_typeI_le_paired` assumes `ScoreNull` on this stored difference:
    its conditional-mean bound concerns `clip bound D`. A bound on the
    mean of `D` alone does not imply it. For bound `1`, a difference `-2`
    with probability `2/5` and `1` with probability `3/5` has mean `-1/5`
    but clipped mean `1/5`.
-   See [Runtime/Store.lean](../lean/Savi/Runtime/Store.lean) and
+   See [Spec/Host.lean](../lean/Savi/Spec/Host.lean),
+   [Runtime/Store.lean](../lean/Savi/Runtime/Store.lean) and
    [Theory/Anytime.lean](../lean/Savi/Theory/Anytime.lean).
 
 3. **Nulls are assumptions on processes.** `EFactorNull` requires
@@ -40,8 +43,10 @@ linked declarations give the precise statements; the
 4. **Assignment exogeneity is conditional on the past and both scores.**
    `AssignmentExogenous` requires the next candidate-arm indicator to have
    conditional expectation equal to the recorded propensity given
-   `pastAndScores`. The propensity is measurable before admission; the arm
-   is measurable at admission. Under a positive floor, the next arm cannot
+   `pastAndScores`. Its `scores_le` field requires this conditioning
+   σ-algebra to lie within the ambient measurable space at every step.
+   The propensity is measurable before admission and the arm at admission.
+   Under a positive floor, the next arm cannot
    already be measurable in the past
    (`Theory.assignmentExogenous_not_predictable`).
    `AssignmentExogenous_of_uniformTickets` derives exogeneity from uniform
@@ -56,7 +61,9 @@ linked declarations give the precise statements; the
 5. **Propensities are rounded to the ticket grid.** With `N = 2^53`,
    `propensity` returns `k / N`, clamping `k` to `[1, N - 1]`. Fixed
    allocation `c` uses `ceil(c * N)` before clamping, so the result can be
-   below `c` near `1`. Adaptive allocation uses the nearest integer to
+   below `c` near `1`. For fixed allocations, `propensitiesOnGrid` checks
+   the grid counts that give the two-sided floor `1 / N`.
+   Adaptive allocation uses the nearest integer to
    `e / (1 + e) * N`, ties upward, clamped first to
    `[ceil(f * N), floor((1 - f) * N)]`. `allocation_within_floor` requires
    `StudySpec.Valid`. Valid assigned studies require `Selection.all`;
@@ -70,11 +77,14 @@ linked declarations give the precise statements; the
    the next step; `evidenceWith_const` identifies the constant-rule case
    with grid evaluation. A predictable policy's `components` and `rules`
    accessors are empty; its actual rules come from the host. Registration
-   checks a matching digest and a nonempty list, but does not check that
-   every rule returns a stake in `[0, 1]`. The score, paired and assigned
-   specializations of `anytime_typeI_le_rules` require that range; the
-   direct specialization ignores stakes and assumes the host's e-factor
-   null. See [Spec/Host.lean](../lean/Savi/Spec/Host.lean),
+   checks a matching digest and a nonempty list. Each host rule returns
+   a `Stake` carrying proofs that its value lies in `[0, 1]`.
+   `Host.rules?_mem_bounds` supplies the range hypothesis of the scored,
+   paired and assigned specializations of `anytime_typeI_le_rules` for
+   every rule resolved by the runtime. Runtime callers use the stored
+   clipped scores to form the accepted prefix on which each rule acts.
+   The direct specialization assumes the host's e-factor null.
+   See [Spec/Host.lean](../lean/Savi/Spec/Host.lean),
    [Runtime/Ops.lean](../lean/Savi/Runtime/Ops.lean) and
    [Theory/Anytime.lean](../lean/Savi/Theory/Anytime.lean).
 
@@ -82,26 +92,30 @@ linked declarations give the precise statements; the
    `crossingIndex` is the first threshold crossing up to `maxAdmitted`,
    returning `maxAdmitted` if none occurs. It includes crossings below
    `minAdmitted` and ignores verdicts. On a probability space,
-   `crossingIndex_expectation_le` requires a valid non-direct study,
-   measurable scores, a conditional lower drift bound and a grid component
-   with stake at most `1/2` and
+   `crossingIndex_expectation_le` requires a valid scored or paired study,
+   measurable scores, a conditional lower drift bound on their clipped
+   values and a grid component with stake at most `1/2` and
    positive `growthRate`. `notCrossed_by_max_le` additionally requires
    `StandardBorelSpace Ω` and
    `2 * log(K / alpha) ≤ maxAdmitted * growthRate`, where `K` is the grid
-   size. These statements use the scored-input evidence process; they do
-   not assert the bounds for arbitrary assigned inputs or stake rules.
+   size. For paired studies the score process is the difference of the
+   clipped arm scores.
    See [Theory/Crossing.lean](../lean/Savi/Theory/Crossing.lean) and
    [Theory/Exhaustion.lean](../lean/Savi/Theory/Exhaustion.lean).
 
 8. **Error-budget bounds use measurable domination.**
+   For arbitrary verdicts, the rejection event in `anytime_typeI_le` and
+   `anytime_typeI_le_rules` may be non-measurable. Its outer measure is
+   bounded by the probability of the measurable threshold-crossing event.
    `expected_falseRejections_le` bounds a measurable function dominating
    the false-rejection count for a finite list of valid studies under the
    per-component nulls. Verdict processes need not be measurable, so the
    count need not have an ordinary expectation; the Bochner-integral
    corollary requires measurability of the events that the verdicts hold.
    `expected_falseRejections_le_rules` covers each study's actual rules,
-   including predictable policies. The constant-grid count contributes
-   zero for predictable policies because their grid is empty. Charging an
+   including predictable policies. A predictable study with positive alpha
+   contributes zero to the constant-grid count because the empty grid's
+   evidence is zero and its threshold is positive. Charging an
    account does not establish any study's null.
    See [Theory/Anytime.lean](../lean/Savi/Theory/Anytime.lean).
 

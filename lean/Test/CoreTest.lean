@@ -106,6 +106,8 @@ def tests : Check Unit := do
     (evidenceWith 2 0 (grid.map fun stake => fun _ => stake) (pre ++ [.scored 2]))
     (evidence 2 0 grid (pre ++ [.scored 2]))
   -- Every decision outcome.
+  let decideProp := @decide
+  check "open Savi preserves the unqualified decide" (decideProp True)
   let ok := [verdict "c1" true, verdict "c2" true]
   let failing := [verdict "c1" true, verdict "c2" false, verdict "c3" false]
   checkEq "decide rejectNull" (Savi.decide 2 5 (1 / 10) 3 10 ok) .rejectNull
@@ -116,6 +118,9 @@ def tests : Check Unit := do
   checkEq "decide exhausted past maximum" (Savi.decide 2 5 (1 / 10) 6 1 ok) .exhausted
   checkEq "decide rejectNull at maximum" (Savi.decide 2 5 (1 / 10) 5 10 ok) .rejectNull
   checkEq "decide vetoed at maximum" (Savi.decide 2 5 (1 / 10) 5 10 failing)
+    (.vetoed ["c2", "c3"])
+  checkEq "decide rejectNull past maximum" (Savi.decide 2 5 (1 / 10) 6 10 ok) .rejectNull
+  checkEq "decide vetoed past maximum" (Savi.decide 2 5 (1 / 10) 6 10 failing)
     (.vetoed ["c2", "c3"])
   -- Terminal decisions.
   check "continue not terminal" (!Decision.continue.isTerminal)

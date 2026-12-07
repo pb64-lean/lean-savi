@@ -4,6 +4,7 @@ import Savi.Core.Bet
 import Savi.Core.Evidence
 import Savi.Core.Decide
 import Test.AxiomCheck
+import Test.AxiomCheckFixture
 
 /-!
 Axiom check of `Savi.Core`: every public theorem of the layer is enumerated here
@@ -16,6 +17,8 @@ axiom_check "Savi.Core" theorems [
   Savi.Digest.size,
   Savi.Ticket.lt,
   Savi.Ticket.value_lt_space,
+  Savi.Stake.nonneg,
+  Savi.Stake.le_one,
   Savi.Decision.isTerminal_iff,
   Savi.Rational.inv_nonneg,
   Savi.Rational.div_nonneg,
@@ -57,6 +60,29 @@ axiom_check "Savi.Core" theorems [
   Savi.decide_continue_iff,
   Savi.decide_vetoed_iff
 ]
+
+/-! The fixture has one user theorem, and the checker module has only
+definitions. Both module prefixes are valid in the same inventory. -/
+axiom_check "Test.AxiomCheckFixture", "Test.AxiomCheck" theorems [Test.AxiomCheckFixture.eq_iff]
+
+/-- error: axiom check failed:
+public theorem Test.AxiomCheckFixture.eq_iff is not enumerated -/
+#guard_msgs in
+axiom_check "Test.AxiomCheckFixture" theorems []
+
+/-- error: axiom check failed:
+theorem Test.AxiomCheckFixture.eq_iff is enumerated more than once -/
+#guard_msgs (error, drop info) in
+axiom_check "Test.AxiomCheckFixture" theorems [Test.AxiomCheckFixture.eq_iff, Test.AxiomCheckFixture.eq_iff]
+
+/-- error: axiom check failed:
+Nat.add_zero is outside the checked public theorems -/
+#guard_msgs (error, drop info) in
+axiom_check "Test.AxiomCheckFixture" theorems [Test.AxiomCheckFixture.eq_iff, Nat.add_zero]
+
+/-- error: axiom check: module prefix Test.AxiomCheckMissing matches no imported module -/
+#guard_msgs in
+axiom_check "Test.AxiomCheckFixture", "Test.AxiomCheckMissing" theorems [Test.AxiomCheckFixture.eq_iff]
 
 def main : IO UInt32 := do
   IO.println "PASS: axiom check of Savi.Core"

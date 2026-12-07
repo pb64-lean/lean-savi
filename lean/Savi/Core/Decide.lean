@@ -21,7 +21,7 @@ registered minimum, including lengths beyond the registered maximum. The
 threshold `1 / alpha` is the toolchain's total division, which is `0` when
 `alpha` is `0`; a positive `alpha` is a condition of the study
 specification's validity, not of this function. -/
-def decide (minAdmitted maxAdmitted : Nat) (alpha : Rat) (n : Nat) (e : Rat)
+protected def decide (minAdmitted maxAdmitted : Nat) (alpha : Rat) (n : Nat) (e : Rat)
     (v : List Verdict) : Decision :=
   if minAdmitted ≤ n ∧ 1 / alpha ≤ e then
     match v.filter (fun x => !x.holds) with
@@ -35,9 +35,9 @@ the registered minimum, the evidence reaches `1 / alpha`, and every verdict
 holds. -/
 theorem decide_rejectNull_iff (minAdmitted maxAdmitted : Nat) (alpha : Rat) (n : Nat) (e : Rat)
     (v : List Verdict) :
-    decide minAdmitted maxAdmitted alpha n e v = .rejectNull ↔
+    Savi.decide minAdmitted maxAdmitted alpha n e v = .rejectNull ↔
       (minAdmitted ≤ n ∧ 1 / alpha ≤ e) ∧ ∀ x ∈ v, x.holds = true := by
-  unfold decide
+  unfold Savi.decide
   by_cases hwin : minAdmitted ≤ n ∧ 1 / alpha ≤ e
   · rw [if_pos hwin]
     cases hf : v.filter (fun x => !x.holds) with
@@ -69,14 +69,14 @@ theorem decide_rejectNull_iff (minAdmitted maxAdmitted : Nat) (alpha : Rat) (n :
 /-- Rejecting the null requires every verdict to hold. -/
 theorem rejectNull_implies_verdicts (minAdmitted maxAdmitted : Nat) (alpha : Rat) (n : Nat)
     (e : Rat) (v : List Verdict) :
-    decide minAdmitted maxAdmitted alpha n e v = .rejectNull → ∀ x ∈ v, x.holds = true :=
+    Savi.decide minAdmitted maxAdmitted alpha n e v = .rejectNull → ∀ x ∈ v, x.holds = true :=
   fun h => ((decide_rejectNull_iff minAdmitted maxAdmitted alpha n e v).mp h).2
 
 /-- Rejecting the null requires the prefix length to have reached the
 registered minimum and the evidence to reach `1 / alpha`. -/
 theorem rejectNull_implies_window (minAdmitted maxAdmitted : Nat) (alpha : Rat) (n : Nat)
     (e : Rat) (v : List Verdict) :
-    decide minAdmitted maxAdmitted alpha n e v = .rejectNull →
+    Savi.decide minAdmitted maxAdmitted alpha n e v = .rejectNull →
       minAdmitted ≤ n ∧ 1 / alpha ≤ e :=
   fun h => ((decide_rejectNull_iff minAdmitted maxAdmitted alpha n e v).mp h).1
 
@@ -85,9 +85,9 @@ prefix length has reached the registered minimum with the evidence reaching
 `1 / alpha`, and the prefix length has reached the registered maximum. -/
 theorem decide_exhausted_iff (minAdmitted maxAdmitted : Nat) (alpha : Rat) (n : Nat) (e : Rat)
     (v : List Verdict) :
-    decide minAdmitted maxAdmitted alpha n e v = .exhausted ↔
+    Savi.decide minAdmitted maxAdmitted alpha n e v = .exhausted ↔
       ¬ (minAdmitted ≤ n ∧ 1 / alpha ≤ e) ∧ maxAdmitted ≤ n := by
-  unfold decide
+  unfold Savi.decide
   by_cases hwin : minAdmitted ≤ n ∧ 1 / alpha ≤ e
   · rw [if_pos hwin]
     cases hf : v.filter (fun x => !x.holds) <;> simp [hwin]
@@ -103,9 +103,9 @@ prefix length has reached the registered minimum with the evidence reaching
 `1 / alpha`, and the prefix length is below the registered maximum. -/
 theorem decide_continue_iff (minAdmitted maxAdmitted : Nat) (alpha : Rat) (n : Nat) (e : Rat)
     (v : List Verdict) :
-    decide minAdmitted maxAdmitted alpha n e v = .continue ↔
+    Savi.decide minAdmitted maxAdmitted alpha n e v = .continue ↔
       ¬ (minAdmitted ≤ n ∧ 1 / alpha ≤ e) ∧ n < maxAdmitted := by
-  unfold decide
+  unfold Savi.decide
   by_cases hwin : minAdmitted ≤ n ∧ 1 / alpha ≤ e
   · rw [if_pos hwin]
     cases hf : v.filter (fun x => !x.holds) <;> simp [hwin]
@@ -121,10 +121,10 @@ reached the registered minimum, the evidence reaches `1 / alpha`, and `failing`
 is the nonempty list of the names of the verdicts that do not hold, in order. -/
 theorem decide_vetoed_iff (minAdmitted maxAdmitted : Nat) (alpha : Rat) (n : Nat) (e : Rat)
     (v : List Verdict) (failing : List String) :
-    decide minAdmitted maxAdmitted alpha n e v = .vetoed failing ↔
+    Savi.decide minAdmitted maxAdmitted alpha n e v = .vetoed failing ↔
       (minAdmitted ≤ n ∧ 1 / alpha ≤ e) ∧ failing ≠ [] ∧
         failing = (v.filter (fun x => !x.holds)).map Verdict.name := by
-  unfold decide
+  unfold Savi.decide
   by_cases hwin : minAdmitted ≤ n ∧ 1 / alpha ≤ e
   · rw [if_pos hwin]
     cases hf : v.filter (fun x => !x.holds) with

@@ -2,18 +2,18 @@ import Savi
 import Test.AxiomCheck
 
 /-!
-Axiom check of the whole facade: every public theorem of every layer the
-facade imports, enumerated by name, and the check fails unless each depends
-on no axiom outside `propext`, `Classical.choice` and `Quot.sound` and
-unless every public theorem of every layer is enumerated. The per-layer
-checks remain; this one guards the facade as a consumer imports it.
+The inventory covers every public theorem in the facade and its five layers
+exactly once. Each theorem's axioms must belong to the set consisting of
+`propext`, `Classical.choice` and `Quot.sound`.
 -/
 
-axiom_check "Savi.Core", "Savi.Spec", "Savi.Theory", "Savi.Runtime", "Savi.Store"
+axiom_check "Savi", "Savi.Core", "Savi.Spec", "Savi.Theory", "Savi.Runtime", "Savi.Store"
   theorems [
   Savi.Digest.size,
   Savi.Ticket.lt,
   Savi.Ticket.value_lt_space,
+  Savi.Stake.nonneg,
+  Savi.Stake.le_one,
   Savi.Decision.isTerminal_iff,
   Savi.Rational.inv_nonneg,
   Savi.Rational.div_nonneg,
@@ -109,6 +109,7 @@ axiom_check "Savi.Core", "Savi.Spec", "Savi.Theory", "Savi.Runtime", "Savi.Store
   Savi.CounterfactualNull.null,
   Savi.AssignmentExogenous.propensity_measurable,
   Savi.AssignmentExogenous.arm_measurable,
+  Savi.AssignmentExogenous.scores_le,
   Savi.AssignmentExogenous.exogenous,
   Savi.Input.instCountable,
   Savi.Ticket.instCountable,
@@ -316,6 +317,7 @@ axiom_check "Savi.Core", "Savi.Spec", "Savi.Theory", "Savi.Runtime", "Savi.Store
   Savi.evaluate_cache_eq,
   Savi.continueFrom_eq_foldFrom,
   Savi.resume_eq,
+  Savi.Host.rules?_mem_bounds,
   Savi.eq_of_nodup_map,
   Savi.find?_eq_some_of_nodup_map,
   Savi.length_filterMap_of_isSome,

@@ -1,4 +1,4 @@
-import Savi.Core.Basic
+import Savi.Core.Bet
 
 /-!
 # What the host supplies
@@ -35,10 +35,17 @@ structure Valuation (Outcome : Type) where
   enforced by the type. -/
   excludeByBaseline : Rat → Option String
 
-/-- The score of a paired unit: candidate minus baseline. Positive favours
-the candidate. -/
+/-- The raw paired score is `v.value candidate - v.value baseline`. Positive
+favours the candidate. -/
 def pairedScore {Outcome : Type} (v : Valuation Outcome) (baseline candidate : Outcome) : Rat :=
   v.value candidate - v.value baseline
+
+/-- The candidate score minus the baseline score after clipping each arm to
+the study's bound. The runtime constructs its paired input from these stored
+arm scores. -/
+def clippedPairedScore {Outcome : Type} (bound : Rat) (v : Valuation Outcome)
+    (baseline candidate : Outcome) : Rat :=
+  clip bound (v.value candidate) - clip bound (v.value baseline)
 
 /-- The host's predictable stake policy, supplied in-process at registration
 and bound to a study whose stake policy is `StakePolicy.predictable name
@@ -53,7 +60,7 @@ structure StakeRule where
   digest : Digest
   /-- The stake rule of each component: the stake of a step as a function of
   the accepted prefix before it. -/
-  components : List (List Input → Rat)
+  components : List (List Input → Stake)
 
 /-- The host's entropy. Tickets are integers in `[0, 2^53)`, drawn and
 stored at enrollment. -/

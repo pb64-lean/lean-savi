@@ -35,15 +35,20 @@ def ticket (v : Nat) (h : v < 2 ^ 53 := by decide) : Ticket := ⟨v, h⟩
 
 /-- A stake rule that halves the stake at every step: `1 / 2^(n + 1)` at
 step `n`, the accepted prefix before the step having length `n`. -/
-def halving (q : List Input) : Rat := 1 / 2 ^ (q.length + 1)
+def halving (q : List Input) : Stake :=
+  let value : Rat := 1 / 2 ^ (q.length + 1)
+  have bounds := StakePolicy.mem_components (policy := .constantGrid [q.length + 1])
+    (stake := value) List.mem_cons_self
+  ⟨value, Rat.le_of_lt bounds.1, bounds.2⟩
 
 /-- A stake rule reading the last admitted unit: `1 / 4` after a scored unit
 with a negative score, and `1 / 2` otherwise, including on the empty
 prefix. -/
-def afterLoss (q : List Input) : Rat :=
+def afterLoss (q : List Input) : Stake :=
+  let half : Stake := ⟨1 / 2, by grind, by grind⟩
   match q.getLast? with
-  | some (.scored d) => if d < 0 then 1 / 4 else 1 / 2
-  | _ => 1 / 2
+  | some (.scored d) => if d < 0 then ⟨1 / 4, by grind, by grind⟩ else half
+  | _ => half
 
 /-- A host's stake rule with two components. -/
 def hostRule : StakeRule := ⟨digest0, [halving, afterLoss]⟩
@@ -173,6 +178,9 @@ def propensityTests : Check Unit := do
   checkEq "fixed near zero kept above zero"
     (propensity { pairedSpec with allocation := some (.fixed (1 / 2 ^ 60)) } 7) (1 / 2 ^ 53)
   checkEq "adaptive at evidence one" (adaptive 1) (1 / 2)
+  let n : Rat := Ticket.space
+  checkEq "adaptive rounds a half-ticket tie upward"
+    (adaptive ((n + 1) / (n - 1)) * n) (n / 2 + 1)
   checkEq "adaptive at evidence three" (adaptive 3) (3 / 4)
   checkEq "adaptive at evidence zero" (adaptive 0) (900719925474100 / 9007199254740992)
   checkEq "adaptive at large evidence" (adaptive 1000000) (8106479329266892 / 9007199254740992)
@@ -212,12 +220,15 @@ def evaluationTests : Check Unit := do
   checkEq "evidence" (scoredSpec.evidence [1 / 2, 1 / 4] [.scored 2, .scored 2]) (61 / 32)
   checkEq "evidence over the grid" (scoredSpec.evidence scoredSpec.stakes.components []) 1
   let steps : List Input := [.scored 2, .scored (-2), .scored 2]
-  checkEq "componentWealthWith halving" (scoredSpec.componentWealthWith halving steps) (81 / 64)
-  checkEq "componentWealthWith after loss" (scoredSpec.componentWealthWith afterLoss steps) (15 / 16)
+  let halvingValue := fun pre => (halving pre).value
+  let afterLossValue := fun pre => (afterLoss pre).value
+  let rules := hostRule.components.map fun f pre => (f pre).value
+  checkEq "componentWealthWith halving" (scoredSpec.componentWealthWith halvingValue steps) (81 / 64)
+  checkEq "componentWealthWith after loss" (scoredSpec.componentWealthWith afterLossValue steps) (15 / 16)
   checkEq "componentWealthWith append"
-    (scoredSpec.componentWealthWith halving (steps ++ [.scored (-2)])) (1215 / 1024)
-  checkEq "evidenceWith host rule" (scoredSpec.evidenceWith hostRule.components steps) (141 / 128)
-  checkEq "evidenceWith host rule empty prefix" (scoredSpec.evidenceWith hostRule.components []) 1
+    (scoredSpec.componentWealthWith halvingValue (steps ++ [.scored (-2)])) (1215 / 1024)
+  checkEq "evidenceWith host rule" (scoredSpec.evidenceWith rules steps) (141 / 128)
+  checkEq "evidenceWith host rule empty prefix" (scoredSpec.evidenceWith rules []) 1
   checkEq "evidenceWith over the grid rules"
     (scoredSpec.evidenceWith scoredSpec.stakes.rules steps) (581 / 512)
   checkEq "evidenceWith over the grid rules is evidence"
@@ -234,7 +245,8 @@ def evaluationTests : Check Unit := do
     { digest := digest0, value := fun n => n,
       excludeAtEnrollment := fun d => if d.attributes.isEmpty then some "empty" else none,
       excludeByBaseline := fun d => if d < 0 then some "negative" else none }
-  checkEq "pairedScore" (pairedScore v 2 5) 3
+  checkEq "raw paired score" (pairedScore v 1 3) 2
+  checkEq "paired score with clipped arms" (clippedPairedScore 2 v 1 3) 1
   checkEq "exclude at enrollment" (v.excludeAtEnrollment ⟨[]⟩) (some "empty")
   checkEq "admit at enrollment" (v.excludeAtEnrollment ⟨[("k", "v")]⟩) none
   checkEq "exclude by baseline" (v.excludeByBaseline (-1)) (some "negative")

@@ -127,11 +127,12 @@ abbrev pastAndScores (F : Filtration ℕ mΩ) (Yc Yb : ℕ → Ω → ℚ) (n : 
 def candidateIndicator (A : ℕ → Ω → Arm) (n : ℕ) : Ω → ℝ :=
   {ω | A n ω = .candidate}.indicator 1
 
-/-- Exogeneity of assignment: the propensity recorded at step `n` is
-measurable at time `n`, the arm of unit `n + 1` is measurable at time `n + 1`,
-and given the past together with both arms' scores of unit `n + 1`, the
-candidate arm is assigned with conditional probability the recorded
-propensity. It is a modeling assumption on the host's entropy, delivered by a
+/-- Under exogenous assignment, the propensity recorded at step `n` is
+measurable at time `n` and the arm of unit `n + 1` is measurable at time
+`n + 1`. The past together with both arms' scores of unit `n + 1` forms a
+sub-σ-algebra of the ambient one. Conditional on that sub-σ-algebra, the
+candidate arm is assigned with the recorded propensity.
+It is a modeling assumption on the host's entropy, delivered by a
 ticket drawn fresh at enrollment, independent of the past and of the unit's
 outcomes, through `armOf` (`armOf_candidate_count`):
 `AssignmentExogenous_of_uniformTickets` derives it from uniform tickets
@@ -149,6 +150,9 @@ structure AssignmentExogenous (μ : Measure Ω) (F : Filtration ℕ mΩ) (A : �
   propensity_measurable : ∀ n, Measurable[F n] (P n)
   /-- The arm of unit `n + 1` is measurable at time `n + 1`. -/
   arm_measurable : ∀ n, Measurable[F (n + 1)] (A (n + 1))
+  /-- The σ-algebra used to condition on the past and both arms' scores is
+  contained in the ambient σ-algebra. -/
+  scores_le : ∀ n, pastAndScores F Yc Yb n ≤ mΩ
   /-- Given the past and both arms' scores of unit `n + 1`, the candidate arm
   is assigned with conditional probability the recorded propensity. -/
   exogenous : ∀ n, μ[candidateIndicator A (n + 1) | pastAndScores F Yc Yb n] =ᵐ[μ]
@@ -270,8 +274,9 @@ def azumaExponent (s : StudySpec) (δ : ℝ) (stake : ℚ) : ℝ :=
 the decision on the evidence over the accepted prefix of that length of the
 input process `X`, under the constant grid of the study, with the verdicts
 `V` submitted at that length, is `rejectNull`. For a predictable policy the
-grid has no components and the evidence over it is `0`, so the set is empty
-whatever the inputs and verdicts; the rejection set of such a study is
+grid has no components and the evidence over it is `0`. When `0 < s.alpha`,
+the threshold is positive and the set is empty for every input and verdict
+process. The rejection set under a predictable policy is
 `rejectionSetWith` at the host's stake rules, of which this set is the
 instance at the constant rules of the grid
 (`Theory.rejectionSet_eq_rejectionSetWith`). -/
@@ -291,11 +296,11 @@ def rejectionSetWith (s : StudySpec) (rules : List (List Input → ℚ)) (X : �
 /-- The number of false rejections among the studies charged to one account:
 the number of studies whose null holds and which reject it at some prefix
 length of their input process, the decision being on the evidence over the
-constant grid of each study. A study registered with a predictable policy
-contributes `0` to it whatever its inputs, verdicts and null, since its
-rejection set under the constant grid is empty (`rejectionSet`); the count
-over such studies is `falseRejectionCountWith` at their stake rules, of which
-this count is the instance at the constant rules of every grid
+constant grid of each study. A study with positive alpha registered with a
+predictable policy contributes `0` to it whatever its inputs, verdicts and
+null, since its rejection set under the constant grid is empty (`rejectionSet`).
+The count over such studies is `falseRejectionCountWith` at their stake rules,
+of which this count is the instance at the constant rules of every grid
 (`Theory.falseRejectionCount_eq_falseRejectionCountWith`). Whether the null
 of a study holds is the modeling assumption `NullHolds`. -/
 def falseRejectionCount (studies : List StudySpec) (NullHolds : Fin studies.length → Prop)

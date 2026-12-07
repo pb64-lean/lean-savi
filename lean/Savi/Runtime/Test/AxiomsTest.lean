@@ -54,6 +54,7 @@ axiom_check "Savi.Runtime" theorems [
   Savi.evaluate_cache_eq,
   Savi.continueFrom_eq_foldFrom,
   Savi.resume_eq,
+  Savi.Host.rules?_mem_bounds,
   Savi.eq_of_nodup_map,
   Savi.find?_eq_some_of_nodup_map,
   Savi.length_filterMap_of_isSome,

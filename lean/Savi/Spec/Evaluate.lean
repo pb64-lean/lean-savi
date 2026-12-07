@@ -38,9 +38,9 @@ def StudySpec.componentWealthWith (s : StudySpec) (rule : List Input → Rat) (p
 
 /-- The evidence after the accepted prefix `pre` under the study's bound and
 margin and a stake rule per component: the mean over the components of their
-wealth under their rules. A constant grid evaluates through
-`StakePolicy.rules` (`evidenceWith_const`); a predictable policy through the
-components of the host's `StakeRule`. -/
+wealth under their rules. A constant grid uses `StakePolicy.rules`
+(`evidenceWith_const`). For a predictable policy, each rule returns the
+rational value of the `Stake` its host component supplies for the prefix. -/
 def StudySpec.evidenceWith (s : StudySpec) (rules : List (List Input → Rat)) (pre : List Input) :
     Rat :=
   Savi.evidenceWith s.bound s.margin rules pre

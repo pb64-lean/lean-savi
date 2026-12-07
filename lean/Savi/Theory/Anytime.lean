@@ -319,11 +319,11 @@ variable {Ω : Type*} {mΩ : MeasurableSpace Ω}
 /-- Anytime Type I control: under a valid specification and the e-factor null
 of the e-factor sequence of every stake component of the constant grid over
 an input process, the decision on the evidence over the accepted prefix of
-that process is `rejectNull` at some prefix length with probability at most
-`alpha`, whatever verdicts the host submits at each length. The e-factor null
-of every component is the modeling assumption; rejection requires the
-evidence to reach `1 / alpha`, and the evidence process is a nonnegative
-supermartingale starting at one, so Ville's inequality bounds the crossing.
+that process is `rejectNull` at some prefix length on a set of outer measure
+at most `alpha`. The verdict process may be non-measurable. The rejection set
+is contained in the measurable crossing set (`Theory.measurableSet_crossingSet`),
+whose probability Ville's inequality bounds. The e-factor null of every
+component is the modeling assumption.
 The inputs of each design instantiate it: `anytime_typeI_le_score`,
 `anytime_typeI_le_paired`, `anytime_typeI_le_assigned` and
 `anytime_typeI_le_direct`. For a predictable policy the constant grid has no
@@ -391,12 +391,12 @@ the decision on the evidence over the accepted prefix of the assigned inputs,
 each carrying the assigned arm, the propensity recorded at enrollment and the
 observed arm's score, is `rejectNull` at some prefix length with probability
 at most `alpha`, whatever verdicts the host submits. The exogeneity of
-assignment and the counterfactual null are the modeling assumptions; the
-floor holds of every recorded propensity, which the runtime records as
-`k / 2^53` with `0 < k < 2^53` (`propensity_pos_lt_one`, so `f = 1 / 2^53`
-serves) and which `propensitiesWithinFloor`
-(`sql/queries/check_propensities_within_floor.sql`) checks, and is assumed of
-the propensities not yet recorded. Every component of the constant grid is a
+assignment and the counterfactual null are the modeling assumptions. For
+fixed and adaptive allocations, `propensitiesOnGrid`
+(`sql/queries/check_propensities_on_grid.sql`) checks that every recorded
+propensity equals `k / 2^53` with `0 < k < 2^53`, which gives the floor
+`f = 1 / 2^53` on both arms. The floor for future propensities is a
+modeling assumption. Every component of the constant grid is a
 constant stake in `(0, 1]`, so the e-factor sequence of the assigned design
 at it satisfies the e-factor null (`ipw_efactorNull`) and `anytime_typeI_le`
 applies. -/
@@ -432,9 +432,11 @@ theorem anytime_typeI_le_direct {μ : Measure Ω} [IsProbabilityMeasure μ] {F :
 the e-factor null of the e-factor sequence of every rule over an input
 process, each rule's stake at a step being the rule applied to the accepted
 prefix before the step, the decision on the evidence under the rules over the
-accepted prefix is `rejectNull` at some prefix length with probability at
-most `alpha`, whatever verdicts the host submits. This is the statement for
-a predictable policy, whose components are the host's stake rules; the
+accepted prefix is `rejectNull` at some prefix length on a set of outer
+measure at most `alpha`. For arbitrary, potentially non-measurable verdicts,
+the rejection set is contained in the measurable crossing set under the
+rules (`Theory.measurableSet_crossingSetWith`). This is the statement for
+a predictable policy, whose components are the host's stake rules. The
 constant grid is the case of constant rules (`StudySpec.evidenceWith_const`).
 The e-factor null of every rule is the modeling assumption; the evidence
 under the rules is the mean over the rules of the component wealths, each a
@@ -454,9 +456,11 @@ valid specification whose design is not `direct`, the score null, and stake
 rules whose stakes lie in `[0, 1]`, the decision on the evidence under the
 rules over the accepted prefix of the scored inputs is `rejectNull` at some
 prefix length with probability at most `alpha`, whatever verdicts the host
-submits. The score null and the range of the host's stake rules, which are
-not stored, are the modeling assumptions; each rule applied to the accepted
-prefix before a step is predictable (`Theory.measurable_comp_prefixInputs`),
+submits. For runtime callers, `D` is the stored clipped score process, so
+each rule sees the same scored inputs as the runtime. The score null is a
+modeling assumption. The runtime supplies the rule bounds
+(`Host.rules?_mem_bounds`). Each rule applied to the accepted prefix before
+a step is predictable (`Theory.measurable_comp_prefixInputs`),
 so its betting sequence satisfies the e-factor null
 (`betFactor_efactorNull`) and `anytime_typeI_le_rules` applies. -/
 theorem anytime_typeI_le_score_rules {μ : Measure Ω} [IsProbabilityMeasure μ]
@@ -476,9 +480,9 @@ paired score process `D`, the stored paired input of each unit as under
 `anytime_typeI_le_paired`, and stake rules whose stakes lie in `[0, 1]`, the
 decision on the evidence under the rules over the accepted prefix of the
 paired inputs is `rejectNull` at some prefix length with probability at most
-`alpha`, whatever verdicts the host submits. The score null and the range of
-the host's stake rules are the modeling assumptions; the paired input of
-every unit is measurable at its admission, so each rule applied to the
+`alpha`, whatever verdicts the host submits. The score null is a modeling
+assumption. The runtime supplies the rule bounds (`Host.rules?_mem_bounds`).
+The paired input of every unit is measurable at its admission, so each rule applied to the
 accepted prefix before a step is predictable
 (`Theory.measurable_comp_prefixOf`), and a paired input has the e-factor of
 the scored input carrying the same score, so `betFactor_efactorNull` gives
@@ -515,10 +519,12 @@ theorem anytime_typeI_le_direct_rules {μ : Measure Ω} [IsProbabilityMeasure μ
 the hypotheses of `anytime_typeI_le_assigned` and stake rules whose stakes
 lie in `[0, 1]`, the decision on the evidence under the rules over the
 accepted prefix of the assigned inputs is `rejectNull` at some prefix length
-with probability at most `alpha`, whatever verdicts the host submits. The
-exogeneity of assignment, the counterfactual null and the range of the
-host's stake rules are the modeling assumptions, and the floor on the
-propensities is as in `anytime_typeI_le_assigned`; each rule applied to the
+with probability at most `alpha`, whatever verdicts the host submits. Runtime
+callers take `Yc` and `Yb` to be the clipped potential arm scores, so the
+observed arm's score in each rule's prefix is the stored clipped score.
+Assignment exogeneity and the counterfactual null are modeling assumptions.
+The propensity floor is as in `anytime_typeI_le_assigned`, and the runtime
+supplies the rule bounds (`Host.rules?_mem_bounds`). Each rule applied to the
 accepted prefix before a step is predictable, since the assigned input of
 every unit is measurable at its admission (`Theory.assignedInputs_measurable`,
 `Theory.measurable_comp_prefixOf`), so the e-factor sequence of the assigned

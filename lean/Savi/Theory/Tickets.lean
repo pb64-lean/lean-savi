@@ -191,18 +191,17 @@ theorem AssignmentExogenous_of_uniformTickets {μ : Measure Ω} [IsProbabilityMe
     (hgrid : ∀ n ω, ∃ k : ℕ, k ≤ Ticket.space ∧ P n ω = k / 2 ^ 53)
     (hTF : ∀ n, Measurable[F (n + 1)] (T n))
     {A : ℕ → Ω → Arm} (hA : ∀ n ω, A (n + 1) ω = armOf (P n ω) (T n ω)) :
-    AssignmentExogenous μ F A P Yc Yb where
-  propensity_measurable := hP
-  arm_measurable n := by
-    have hP' : Measurable[F (n + 1)] (P n) := (hP n).mono (F.mono (Nat.le_succ n)) le_rfl
+    AssignmentExogenous μ F A P Yc Yb := by
+  have hG (n : ℕ) : pastAndScores F Yc Yb n ≤ mΩ :=
+    sup_le (sup_le (F.le n) (hc n).comap_le) (hb n).comap_le
+  refine { propensity_measurable := hP, arm_measurable := fun n => ?_,
+           scores_le := hG, exogenous := fun n => ?_ }
+  · have hP' : Measurable[F (n + 1)] (P n) := (hP n).mono (F.mono (Nat.le_succ n)) le_rfl
     have : A (n + 1) = fun ω => armOf (P n ω) (T n ω) := funext (hA n)
     rw [this]
     exact (Measurable.of_discrete (f := fun p : ℚ × Ticket => armOf p.1 p.2)).comp
       (hP'.prodMk (hTF n))
-  exogenous n := by
-    have hFG : F n ≤ pastAndScores F Yc Yb n := le_pastAndScores F Yc Yb n
-    have hG : pastAndScores F Yc Yb n ≤ mΩ :=
-      sup_le (sup_le (F.le n) (hc n).comap_le) (hb n).comap_le
+  · have hFG : F n ≤ pastAndScores F Yc Yb n := le_pastAndScores F Yc Yb n
     have hKspec : ∀ ω, ⌊P n ω * 2 ^ 53⌋₊ ≤ Ticket.space ∧
         P n ω = (⌊P n ω * 2 ^ 53⌋₊ : ℚ) / 2 ^ 53 := fun ω => by
       obtain ⟨k, hk, hPk⟩ := hgrid n ω
@@ -210,7 +209,7 @@ theorem AssignmentExogenous_of_uniformTickets {μ : Measure Ω} [IsProbabilityMe
       exact ⟨hk, hPk⟩
     have hK : Measurable[pastAndScores F Yc Yb n] fun ω => ⌊P n ω * 2 ^ 53⌋₊ :=
       measurable_comp_rat ((hP n).mono hFG le_rfl) fun p => ⌊p * 2 ^ 53⌋₊
-    refine (condExp_candidateIndicator_eq hG (hT.measurable n) (hT.uniform n) (hT.indep n) hK
+    refine (condExp_candidateIndicator_eq (hG n) (hT.measurable n) (hT.uniform n) (hT.indep n) hK
       (fun ω => (hKspec ω).1) (fun ω => ?_)).trans (Filter.Eventually.of_forall fun ω => ?_)
     · rw [hA n ω, ← (hKspec ω).2]
     · obtain ⟨k, hk, hPk⟩ := hgrid n ω

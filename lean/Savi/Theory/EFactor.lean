@@ -257,16 +257,13 @@ counterfactual null, the e-factor sequence of the assigned design at any
 stake process that is predictable and lies in `[0, 1]` satisfies the
 e-factor null: every e-factor is nonnegative, bounded, measurable at the
 unit's admission, and has conditional expectation given the past at most one.
-The conclusion records that a bound exists and not its value, which the proof
-takes as `2`. The exogeneity of assignment, the counterfactual null and the
-predictability of the stakes are modeling assumptions; the observed score of
-each unit is the assigned arm's. The floor holds of every recorded
-propensity: the runtime records each as `k / 2^53` with `0 < k < 2^53`
-(`propensity_pos_lt_one`), so `f = 1 / 2^53` serves, and the stored rows are
-checked by `propensitiesWithinFloor`
-(`sql/queries/check_propensities_within_floor.sql`); of the propensities not
-yet recorded it is a modeling assumption. Of the validity of the
-specification the proof uses that the design is not `direct`. -/
+The proof bounds each e-factor by `2`. Assignment exogeneity, the
+counterfactual null and predictability of the stakes are modeling assumptions.
+The observed score of each unit is the assigned arm's. For fixed and adaptive
+allocations, `propensitiesOnGrid` (`sql/queries/check_propensities_on_grid.sql`)
+checks that every recorded propensity equals `k / 2^53` with `0 < k < 2^53`,
+which gives the floor `f = 1 / 2^53` on both arms. The floor for future
+propensities is a modeling assumption. -/
 theorem ipw_efactorNull {μ : Measure Ω} [IsFiniteMeasure μ] {F : Filtration ℕ mΩ}
     {s : StudySpec} (hs : s.Valid) (hdesign : s.design = .assigned)
     {A : ℕ → Ω → Arm} {P : ℕ → Ω → ℚ} {Yc Yb : ℕ → Ω → ℚ}
