@@ -4,371 +4,215 @@
 [![Assurance](https://github.com/pb64-lean/lean-savi/actions/workflows/assurance.yml/badge.svg)](https://github.com/pb64-lean/lean-savi/actions/workflows/assurance.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-lean-savi is a Lean 4 library for safe anytime-valid inference. It owns the
-sequential-evidence side of a study while knowing nothing about the
-subject of the study: enrollment order, selection, assignment, tickets,
-propensities, admission order, clipping, stakes, e-factors, mixtures,
-decisions, error budgets, and their persistence. The host owns the outcome
-type, the score function, the exclusion rules and the meaning of the null.
+lean-savi is a Lean 4 library for anytime-valid sequential inference. Register a
+study, admit scored observations one at a time, and inspect the evidence after
+any prefix. The runtime uses exact rational arithmetic and runs in memory or
+on PostgreSQL. The host supplies outcomes, their valuation, exclusions and
+verdicts. Lean theorems state which assumptions on the data-generating process
+give a bound on the chance of ever rejecting a true null.
 
-The mathematical statements and runtime contracts are defined in Lean.
-The public theorems are proved with no `sorry`, no custom axioms and no
-`native_decide`, and the runtime computes with exact rationals throughout.
-[`docs/deviations.md`](docs/deviations.md) explains the modeling assumptions
-and limits of those guarantees.
+The library is in pre-release development. Its public API and `0.1.0` Bazel
+module coordinate may change before the first release.
 
-> [!IMPORTANT]
-> lean-savi is pre-release software. The `0.1.0` module version is a
-> development coordinate, not a compatibility promise, and public APIs may
-> change before the first release.
+## Quickstart
 
-## Layout
+### Run a study in memory
 
-| Path | Import | Contents |
-| --- | --- | --- |
-| `lean/Savi.lean` | `Savi` | The public facade |
-| `lean/Savi/Core` | `Savi.Core` | Clipping, betting e-factors, component wealth, evidence, decisions |
-| `lean/Savi/Spec` | `Savi.Spec` | The study specification, its validity, the host boundary, selection, allocation |
-| `lean/Savi/Theory` | `Savi.Theory` | The nulls, supermartingale and anytime-validity theorems (Mathlib) |
-| `lean/Savi/Runtime` | `Savi.Runtime` | The store relations, the operations, the evaluation cache, digests |
-| `lean/Savi/Store` | `Savi.Store` | The PostgreSQL store over the migrations and queries in `sql/` |
-| `sql/migrations`, `sql/queries` | | The persistence schema as ordered migrations and the checked queries the store and its predicates run |
-| `lean/Test` | | Cross-package tests and fixtures, the axiom check command, and the consolidated axiom check over the facade |
-| `integration/downstream` | | A separate Bazel root that consumes the module |
+This example registers a scored study with one constant stake. The score is
+the outcome itself, clipped to a bound of one. For this single registration,
+each ticket draw returns zero. The returned store contains the original specification.
 
-The dependency direction is Core ← Spec ← Theory and
-Core ← Spec ← Runtime ← Store. Applications call the `Runtime` operations
-directly through the in-memory or PostgreSQL implementation;
-[`integration/downstream/PublicApiTest.lean`](integration/downstream/PublicApiTest.lean)
-shows this in a downstream Lean application. Bazel is the authoritative
-build; the Lake project mirrors the layout for editors.
+```lean
+import Savi.Runtime
+import Savi.Theory
 
-## Prerequisites
+open Savi
 
-- Bazel or Bazelisk using [`.bazelversion`](.bazelversion);
-- elan, with the toolchain named in [`lean-toolchain`](lean-toolchain), which
-  is the release Mathlib's pin selects;
-- Nix, used by the persistence layer's build rules to provision PostgreSQL for
-  generation and live tests.
+def spec : StudySpec :=
+  { design := .scored, bound := 1, margin := 0, alpha := 1 / 20
+    minAdmitted := 1, maxAdmitted := 10, stakes := .constantGrid [0]
+    selection := .all, allocation := none, exclusions := [], conditions := []
+    scoreDigest := Digest.ofBytes "identity-score-v1".toUTF8, budgetAccount := none }
+
+def host : Host Rat :=
+  { valuation := ⟨spec.scoreDigest, id, fun _ => none, fun _ => none⟩
+    stakeRule := none }
+
+local instance : TicketSource Id where
+  draw := ⟨0, by decide⟩
+
+def registered : Bool :=
+  let program : InMemory Rat Id StudyId := Runtime.register spec
+  match InMemory.run program host (Store.initial []) with
+  | .ok (studyId, store) => (store.study studyId).map Study.specification == some spec
+  | .error _ => false
+
+#eval registered         -- true
+#check anytime_typeI_le  -- the bound under the per-component e-factor nulls
+```
+
+Run this registration from the repository root with
+`(cd integration/downstream && bazel test //:layer_api_test)`. The full facade
+example goes on to enroll, score and admit two units, then checks their exact
+evidence and decisions. [Layer consumer](integration/downstream/LayerApiTest.lean) ·
+[Full study](integration/downstream/PublicApiTest.lean)
+
+### Use from another Bazel module
+
+Start with the downstream fixture's `MODULE.bazel` and adjust the checkout path.
+Bzlmod resolves overrides in the root module, so copy **all four**
+`archive_override` blocks for `rules_lean`, `lean-pgx`, `pg-lean` and `tls13-lean`
+with their checksums. Keep `lean-pgx` at `a6d8e63a` for Lean 4.31.0. Later
+generator revisions split multi-column key literals across lines in a form
+this Lean parser rejects.
+[Complete downstream MODULE.bazel](integration/downstream/MODULE.bazel)
+
+```starlark
+# MODULE.bazel (alongside the four archive_override blocks)
+bazel_dep(name = "lean-savi", version = "0.1.0")
+local_path_override(module_name = "lean-savi", path = "../lean-savi")
+bazel_dep(name = "rules_lean", version = "0.1.0")
+
+lean = use_extension("@rules_lean//lean:extensions.bzl", "lean", dev_dependency = True)
+lean.local_toolchain(name = "lean4", expected_version = "4.31.0")
+use_repo(lean, "lean4_toolchain")
+register_toolchains("@lean4_toolchain//:all", dev_dependency = True)
+```
+
+```text
+# .bazelrc
+common --enable_bzlmod
+common --repo_env=ELAN_TOOLCHAIN=leanprover/lean4:v4.31.0
+common --lockfile_mode=error
+test --test_output=errors
+```
+
+Generate the consumer lockfile once with `bazel mod graph --lockfile_mode=update`.
+In a Lean target's `deps`, choose `@lean-savi//:core`, `@lean-savi//:spec`,
+`@lean-savi//:theory` or `@lean-savi//:runtime` to build without Nix or
+PostgreSQL. `@lean-savi//:store` and the full facade `@lean-savi//:savi` use Nix
+to provision PostgreSQL during schema and query generation.
+
+### Build and test this checkout
+
+Install elan and Bazel 8.5.0 (or Bazelisk, which reads `.bazelversion`).
+From the repository root, the following checks need no Nix or PostgreSQL.
 
 ```sh
 elan toolchain install "$(cat lean-toolchain)"
-bazel build //...
-bazel test //...
+bazel build //:core //:spec //:theory //:runtime
+bazel test //lean/Savi/Core/... //lean/Savi/Spec/... //lean/Savi/Theory/... \
+  //lean/Savi/Runtime/... //lean/Test:core_test //lean/Test:spec_test \
+  //lean/Test:core_axioms_test //lean/Test:spec_axioms_test //lean/Test:theory_axioms_test
 ```
 
-The Mathlib cache is materialized from the single commit pinned in
-[`lake-manifest.json`](lake-manifest.json) without a source fallback, limited
-to the module roots the theory imports.
-
-[`tools/check.sh`](tools/check.sh) runs the build, root tests and downstream
-consumer fixture in order, stopping at the first failure and returning its
-exit status.
-
-## Editors
-
-The language server is the Bazel-owned target `//:lean_lsp`, declared in the
-root `BUILD.bazel` with `lean_lsp_server`:
+Lake builds Core, Spec and Theory. To fetch the Mathlib artifacts used by Theory,
+build the default target, and run the Core and Spec unit tests, use
 
 ```sh
-bazel run //:lean_lsp
+lake exe cache get Mathlib.Probability.Martingale.OptionalStopping Mathlib.Probability.Moments.SubGaussian
+lake build
+lake exe core_test
+lake exe spec_test
 ```
 
-It runs `lean --server` with the registered toolchain and the compiled closure
-of its `deps`, which cover every library a buffer may import, the Mathlib
-cache, pg-lean, the generated database library and the test fixtures, so
-neither Lake nor a sibling checkout is consulted for an opened buffer. An
-editor integration that launches the canonical `//:lean_lsp` target uses it
-directly. Restart the server after changing the migrations, the queries or a
-`BUILD.bazel`, and add a new library to the target's `deps` when buffers may
-import it. The Lake project remains for editors that drive `lake serve`; it
-does not resolve pg-lean or the generated modules.
+With Nix installed, run `./tools/check.sh` for the authoritative build, root
+tests (including PostgreSQL 17 and 18) and external consumer checks. Bazel
+fetches the required Mathlib modules from the official cache at the revision
+in the committed manifest. [Verification script](tools/check.sh) ·
+[Mathlib pin](lake-manifest.json)
 
-## Status
+## Layout
 
-`bazel test //...` runs, for each layer, its unit tests, its
-`lean_assurance_test` in exact mode and its axiom check, plus the live
-PostgreSQL tests of the store on PostgreSQL 17 and 18, and the two
-consolidated checks over the facade: `//lean:savi_assurance` and
-`//lean/Test:facade_axioms_test`, which enumerates every public theorem of
-every layer and fails when one is missing or depends
-on an axiom outside the three of the toolchain. The consumer fixture under
-`integration/downstream` drives a study through the in-memory runtime
-and applies a theorem of the theory.
+| Path | Import | Purpose |
+| --- | --- | --- |
+| `lean/Savi/Core/` | `Savi.Core` | Exact rational clipping, betting factors, wealth, evidence and decisions |
+| `lean/Savi/Spec/` | `Savi.Spec` | Study validity, host valuation, selection, ticket-based assignment and allocation |
+| `lean/Savi/Theory/` | `Savi.Theory` | Mathlib probability model, anytime bounds, drift and error budgets |
+| `lean/Savi/Runtime/` | `Savi.Runtime` | Store relations, operations, cache, digests, invariants and in-memory execution |
+| `lean/Savi/Store/` | `Savi.Store` | PostgreSQL runtime, codecs and persisted checks |
+| `lean/Savi.lean` | `Savi` | Public facade importing all five layers |
+| `sql/migrations/`, `sql/queries/` | — | Ordered schema migrations and checked queries |
+| `apps/experiments/` | — | Example HTTP application for two-arm experiments |
+| `lean/Test/` | — | Cross-package unit and axiom checks and shared fixtures |
+| `lean/Test/Experiments/` | — | Unit and live PostgreSQL tests of the experiments application |
+| `integration/downstream/` | — | Standalone Bazel consumer of the public layers and facade |
 
-## Deviations
+Core uses only the Lean toolchain. Spec depends on Core. Theory and Runtime
+each depend on Spec. Store extends Runtime. For editing across the full tree,
+`bazel run //:lean_lsp` starts the Lean language server with this dependency
+graph, including the generated database modules.
 
-[`docs/deviations.md`](docs/deviations.md) enumerates the mathematical
-qualifications, modeling assumptions and operational limits that matter
-when applying the theorems or using the runtime and PostgreSQL store.
+The experiments application exposes registration, assignment, finalized outcomes
+and results over HTTP. It listens on loopback and relies on a TLS reverse proxy
+with idle timeouts for external access. [Application guide](apps/experiments/README.md) ·
+[Security policy](SECURITY.md)
 
-## Experiments HTTP application
+## Principal Theorems
 
-[`apps/experiments`](apps/experiments/README.md) is a separate application
-package importing the library. Its `//apps/experiments:server` Lean binary
-serves a Statsig-comparable subset for registering an immutable two-arm
-experiment, retrieving a persistent assignment, recording finalized scalar
-outcomes, and reading SAVI evidence and decisions. PostgreSQL stores the
-application catalog and the library's study state. The application uses
-the pinned toolchain's `Std.Http.Server`; the library layers do not import
-the application.
+**[Complete inventory of 440 public theorems](docs/theorems.md)**
 
-The application fixes allocation at 50/50 and uses a constant stake grid.
-It admits completed outcomes in enrollment order and makes repeated
-assignment and outcome requests idempotent. The adapter limits input
-rational precision to bound growth in stored exact wealth and requires
-a TLS reverse proxy with idle timeouts for external access. Its HTTP, catalog, and
-scheduling behavior are covered by application tests, not additional
-mathematical guarantees. The theorem inventory below remains the
-library's contract; the application documents the host assumptions and
-the differences from Statsig's analysis methods.
+The facade's exact-mode assurance check names the following 38 declarations.
+Names in the table are relative to `Savi`. On a probability space, both
+anytime bounds cover arbitrary host verdicts. Rejection is contained in a
+measurable evidence crossing, so the bound applies to its **outer measure**
+even when the verdict event is nonmeasurable. [Assurance contract](lean/BUILD.bazel) ·
+[Modeling assumptions and limits](docs/deviations.md)
 
-## Theorem inventory
-
-Every public theorem is named in the `lean_assurance_test` of its package
-and in the axiom check of its layer, and its axioms are among `propext`,
-`Classical.choice` and `Quot.sound` (the checks admit these three and no
-other; a theorem may use fewer). The facade check `facade_axioms_test`
-enumerates all of them together, and `savi_assurance` audits the facade in
-exact mode with the principal theorems listed in `lean/BUILD.bazel`.
-
-### `Savi.Core`
-
-| Theorem | Statement |
+| Theorem | Guarantee |
 | --- | --- |
-| `clip_abs_le` | For `0 ≤ bound`, `(clip bound x).abs ≤ bound` |
-| `neg_le_clip`, `clip_le`, `clip_eq_of_abs_le` | The two-sided bound of the clipped score, and clipping fixes a score within the bound |
-| `betFactor_nonneg` | For `0 ≤ margin < bound` and a stake in `[0, 1]`, the betting e-factor is nonnegative |
-| `ipwScore_abs_le` | For `0 ≤ bound` and `0 < p < 1`, the inverse-propensity-weighted score has magnitude at most `bound / min p (1 - p)` |
-| `efactor_scored_nonneg`, `efactor_paired_nonneg`, `efactor_assigned_nonneg`, `efactor_nonneg` | The e-factor of each design is nonnegative under the stated hypotheses |
-| `efactor_assigned_eq` | For `0 ≤ bound` and `0 < p < 1`, the assigned e-factor is the bet on the unclipped weighted score against `bound / min p (1 - p)` |
-| `betFactor_ipwScore_counterexample` | With bound 1, margin 0, stake 1, propensity 3/4 and clipped score 1 on either arm, the propensity-weighted mean of the weighted score is `0`, of a bet against the raw bound is `3/2`, and of `efactor` is `1` |
-| `componentWealth_nil`, `componentWealth_append`, `componentWealth_nonneg` | Wealth over the empty prefix is one, admitting a unit multiplies by its e-factor, and wealth is nonnegative when every e-factor is |
-| `evidence_nil`, `evidence_append`, `evidence_nonneg` | Evidence over the empty prefix is one for a nonempty grid, admitting a unit multiplies every component before the mean, and evidence is nonnegative when every e-factor is |
-| `componentWealthWith_nil`, `componentWealthWith_append`, `componentWealthWith_const`, `componentWealthWith_nonneg` | Under a stake rule, a function of the accepted prefix before each step: wealth over the empty prefix is one, admitting a unit multiplies by its e-factor at the rule's stake for the prefix before it, a constant rule gives `componentWealth`, and wealth is nonnegative when the rule's stakes on the prefixes lie in `[0, 1]` under the hypotheses of `efactor_nonneg` |
-| `evidenceWith_nil`, `evidenceWith_const`, `evidenceWith_append`, `evidenceWith_nonneg` | Under one stake rule per component: evidence over the empty prefix is one for a nonempty list of rules, the constant rules of a grid give `evidence`, admitting a unit multiplies every component before the mean, and evidence is nonnegative under the same hypotheses |
-| `decide_rejectNull_iff`, `rejectNull_implies_verdicts`, `rejectNull_implies_window` | Rejecting the null requires the registered minimum prefix length, the threshold and every verdict |
-| `decide_exhausted_iff`, `decide_continue_iff`, `decide_vetoed_iff` | Reaching the minimum length and the evidence threshold gives rejection or veto even above `maxAdmitted`. Otherwise the decision is exhaustion at or above the maximum and continuation below it. |
-| `Stake.nonneg`, `Stake.le_one` | Every `Stake` carries proofs that its rational value lies in `[0, 1]` |
-| `Decision.isTerminal_iff`, `Ticket.value_lt_space`, `Ticket.lt`, `Digest.size` | A decision is terminal unless it is `continue`; tickets lie below `2^53`; digests have 32 bytes |
-| `Savi.Rational.inv_nonneg`, `Savi.Rational.div_nonneg` | The inverse of a nonnegative rational and the quotient of two nonnegative rationals are nonnegative |
-| `Savi.Rational.le_div_iff`, `Savi.Rational.div_le_iff` | For a positive divisor, comparisons with a quotient as comparisons with a product |
-| `Savi.Rational.div_le_div_of_le_left` | A nonnegative numerator over a larger positive denominator is not larger |
-| `Savi.Rational.abs_div_le` | A quotient of a bounded numerator by a denominator at least `m > 0` has magnitude at most `bound / m` |
-| `Savi.Rational.sum_map_one` | The sum of a list of ones is the length of the list |
+| `anytime_typeI_le`, `anytime_typeI_le_rules` | For a valid study, ever rejecting at an accepted prefix has outer measure at most `alpha`. Assume `EFactorNull` for each constant-grid component, or for each rule applied to the preceding prefix. |
+| `expected_falseRejections_le`, `expected_falseRejections_le_rules` | Fix a finite family of valid studies. For each true null, assume `EFactorNull` for every grid component or every rule, respectively. A measurable function dominates the false-rejection count pointwise and has integral at most the sum of the family’s `alpha` values. |
+| `betFactor_efactorNull`, `ipw_efactorNull` | For predictable stakes in `[0, 1]`, the clipped-score null gives the betting-factor null for a valid non-direct study. In a valid assigned study, exogenous assignment, propensities bounded away from zero and one, and the counterfactual null give the inverse-propensity-weighted version. |
+| `AssignmentExogenous_of_uniformTickets` | Uniform tickets independent of the past and both potential scores yield exogenous arms under the measurability, ticket-grid propensity and `armOf` hypotheses. |
+| `product_supermartingale`, `mixture_supermartingale`, `ville` | Under `EFactorNull` on a finite measure, the product of e-factors is a supermartingale. A finite mean preserves the supermartingale property. A nonnegative supermartingale starting at one reaches a positive level `a` with probability at most `1/a`. |
+| `crossingIndex_expectation_le` | For a valid **scored or paired** study with scores measurable at admission, lower conditional drift `δ` on clipped scores and positive growth for a grid stake at most `1/2`, the expected first evidence crossing, capped at `maxAdmitted`, is at most `waldBound s δ stake`. |
+| `notCrossed_by_max_le` | Under the same design, measurability and drift hypotheses on a standard Borel space, take a grid stake at most `1/2`. If `2 log(K/alpha) ≤ maxAdmitted · growthRate` for that stake and grid size `K`, the probability of staying below threshold through the maximum is at most `exp(−azumaExponent · maxAdmitted)`. |
+| `clip_abs_le`, `betFactor_nonneg` | Clipping respects a nonnegative bound. With `0 ≤ margin < bound` and stake in `[0, 1]`, the betting factor is nonnegative. |
+| `componentWealth_append`, `evidence_append` | Appending an input multiplies each component by its e-factor. Evidence is the mean of the updated components. |
+| `rejectNull_implies_verdicts`, `rejectNull_implies_window`, `decide_exhausted_iff` | Rejection requires all verdicts, the minimum prefix length and the evidence threshold. Exhaustion occurs exactly when the maximum is reached and the minimum-length/threshold pair fails. |
+| `validate_ok_iff_valid` | Executable validation succeeds exactly when the study satisfies `StudySpec.Valid`. |
+| `selection_deterministic`, `armOf_ticket_bound`, `allocation_within_floor` | The selection policy reads only the ticket. At propensity `k / 2^53`, tickets below `k` select the candidate arm. A valid adaptive allocation respects its floor on both arms. |
+| `acceptedPrefix_append`, `admit_excludes_disjoint`, `arms_from_tickets` | Appending at or beyond the last admission position extends the sorted prefix. The invariant makes admissions and exclusions disjoint. The `armsFromTickets` check ties each recorded arm to its propensity and ticket. |
+| `evaluate_cache_eq`, `resume_eq`, `Host.wealthFrom_eq` | A matching length, prefix digest and component count select stored wealth. Equality with replay additionally needs correct stored components. With resolved host rules, wealth uses the latest evaluation if present and replays otherwise. |
+| `evaluation_binds_spec`, `terminal_absorbing` | Under the store invariant, each evaluation refers to a study with its specification digest. At or beyond a terminal evaluation’s prefix length, its decision persists. |
+| `Store.Invariant.propensitiesRecorded` | Under the invariant, each recorded propensity lies strictly between zero and one. It equals the rounded fixed propensity for a fixed allocation and respects the floor on both arms for an adaptive allocation. |
+| `Store.Invariant.evaluationsVerdicts`, `Store.Invariant.evaluationsDecided`, `rejectNull_has_deciding_evaluation` | Every evaluation records the complete verdict set. The decision function governs evaluations through the terminal prefix. Each stored rejection has a deciding evaluation with matching verdicts in that study. |
+| `enrollmentsDense_preserved`, `admissionsScored_preserved`, `valuationFixed_preserved` | Successful store transitions preserve dense enrollments, scored admissions (for the study found by its ID) and the recorded valuation digest. |
 
-### `Savi.Spec`
+Layer and facade axiom checks enumerate public theorems, including proof
+fields, and restrict dependencies to `propext`, `Classical.choice` and
+`Quot.sound`. Exact-mode assurance also scans the package's generated
+declarations.
 
-| Theorem | Statement |
-| --- | --- |
-| `StudySpec.Valid.alpha`, `.bound`, `.window`, `.allocation`, `.floor`, `.names`, `.fixed`, `.selection`, `.stakes`, `.assignedSelection` | The conjuncts of validity, each a projection of `StudySpec.Valid` |
-| `validate_ok_iff_valid` | `s.validate = .ok ()` exactly when `s.Valid` |
-| `Validation.ensure_ok_iff`, `Validation.bind_ok_iff` | A check succeeds exactly when its proposition holds; two checks in sequence succeed exactly when both do |
-| `StakePolicy.mem_components`, `StudySpec.components_ne_nil` | Every constant grid component lies in `(0, 1]`; a valid constant grid has a component |
-| `StudySpec.componentWealth_append`, `StudySpec.evidence_append` | The Core statements read through a specification |
-| `StudySpec.componentWealthWith_append`, `StudySpec.evidenceWith_const`, `StudySpec.evidenceWith_append` | The Core statements under stake rules read through a specification; the evidence under the rules of the study's stake policy is the evidence over its components |
-| `StudySpec.rejectNull_implies_verdicts`, `StudySpec.rejectNull_implies_window`, `StudySpec.decide_exhausted_iff` | The Core statements read through a specification |
-| `StudySpec.efactor_nonneg` | Under a valid specification of a non-`direct` design, the e-factor is nonnegative under the Core hypotheses |
-| `selection_deterministic` | Selection is the registered function of the ticket alone |
-| `armOf_candidate_iff`, `armOf_baseline_iff`, `armOf_of_nonpos`, `armOf_of_one_le` | The arm is `candidate` exactly when the ticket is below `p · 2^53`; a propensity at most `0` or at least `1` fixes the arm |
-| `armOf_ticket_bound` | `armOf (k / 2^53) t = candidate ↔ t.value < k` |
-| `armOf_candidate_count`, `Ticket.countP_below`, `Ticket.length_below`, `Counting.countP_range_lt` | For `k ≤ 2^53`, the propensity `k / 2^53` assigns the candidate arm to exactly `k` of the `2^53` tickets |
-| `clampIndex_pos`, `clampIndex_lt`, `clampIndex_eq`, `clampIndex_intCast` | `clampIndex k` lies in `[1, 2^53 - 1]`, is `k` there, and is `max 1 (min k (2^53 - 1))` |
-| `propensity_grid`, `propensity_pos_lt_one`, `armOf_propensity_iff` | The propensity is `k / 2^53` with `0 < k < 2^53`, lies strictly between `0` and `1`, and assigns the candidate arm exactly to the tickets below `k` |
-| `allocation_within_floor_of_le_half`, `allocation_within_floor` | With an adaptive floor `f ≤ 1/2`, and so under a valid specification, the propensity lies in `[f, 1 - f]` |
+## PostgreSQL persistence
 
-### `Savi.Theory`
+The Store layer uses `SaviDb`, generated by lean-pgx from the ordered
+migrations and checked queries. Attach an idle raw connection once with
+`Store.attach`, use the returned `Store.Conn` and close it with `Conn.close`.
+Copies share a permit held through commit or rollback. Row locks serialize
+writers on separate connections. Low-level queries use a `Store.Session`
+inside its `withSession` or `transaction` callback. Runtime operations,
+`check`, `checkSql` and `createBudget` acquire the permit themselves.
 
-Processes are real-valued; the core functions on exact rationals enter
-through the cast to the reals. The nulls, assignment exogeneity and uniform
-tickets are named modeling assumptions; every hypothesis on a conditional
-expectation or on a distribution is one.
+| Table | Contract | Enforcement or validation |
+| --- | --- | --- |
+| Studies | Specification digest, immutable study identity and terminal reference | `studies_forward_once`, foreign keys and `check_specification_digests_recorded.sql`. `check_evaluations_absorbing.sql` checks later decisions. |
+| Enrollments | Dense ordinals, distinct units, selection, arm and propensity | Keys and the arm/propensity trigger bind the recorded values. Checks verify the ticket, exact grid, fixed allocation or adaptive floor. Exogeneity remains a modeling assumption. |
+| Scores | One score per unit and arm, bounded scores, registered valuation digest | Unique key and enrollment foreign key. `check_scores_bounded.sql` and `check_valuation_fixed.sql` verify values and digests. The host supplies the function identified by the digest. |
+| Admissions and exclusions | Dense accepted prefix, complete inputs, admitted and excluded units disjoint | Keys and foreign keys, plus `check_admissions_dense.sql`, `check_admissions_scored.sql`, `check_inputs_complete.sql` and `check_admitted_not_excluded.sql`. |
+| Evaluations and components | Prefix length and digest, evidence mean, constant-grid wealth, dense component indices | `check_evaluations_sound.sql` supplies the rows for exact Lean replay. Component keys, the index check and loader enforce the component representation. |
+| Evaluations and verdicts | Complete verdicts, recomputed decisions through the terminal prefix, absorbing terminal decision | `check_evaluations_decided.sql` and `check_evaluations_absorbing.sql`. |
+| Error budgets and charges | One charge per study, account identities and bounds, total charges within the account limit | Unique key and foreign keys. Registration locks the account before reading charges under `READ COMMITTED`. `check_budgets_distinct.sql` and `check_budgets_nonneg.sql` verify identities and bounds. |
 
-| Theorem | Statement |
-| --- | --- |
-| `EFactorNull.nonneg`, `.bounded`, `.stronglyMeasurable`, `.null` | The fields of the e-factor null: every e-factor is nonnegative, bounded, measurable at its unit's admission, and has conditional expectation given the past at most one |
-| `ScoreNull.measurable`, `.null` | The fields of the score null: the score of every unit is measurable at admission and the conditional mean of its clipped score given the past is at most the margin |
-| `CounterfactualNull.candidate_measurable`, `.baseline_measurable`, `.null` | The fields of the counterfactual null: both arms' scores are measurable at admission and the conditional mean of the candidate arm's clipped score minus the baseline arm's is at most the margin |
-| `AssignmentExogenous.propensity_measurable`, `.arm_measurable`, `.scores_le`, `.exogenous` | The propensity is measurable before admission and the arm at admission. The past and both scores generate a sub-σ-algebra of the ambient space. Given that sub-σ-algebra, the conditional probability of the candidate arm equals the propensity. |
-| `UniformTickets.measurable`, `.uniform`, `.indep` | The fields of uniform tickets: the ticket drawn for each unit is measurable, uniform on the ticket space (the tickets below `k` have measure `k / 2^53` for every `k ≤ 2^53`), and independent of the past together with both arms' scores of the unit |
-| `AssignmentExogenous_of_uniformTickets` | Under uniform tickets on a probability measure, both arms' scores measurable, propensities measurable at enrollment and on the ticket grid, tickets measurable at admission, and every arm the one its propensity decides with its ticket (`armOf`), the assignment is exogenous; exact because the propensity `k / 2^53` is the fraction of tickets below `k` |
-| `Theory.assignmentExogenous_not_predictable`, `Theory.assignmentExogenous_not_of_ticket_predictable` | Assignment exogeneity with a positive floor on the propensity, on a probability measure with both arms' scores measurable at admission, excludes an arm of unit `n + 1` measurable at time `n`, and hence a ticket measurable at time `n` that determines that arm by `armOf`: both conclude `False` |
-| `Theory.natFloor_of_grid`, `Theory.condExp_indicator_of_indep`, `Theory.candidateIndicator_eq_sum`, `Theory.condExp_candidateIndicator_eq`, `Ticket.instCountable` | The count of a propensity `k / 2^53` on the ticket grid is `⌊p · 2^53⌋₊`; on a finite measure the conditional expectation given a sub-σ-algebra of the indicator of a measurable set whose measure factors against every set of the sub-σ-algebra is the measure of the set; when the arm is the one the propensity `K / 2^53` decides with the ticket `T`, for a count `K ≤ 2^53`, the candidate indicator is `∑_{k ≤ 2^53} 1{K = k} · 1{T < k}`; given a sub-σ-algebra, a ticket uniform on the ticket space and independent of it, and a count `K ≤ 2^53` measurable for it, the candidate arm has conditional probability `K / 2^53`; tickets are countable |
-| `betFactor_efactorNull` | Under a valid non-`direct` specification and the score null, the betting e-factor sequence at any predictable stake process in `[0, 1]` satisfies the e-factor null |
-| `ipw_efactorNull` | Under a valid `assigned` specification, exogenous assignment with propensities in `[f, 1 - f]` for `f > 0`, and the counterfactual null, the e-factor sequence of the assigned design at any predictable stake process in `[0, 1]` satisfies the e-factor null |
-| `product_supermartingale` | Under the e-factor null on a finite measure, the wealth, the product of the e-factors, is a supermartingale |
-| `mixture_supermartingale` | The mean over a list of stakes of one supermartingale per stake is a supermartingale, on any measure; for the empty list it is the zero process |
-| `ville` | A nonnegative supermartingale starting at one reaches `a > 0` at some time with probability at most `1 / a` |
-| `anytime_typeI_le` | Under a valid specification and the e-factor null of every constant-grid component, the event of rejection at some prefix length has outer measure at most `alpha` for arbitrary verdicts. It is contained in the measurable threshold-crossing event. |
-| `anytime_typeI_le_score`, `anytime_typeI_le_paired`, `anytime_typeI_le_assigned`, `anytime_typeI_le_direct` | `anytime_typeI_le` at the inputs of each design: scored and paired inputs under the score null, assigned inputs under the hypotheses of `ipw_efactorNull`, direct inputs under the e-factor null of the host's e-factors |
-| `anytime_typeI_le_rules`, `anytime_typeI_le_score_rules`, `anytime_typeI_le_direct_rules`, `anytime_typeI_le_assigned_rules` | Under the e-factor null of every rule, rejection at some prefix length has outer measure at most `alpha` for arbitrary verdicts. The scored case uses the score null and bounded stakes, the direct case uses the host's e-factor null with any rules, and the assigned case uses the hypotheses of `ipw_efactorNull` and bounded stakes. The scored and assigned specializations use stored clipped scores in runtime rule prefixes. |
-| `expected_falseRejections_le` | Across the studies charged to one account, each valid, the number of studies whose null holds and which reject it is dominated at every outcome by a measurable function whose integral is at most the sum of their `alpha`, so every reading of its expectation is bounded, with no measurability of the verdicts assumed |
-| `expected_falseRejections_le_rules` | The error budget under stake rules: across the studies charged to one account, each rejecting on the evidence under its own stake rules (the host's rules for a predictable policy, the constant rules of a constant grid), the number of studies whose null holds and which reject it is dominated at every outcome by a measurable function whose integral is at most the sum of their `alpha`; the constant-grid statement is its instance |
-| `Theory.rejectionSetWith_subset_crossingSetWith`, `Theory.measurableSet_rejectionSetWith`, `Theory.measurableSet_crossingSetWith`, `Theory.measure_crossingSetWith_le`, `Theory.evidenceProcessWith_eq_cast`, `Theory.evidenceProcessWith_measurable`, `Theory.evidenceProcessOf_eq_evidenceProcessWith`, `Theory.crossingSet_eq_crossingSetWith`, `Theory.rejectionSet_eq_rejectionSetWith` | The evidence process under stake rules: its cast to the evidence over the accepted prefix, its measurability, the crossing and rejection sets under rules, the Ville bound on crossing under rules, and the constant grid as the instance at its constant rules |
-| `Theory.falseEventCount_measurable`, `Theory.ofReal_sum_indicator_le_falseEventCount`, `Theory.lintegral_falseEventCount_le`, `Theory.falseCrossingCountWith_measurable`, `Theory.falseCrossingCount_eq_falseCrossingCountWith`, `Theory.falseRejectionCount_eq_falseRejectionCountWith`, `Theory.falseRejectionCountWith_le_falseCrossingCountWith`, `Theory.lintegral_falseCrossingCountWith_le`, `Theory.lintegral_falseRejectionCountWith_le`, `Theory.integral_falseRejectionCountWith_le` | The counting lemmas beneath both error budgets: a count of measurable events is measurable with lower integral at most the sum of their probabilities, the false crossings under rules dominate the false rejections under rules, and the lower-integral and Bochner forms of the budget under rules |
-| `anytime_typeI_le_paired_rules` | Anytime Type I control under stake rules for the paired design, over paired inputs |
-| `crossingIndex_expectation_le` | For a valid scored or paired study under conditional drift `δ` with positive growth rate through a grid component `stake ≤ 1/2`, the expected first crossing index, truncated at `maxAdmitted`, is at most `waldBound s δ stake` |
-| `notCrossed_by_max_le` | For the same designs and drift, with `2 log (K / alpha) ≤ maxAdmitted · growthRate` and standard Borel outcomes, the evidence stays below `1 / alpha` through `maxAdmitted` with probability at most `exp (-(azumaExponent s δ stake) · maxAdmitted)` |
-| `Theory.falseCrossingCount_measurable`, `Theory.falseRejectionCount_le_falseCrossingCount`, `Theory.lintegral_falseCrossingCount_le`, `Theory.lintegral_falseRejectionCount_le` | The dominating function of the error budget, the number of studies whose null holds and whose evidence reaches the threshold: it is measurable under the e-factor null of every component, bounds the number of false rejections at every outcome, and its integral is at most the sum of the `alpha`; hence the lower integral of the number of false rejections is at most that sum |
-| `Theory.integral_falseRejectionCount_le` | The error budget on the Bochner integral: under the hypotheses of `expected_falseRejections_le` and the measurability, at every prefix length of every study, of the event that every submitted verdict holds, the expected number of false rejections is at most the sum of the `alpha` |
-| `Theory.measure_crossing_within_le`, `Theory.mixture_zero`, `Theory.mixture_nonneg`, `Theory.mixture_crossing_le`, `Theory.measure_mean_crossing_le` | Ville's inequality within a horizon, and for the mean over a nonempty list of components, stakes or stake rules, of nonnegative component processes starting at one; under a valid specification the mean reaches `1 / alpha` with probability at most `alpha`, the empty list included |
-| `Theory.wealth_zero`, `Theory.wealth_succ`, `Theory.wealth_nonneg`, `Theory.wealth_stronglyMeasurable`, `Theory.wealth_bounded`, `Theory.wealth_integrable`, `Theory.condExp_wealth_succ_le`, `EFactorNull.integrable`, `Theory.sum_supermartingale`, `Theory.mean_supermartingale` | The wealth starts at one, multiplies by each e-factor, is nonnegative, adapted, bounded and integrable under the e-factor null, and its conditional expectation given the past does not increase; e-factors are integrable; sums and means of supermartingales over a list of components are supermartingales |
-| `Theory.clip_cast`, `Theory.betFactor_cast`, `Theory.threshold_cast`, `Theory.neg_le_clip_cast`, `Theory.clip_cast_le`, `Theory.abs_clip_cast_le`, `Theory.abs_clip_le`, `Theory.abs_ratCast_le` | The casts of the clipped score, the bet factor and the threshold, and the bounds of the clipped score as reals |
-| `Theory.clip_sub_margin_div_mem`, `Theory.betFactor_le_one_add`, `Theory.one_sub_le_betFactor`, `Theory.betFactor_le_two`, `Theory.abs_betFactor_le_two`, `Theory.efactorSeq_nonneg`, `Theory.efactorSeq_le_one_add`, `Theory.one_sub_le_efactorSeq`, `Theory.efactorSeq_le_two`, `Theory.efactorSeq_pos` | For `0 ≤ margin < bound`, the bet factor at a stake in `[0, 1]` lies in `[1 - stake, 1 + stake] ⊆ [0, 2]`, and is positive for a stake below one |
-| `Theory.measurable_of_preimage_singleton`, `Theory.measurable_ratCast`, `Theory.measurable_of_ratCast`, `Theory.measurable_comp_rat`, `Theory.measurable_comp₂_rat`, `Theory.stronglyMeasurable_ratCast`, `Theory.efactorSeq_stronglyMeasurable`, `Theory.observedScore_measurable`, `Theory.assignedEfactorSeq_stronglyMeasurable`, `Theory.candidateIndicator_stronglyMeasurable`, `Theory.assignedInputs_measurable`, `Theory.measurable_comp_prefixOf`, `Theory.measurable_comp_prefixInputs`, `Input.instCountable` | Measurability of rational-valued processes, of their casts, of the e-factor sequences and of the assigned inputs at admission; a function of the accepted prefix of an input process measurable at admission, and so of a score design, is predictable; inputs are countable |
-| `Theory.le_pastAndScores`, `Theory.measurable_candidate_pastAndScores`, `Theory.measurable_baseline_pastAndScores`, `Theory.pastAndScores_le_succ`, `Theory.pastAndScores_le` | The past together with both arms' scores of a unit contains the past, makes both scores measurable, and lies between `F n` and `F (n + 1)` |
-| `Theory.prefixOf_zero`, `Theory.prefixOf_succ`, `Theory.prefixInputs_eq_prefixOf`, `Theory.prefixInputs_zero`, `Theory.prefixInputs_succ`, `Theory.componentWealth_prefixOf_cast`, `Theory.componentWealth_prefixInputs_cast`, `Theory.evidence_prefixOf_cast`, `Theory.evidence_prefixInputs_cast`, `Theory.evidenceProcessOf_eq_cast`, `Theory.evidenceProcess_eq_cast`, `Theory.evidence_paired_eq_scored`, `Theory.componentWealthWith_prefixOf_cast`, `Theory.componentWealthWith_prefixInputs_cast`, `Theory.evidenceWith_prefixOf_cast`, `Theory.evidenceWith_prefixInputs_cast`, `Theory.crossingIndex_le` | The accepted prefix of an input process grows by one input per admission, and that of a score design by one scored input; the component wealth and the evidence over it, under constant stakes and under stake rules, are the casts of the wealth and evidence processes; the paired and scored inputs of one score process have the same evidence; the first crossing index is at most `maxAdmitted` |
-| `Theory.efactorSeq_eq_efactorSeqOf`, `Theory.efactorSeq_eq_efactorSeqOf_paired`, `Theory.assignedEfactorSeq_eq_efactorSeqOf`, `Theory.efactorSeqOf_directInputs`, `Theory.evidenceProcess_eq_evidenceProcessOf` | The betting sequence of a score design is the e-factor sequence of its scored and of its paired inputs, the assigned design's is that of its assigned inputs, the direct inputs' is the host's e-factor process at every stake, and the evidence process of a score design is that of its scored inputs |
-| `Theory.margin_lt_bound`, `Theory.integrable_ratCast_of_bound`, `Theory.condExp_one_add_mul_sub_le`, `Theory.abs_div_le_of_le`, `Theory.abs_ipwScore_le`, `Theory.bound_le_div_min`, `Theory.ipwScore_observedScore_eq`, `Theory.condExp_ipwScore_observedScore` | A valid non-`direct` specification has `0 ≤ margin < bound`; bounded casts are integrable; a bet with a predictable nonnegative coefficient on a variable of conditional mean at most the margin has conditional expectation at most one; the weighted observed score is bounded by `bound / f`, is the indicator form of the two arms' weighted scores, and has the conditional mean of the arms' clipped difference under exogenous assignment |
-| `Theory.log_one_add_ge_sub_sq`, `Theory.log_efactorSeq_le`, `Theory.log_one_sub_le_log_efactorSeq`, `Theory.growthRate_le_condExp_log` | `x - x^2 ≤ log (1 + x)` for `x ≥ -1/2`; the log e-factor at a constant stake lies in `[log (1 - stake), log (1 + stake)]`; under conditional drift its conditional mean is at least the growth rate |
-| `Theory.rejectionSet_subset_crossingSet`, `Theory.mixture_measurable`, `Theory.evidenceProcessOf_measurable`, `Theory.evidenceProcess_measurable`, `Theory.measurableSet_crossingSet`, `Theory.measurableSet_rejectionSet`, `Theory.measure_crossingSet_le` | Rejection requires the evidence to reach the threshold; the evidence process of an input process is adapted and the crossing set measurable under the e-factor null of every component, and the rejection set is measurable when the verdict events are; the crossing set has probability at most `alpha` |
-| `Theory.wealth_efactorSeq_pos`, `Theory.wealth_efactorSeq_adapted`, `Theory.evidenceProcess_adapted`, `Theory.crossingIndex_isStoppingTime`, `Theory.crossingIndex_measurable`, `Theory.logWealth_zero`, `Theory.logWealth_succ`, `Theory.abs_log_efactorSeq_le`, `Theory.abs_logWealth_le`, `Theory.logWealth_stronglyMeasurable`, `Theory.log_efactorSeq_integrable`, `Theory.logWealth_integrable`, `Theory.logWealth_sub_growth_submartingale`, `Theory.threshold_le_evidenceProcess`, `Theory.crossingIndex_le_hittingBtwn`, `Theory.logWealth_hittingBtwn_le` | The wealth at a constant stake is positive and adapted, so the evidence process is adapted and the first crossing index is a stopping time and measurable; the log-wealth is a bounded, integrable, adapted sum of log e-factors, and less the growth rate per admission it is a submartingale; a component reaching `K / alpha` puts the evidence at the threshold, so the crossing index is at most the component's hitting time, at which the log-wealth is at most `log (K / alpha) + log (1 + stake)` |
-| `Theory.ae_ae_condExpKernel_eq_of_stronglyMeasurable`, `Theory.hasCondSubgaussianMGF_sub_of_mem_Icc`, `Theory.condExp_ae_eq_clip`, `Theory.centeredIncrement_zero`, `Theory.centeredIncrement_succ`, `Theory.sum_centeredIncrement`, `Theory.measureReal_sum_sub_ge_le`, `Theory.wealth_le_length_mul_evidenceProcess` | Under the conditional expectation kernel a measurable bounded variable is almost surely its value; Hoeffding's lemma for an increment of bounded range centered at a version of its conditional mean; the conditional mean of a bounded variable is its own clip; the centered increments and their sum; the Azuma–Hoeffding bound on the shortfall of the sum; a component's wealth is at most the number of components times the evidence |
-
-### `Savi.Runtime`
-
-The ten relations of the persistence schema as one `Store` value, the seven
-operations as transitions on it, the digest-keyed evaluation cache, canonical
-serialization and SHA-256 digests, the run-checkable predicates and the
-invariant the operations maintain. Every theorem is enumerated in
-`//lean/Savi/Runtime:runtime_assurance` and `runtime_axioms_test`.
-
-| theorem | statement |
-|---|---|
-| `sha256_size` | pg-lean's `sha256` yields 32 bytes. |
-| `Host.wealthFrom_eq` | With the host’s resolved rules, the specialized wealth computation equals cached continuation or full replay. |
-| `Host.rules?_mem_bounds` | Every rule returned by `Host.rules?` takes values in `[0, 1]` on every input prefix, for both constant grids and predictable policies. |
-| `acceptedPrefix_append` | admitting at a position at least every position present appends to the accepted prefix. |
-| `mem_acceptedPrefix`, `length_acceptedPrefix` | the accepted prefix holds exactly the admissions, one entry each. |
-| `mem_insertByPosition`, `length_insertByPosition`, `insertByPosition_eq_append` | the stable insertion beneath `acceptedPrefix`. |
-| `StudySpec.length_evaluate` | one component wealth per stake rule. |
-| `evidenceOf_evaluate` | the mean of the component wealths is `evidenceWith`. |
-| `StudySpec.componentWealthWith_continue` | wealth after `pre ++ rest` is wealth after `pre` times the growth over `rest`. |
-| `foldFrom_nil`, `foldFrom_evaluate` | stored components with one per rule continued over nothing are themselves; continuing the component wealths gives the component wealths of the longer prefix. |
-| `evaluateWith_eq_foldFrom`, `continueFrom_eq_foldFrom` | a cache entry or stored evaluation matching by length, digest and component count is continued, whatever its components: the cached path is taken. |
-| `evaluateWith_eq_of_sound` | a cache entry of a shorter prefix with matching digest and sound components gives the full fold. |
-| `evaluate_cache_eq` | a cache entry matching the prefix by length and digest with one component per rule is returned as it is, whatever its components, and when they are the full fold so is the result; the second part alone holds on both branches, so the key hypotheses bind the first. The entry of a shorter prefix, the case the runtime continues from, is `evaluateWith_eq_of_sound`. |
-| `prefixWealth_eq_evaluate` | under the invariant and a constant grid, the components read through the latest stored evaluation are the full fold. |
-| `resume_eq` | a stored evaluation matching the drained prefix by length and digest with one component per rule is continued from its components over the rest, whatever they are, and when they are the full fold of the drained prefix the result is the full fold of the whole prefix; the second part alone holds on both branches, so the key hypotheses bind the first. |
-| `resume_components_eq` | under the invariant and a constant grid, the components `Store.resume` returns are the full fold on each of its branches. |
-| `Store.mem_rowsOf`, `Store.rowsOf_append`, `Store.study_eq_some`, `Store.study_eq_none`, `Store.enrollment_eq_some`, `Store.enrollment_eq_none`, `Store.mem_scores`, `Store.latestEvaluation_mem`, `Store.excluded_eq_none`, `Store.excluded_eq_some`, `Store.admitted_eq_false`, `Store.evaluation_eq_some`, `Store.evaluation_eq_none`, `Store.budget_eq_some`, `Store.charged_append` | what the store accessors find and how they change when a row is appended. |
-| `find?_append_singleton_of_isSome`, `inputOf_append`, `scoresComplete_of_inputOf`, `scoresComplete_append`, `eq_of_nodup_map`, `find?_eq_some_of_nodup_map`, `length_filterMap_of_isSome` | the list facts beneath the accessors. |
-| `Store.Invariant.studiesDistinct`, `Store.Invariant.studiesValid`, `Store.Invariant.specificationDigests`, `Store.Invariant.scoreDigests`, `Store.Invariant.statusTerminal` | the study rows: distinct identities, valid specifications, the two digest columns, and terminal status exactly when a terminal evaluation is set. |
-| `Store.Invariant.enrollmentsRegistered`, `Store.Invariant.enrollmentsDense`, `Store.Invariant.unitsDistinct`, `Store.Invariant.selectionRecorded`, `Store.Invariant.armsWithPropensity`, `Store.Invariant.armsFromTickets`, `Store.Invariant.propensitiesRecorded`, `Store.Invariant.propensitiesOnGrid` | the enrollment rows: of registered studies, dense ordinals, distinct units, selection decided by the ticket, an arm exactly with a propensity, the arm decided by the propensity and ticket, propensities inside `(0, 1)` matching the fixed allocation or respecting the adaptive floor, and propensities on the ticket grid, `k / 2^53` with `0 < k < 2^53`. |
-| `Store.Invariant.scoresEnrolled`, `Store.Invariant.scoresDistinct`, `Store.Invariant.scoresBounded` | the score rows: of enrolled selected units, one per unit and arm, nonnegative under `direct` and clipped otherwise. |
-| `Store.Invariant.admissionsEnrolled`, `Store.Invariant.admissionsDense`, `Store.Invariant.admissionsDistinct`, `Store.Invariant.admissionsScored` | the admission rows: of enrolled selected units, dense positions, distinct units, complete scores yielding an input. |
-| `Store.Invariant.exclusionsEnrolled`, `Store.Invariant.exclusionsDistinct`, `Store.Invariant.admittedNotExcluded` | the exclusion rows: of enrolled units, one per unit, disjoint from the admissions. |
-| `Store.Invariant.evaluationsRegistered`, `Store.Invariant.evaluationIdsDistinct`, `Store.Invariant.evaluationsDistinct`, `Store.Invariant.evaluationsPrefix`, `Store.Invariant.evaluationsEvidence`, `Store.Invariant.evaluationsComponents`, `Store.Invariant.evaluationsRuntime` | the evaluation rows: of registered studies, distinct identities, one per prefix length, claiming a prefix of the current accepted prefix by length and digest, evidence the mean of the components, components the fold under a constant grid, the build digest. |
-| `Store.Invariant.active`, `Store.Invariant.terminal`, `Store.Invariant.evaluationsDecided` | the decisions: `continue` on an active study, the terminal evaluation absorbing every later one, and the decision function applied to every evaluation through the terminal prefix, or to every evaluation while active. |
-| `Store.Invariant.evaluationsVerdicts` | Every evaluation names each registered condition exactly once. |
-| `rejectNull_has_deciding_evaluation` | Under the invariant, every stored rejection has a witness in the same study whose evidence, prefix length and complete verdict set yield `rejectNull`. |
-| `Store.Invariant.budgetsDistinct`, `Store.Invariant.budgetsNonneg`, `Store.Invariant.chargesRegistered`, `Store.Invariant.chargesDistinct`, `Store.Invariant.chargesAccounts`, `Store.Invariant.chargesBounded` | the error budgets: distinct accounts with nonnegative bounds, each charge a registered study's `alpha` on its named account, one charge per study, every charge on an existing account, charges within the bound. |
-| `Store.Invariant.initial` | the store before any operation has them, given `budgetsDistinct` and `budgetsNonneg`. |
-| `Store.Invariant.step` | every store-changing operation preserves them. |
-| `Store.Invariant.study_of_mem`, `Store.Invariant.enrollment_of_mem` | a registered study and an enrolled unit are found by their identities. |
-| `inputs_length` | under the invariant every admission contributes one input. |
-| `specification_immutable` | no operation changes a study row's identity, specification, specification digest or score digest. |
-| `evaluation_binds_spec` | under the invariant, every evaluation row names a registered study whose specification digest is that of its specification. |
-| `arms_from_tickets` | on a store passing `armsFromTickets`, every recorded arm is the one its propensity decides with the ticket: the unfolding of the check; the write-order guarantee is `Store.Invariant.armsFromTickets`, carried by `Store.Invariant.step`. |
-| `propensities_on_grid` | on a store passing `propensitiesOnGrid`, every recorded propensity is `k / 2^53` with `0 < k < 2^53`: the unfolding of the check, the grid form of the propensities that `AssignmentExogenous_of_uniformTickets` consumes; the write-order guarantee is `Store.Invariant.propensitiesOnGrid`, carried by `Store.Invariant.step`. |
-| `admit_excludes_disjoint` | under the invariant, no unit is both admitted and excluded. |
-| `terminal_absorbing` | under the invariant, every evaluation at a prefix at least as long as one deciding other than `continue` repeats its decision. |
-| `evaluation_binds_spec_of_check`, `admit_excludes_disjoint_of_check`, `terminal_absorbing_of_check` | `evaluation_binds_spec`, `admit_excludes_disjoint` and `terminal_absorbing` on a store passing `specificationDigestsRecorded`, `admittedNotExcluded` and `evaluationsAbsorbing` respectively: the unfolding of each check. |
-| `terminal_set_once` | no operation changes a study's terminal evaluation once it is set. |
-| `enrollment_persists` | every enrollment row before an operation is an enrollment row after it; with `Store.Invariant.unitsDistinct` the row a unit's identity finds is therefore the row written for it. |
-| `acceptedPrefix_persists` | under the invariant, the accepted prefix before an operation is a prefix of the accepted prefix after it. |
-| `enrollmentsDense_preserved`, `admissionsScored_preserved`, `valuationFixed_preserved` | every successful operation preserves these predicates; `admissionsScored_preserved` requires that the study argument is the row found by its identity. |
-| `enrollmentsDense_of_invariant`, `admissionsScored_of_invariant`, `valuationFixed_of_invariant`, `admissionsDense_of_invariant`, `armsFromTickets_of_invariant`, `propensitiesWithinFloor_of_invariant`, `propensitiesOnGrid_of_invariant`, `selectionRecorded_of_invariant`, `inputsComplete_of_invariant`, `admittedNotExcluded_of_invariant`, `evaluationsAbsorbing_of_invariant`, `evaluationsSound_of_invariant`, `specificationDigestsRecorded_of_invariant`, `evaluationsDecided_of_invariant`, `scoresBounded_of_invariant`, `budgetsDistinct_of_invariant`, `budgetsNonneg_of_invariant` | a store the operations built passes every shipped check. |
-
-Runtime qualifications are recorded in
-[`docs/deviations.md`](docs/deviations.md#runtime).
-
-### `Savi.Store`
-
-The PostgreSQL store: the migrations under `sql/migrations` (the schema
-`savi`, its enumerated types, one table per file in dependency order, the triggers,
-the terminal-evaluation foreign key), queries for runtime operations and
-run-checkable predicates under `sql/queries`, the checked library `SaviDb`
-that lean-pgx generates from them, the codecs between the runtime's values
-and the schema's columns, the JSON encoding of the specification, the
-loader and the writer, the PostgreSQL runtime and the predicates evaluated
-on a persisted store. Every theorem is enumerated in
-`//lean/Savi/Store:store_assurance` and `store_axioms_test`.
-
-`Store.attach` takes ownership of an idle raw connection and returns a
-managed `Store.Conn`. Attach each raw connection once, then use only the
-managed connection and close it with `Conn.close`. Copies of `Conn`,
-including copies in different `Store.Env` values, share one asynchronous
-ownership permit. Each transaction holds that permit through commit or
-rollback; row locks serialize writers using different connections.
-
-The low-level loader, writer and generated queries use a `Store.Session`
-inside `conn.withSession fun session => ...` or
-`Store.transaction conn readOnly fun session => ...`. Keep the session
-inside its callback and do not reacquire the same connection there. Runtime
-operations, `check`, `checkSql` and `createBudget` acquire ownership themselves.
-
-| theorem | statement |
-|---|---|
-| `Store.Decimal.nat?_natDigits`, `Store.Decimal.int?_int`, `Store.Decimal.parse?_string` | the decimal digits of a natural number, the signed digits of an integer and the decimal text of an integer read back as themselves. |
-| `Store.Hex.value?_digit`, `Store.Hex.decode_encode` | the hexadecimal digit of a value below 16 has that value; the hexadecimal digits of bytes decode to those bytes. |
-| `Digest.ofByteArray?_bytes`, `Digest.ofHexString?_toHexString` | the digest with the bytes of a digest is that digest; the hexadecimal text of a digest parses back as that digest. |
-| `Store.Codec.natOfGroups_append`, `Store.Codec.natOfGroups_groups`, `Store.Codec.length_groups_pos` | the base-10000 groups of a natural number read back as that number; a positive number has a group. |
-| `Store.Codec.intOfNumeric_mk`, `Store.Codec.intOfNumeric_numericOfNat`, `Store.Codec.intOfNumeric_numericOfInt` | the `numeric` value the encoder builds for a natural number, with either sign, and for an integer denotes it. |
-| `Store.Codec.ratOfPair_ratToPair` | the numerator and denominator pair of a rational reads back as that rational. |
-| `Store.Codec.natOfInt64?_ofNat`, `Store.Codec.natOfInt32?_ofNat`, `Ticket.ofInt64?_toInt64` | the `bigint` and `integer` column values of a natural number below the column's range, and of a ticket, read back as themselves. |
-| `Arm.ofDb_toDb`, `Arm.toDb_ofDb`, `Status.ofDb_toDb`, `Status.toDb_ofDb`, `Decision.ofLabel_toLabel` | the enumerated column values of an arm and a status read back as themselves and every column value is one; the label and failing names of a decision read back as that decision. |
-| `Store.Json.getObjVal?_mkObj`, `Store.Json.getObjVal?_mkObj_absent` | looking up a key of a JSON object built from pairs with distinct keys finds its value; a key absent from the pairs is not found. |
-| `Store.Json.decodeNat_encodeNat`, `decodeRat_encodeRat`, `decodeDigest_encodeDigest`, `decodeDesign_encodeDesign`, `decodeAccountId_encodeAccountId`, `decodeElems_map`, `decodeList_encodeList`, `decodeOption_encodeOption`, `decodeStakePolicy_encodeStakePolicy`, `decodeSelection_encodeSelection`, `decodeAllocation_encodeAllocation`, `decodeExclusionScope_encodeExclusionScope`, `decodeExclusionRule_encodeExclusionRule`, `decodeCondition_encodeCondition` | the JSON encoding of each part of a specification decodes to it. |
-| `Store.Json.encodeAllocation_ne_null`, `Store.Json.encodeAccountId_ne_null`, `Store.Json.keys_distinct`, `Store.Json.fields_keys`, `Store.Json.getObjVal?_encodeStudySpec`, `Store.Json.field_decodes` | the encodings that stand in for an optional value are never `null`; the thirteen keys of the specification's fields are distinct, and looking up a field of an encoded specification finds and decodes its value. |
-| `Store.Json.decodeStudySpec_encodeStudySpec` | the JSON encoding of a specification decodes to it. |
-| `Store.terminalMarks_self`, `Store.appended_self` | nothing separates a store from itself: a transition that changes nothing appends no row and marks no study terminal. |
-
-Persistence qualifications are recorded in
-[`docs/deviations.md`](docs/deviations.md#postgresql-persistence).
-
-#### Persistence checks
-
-The constraints, triggers and shipped checks supporting the runtime's
-invariants are listed below. They do not establish the theory's modeling
-assumptions or the full `Store.Invariant`. Constraint names are those of
-the migrations; `check_*.sql` names the query under `sql/queries` that
-evaluates the predicate of `Savi.Runtime.Checks` on a persisted store,
-except `check_specification_digests_recorded.sql` and
-`check_evaluations_sound.sql`, which return the rows the predicate reads
-for `Savi.Store.checkSql` to evaluate it, the canonical encoding, the
-SHA-256 and the exact fold not being restated in SQL.
-
-| table | contract or check | enforcement or validation |
-|---|---|---|
-| studies | `evaluation_binds_spec` | `studies_pkey`; `evaluations_study_id_fkey` (an identity without a study row has no evaluation); the trigger `studies_forward_once` (identity, specification and digests never updated); `check_specification_digests_recorded.sql` with `Savi.Store.checkSql` |
-| studies | `terminal_absorbing` | `studies_forward_once` requires a deciding evaluation of the same study. `studies_terminal_evaluation_fkey` references `evaluations_study_id_id_key`. `check_evaluations_absorbing.sql` checks repetition. |
-| enrollments | Recorded arm and propensity used by the exogeneity theorems; exogeneity itself is a modeling assumption | `enrollments_pkey` (ordinal), `enrollments_study_id_unit_id_key`, `scores_study_id_unit_id_fkey` (no score row without its enrollment row), the trigger `enrollments_arm_propensity` (arm and propensity recorded together), `enrollments_ticket_check`; `check_enrollments_dense.sql`, `check_arms_from_tickets.sql`, `check_propensities_on_grid.sql` |
-| enrollments | Fixed propensity and adaptive floor | `enrollments_arm_propensity` enforces an integer numerator and positive integer denominator. `check_propensities_within_floor.sql` checks the exact fixed ticket count or the adaptive interval. |
-| enrollments | `selection_deterministic` | `enrollments_ticket_check`; `check_selection_recorded.sql` |
-| scores | `valuationFixed` checks the registered score digest; identity of the host function remains an assumption | `scores_study_id_unit_id_arm_key` (one value per unit and arm); the trigger `studies_forward_once` (`score_digest` bound to the study); `check_valuation_fixed.sql` |
-| scores | `scoresBounded`: nonnegative direct factors; clipped scores for other designs | the runtime's scoring transition; `check_scores_bounded.sql`; `scores_positive_denominator` enforces an integer numerator and positive integer denominator |
-| admissions | `acceptedPrefix_append` | `admissions_pkey` (position), `admissions_study_id_unit_id_key`, `admissions_study_id_unit_id_fkey`, `admissions_position_check`; `check_admissions_dense.sql`, `check_admissions_scored.sql`, `check_inputs_complete.sql` |
-| exclusions | `admit_excludes_disjoint` | the runtime's admission and exclusion transitions; `check_admitted_not_excluded.sql`. The separate unique keys do not enforce disjointness across tables. |
-| evaluations | `evaluationsSound`: prefix length and digest, evidence mean, and component wealth for constant grids | `check_evaluations_sound.sql` with `Savi.Store.checkSql`; the runtime refuses duplicate prefix lengths, while `evaluations_study_id_prefix_length_runtime_digest_key` permits different runtime digests at one length |
-| evaluation components | Component indices and rational encoding | `evaluation_components_pkey`, `evaluation_components_evaluation_id_fkey`, `evaluation_components_component_check`, the trigger `evaluation_components_positive_denominator`; the loader requires dense component indices |
-| evaluations and verdicts | `evaluationsDecided` requires complete verdicts on every row and recomputes decisions through the terminal prefix | `check_evaluations_decided.sql` verifies the terminal reference, the verdict names, and the specification’s decision. Later rows repeat the terminal decision. |
-| error budget charges | One charge per study; registration keeps the total within the account's bound | `error_budget_charges_study_id_key`, the account and study foreign keys. Registration locks the existing account under `READ COMMITTED` before reading charges and checking the bound. `check_budgets_distinct.sql` and `check_budgets_nonneg.sql` check account identities and bounds, not the total charges. |
-
-All six stored rational pairs require finite integer numerators and positive
-integer denominators. The writer checks each integer against the 32,768-group
-PostgreSQL limit before binding its query parameter.
-
-The triggers `<table>_append_only` refuse updates to the other nine tables,
-and `studies_forward_once` permits only the study's move from active to
-terminal while preserving its fixed fields. These triggers do not prevent
-deletion or truncation. The live tests `live_test` and `live_test_17`
-drive the runtime through the PostgreSQL store on
-PostgreSQL 18 and 17 against the in-memory runtime.
-The decision audit compares admission limits as `numeric`. When an audit
-calculation exceeds PostgreSQL’s numeric range, `checkSql` evaluates the
-exact Lean predicates in its original snapshot.
+All six stored rational pairs require integer numerators and positive integer
+denominators. The writer checks PostgreSQL’s numeric range before binding
+parameters. When a decision audit exceeds that range, `checkSql` uses the exact
+Lean predicates in the same snapshot. The update triggers preserve study fields
+and append-only rows. Deletion and truncation require separate access controls.
+[Schema](sql/migrations) · [Queries](sql/queries) · [Persistence qualifications](docs/deviations.md#postgresql-persistence)
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE).
+Copyright 2026 Bill Peterson. Licensed under Apache-2.0.
+[License](LICENSE) · [Notice](NOTICE)

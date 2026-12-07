@@ -5,7 +5,7 @@ import SaviDb
 /-!
 # The PostgreSQL store
 
-The persistence layer: the schema of the specification as the migrations
+The layer covers the persistence schema defined by the migrations
 under `sql/migrations`, one query per runtime operation and per run-checkable
 predicate under `sql/queries`, the checked types and query runners the
 generated library `SaviDb` derives from them, the codecs between the row

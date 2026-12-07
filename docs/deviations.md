@@ -1,8 +1,8 @@
 # Deviations
 
 Mathematical qualifications and operational limits of the library. The
-linked declarations give the precise statements; the
-[README](../README.md#theorem-inventory) inventories the public theorems.
+linked declarations give the precise statements. See the
+[complete public theorem inventory](theorems.md).
 
 ## Mathematics and modeling assumptions
 

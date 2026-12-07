@@ -5,3 +5,8 @@
 .bazelrc.user
 .bazelrc.local
 .DS_Store
+result
+result-*
+.direnv/
+.vscode/
+.idea/

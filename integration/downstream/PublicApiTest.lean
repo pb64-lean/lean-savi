@@ -9,6 +9,9 @@ theory applied.
 
 open Savi
 
+-- Importing the facade also supplies the PostgreSQL runtime instance.
+example : Runtime (Store.Postgres Rat) := inferInstance
+
 /-- Tickets drawn in order from a counter. -/
 abbrev Counter := StateT Nat Id
 

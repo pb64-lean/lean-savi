@@ -1,0 +1,44 @@
+name: pr
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Install elan and the pinned Lean toolchain
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          export ELAN_HOME="$HOME/.elan"
+          curl --fail --location --silent --show-error --retry 3 \
+            --output elan.tar.gz \
+            https://github.com/leanprover/elan/releases/download/v4.2.3/elan-x86_64-unknown-linux-gnu.tar.gz
+          echo 'df0b2b3a439961ffcbb3985214365ffe40f49bc871df04dff268c7d8e21ca8b2  elan.tar.gz' | sha256sum --check
+          tar -xzf elan.tar.gz
+          ./elan-init -y --no-modify-path --default-toolchain none
+          export PATH="$ELAN_HOME/bin:$PATH"
+          toolchain=$(cat "$GITHUB_WORKSPACE/lean-toolchain")
+          elan toolchain install "$toolchain"
+          elan run "$toolchain" lean --version
+          echo "ELAN_HOME=$ELAN_HOME" >> "$GITHUB_ENV"
+          echo "$ELAN_HOME/bin" >> "$GITHUB_PATH"
+
+      - name: Build and test Core, Spec, Theory and Runtime
+        run: |
+          bazel test --lockfile_mode=error \
+            //lean/Savi/Core/... //lean/Savi/Spec/... \
+            //lean/Savi/Theory/... //lean/Savi/Runtime/... \
+            //lean:core //lean:spec //lean:theory //lean:runtime \
+            //lean/Test:core_test //lean/Test:spec_test \
+            //lean/Test:core_axioms_test //lean/Test:spec_axioms_test \
+            //lean/Test:theory_axioms_test

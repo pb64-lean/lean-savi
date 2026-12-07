@@ -3,9 +3,9 @@
 lean-savi is a Lean 4 library built and tested with Bazel. Keep changes
 suitable for a public Apache-2.0 project: no machine-specific paths, private
 service references, credentials, or undocumented dependencies. The library
-knows nothing about any application domain, and no domain is assumed or
-named. Lean declarations define the library's mathematical and runtime
-contracts; `docs/deviations.md` records their qualifications and limits.
+in `lean/Savi` is domain-agnostic. Domain-specific example applications
+belong in `apps/`. Lean declarations define the library's mathematical and
+runtime contracts. `docs/deviations.md` records their qualifications and limits.
 
 ## Layout and dependency direction
 
@@ -24,6 +24,8 @@ contracts; `docs/deviations.md` records their qualifications and limits.
   checked queries the store generates its database library from.
 - `lean/Test/` holds cross-package tests and fixtures. Code used only by tests
   belongs there, never in a production target.
+- `apps/experiments` is an example HTTP application built on Runtime and Store.
+- `lean/Test/Experiments` holds the application's unit and live integration tests.
 - Each Lean source directory owns its `BUILD.bazel`. Parent packages depend on
   child targets instead of compiling a child's sources directly.
 
@@ -63,9 +65,9 @@ contracts; `docs/deviations.md` records their qualifications and limits.
 
 Bazel is the authoritative build and test system. The language server is
 the root target `//:lean_lsp` (`bazel run //:lean_lsp`), whose `deps` must
-name every library a buffer may import; the root `lakefile.lean` exists for
-editors that drive Lake instead, and release correctness never depends on
-Lake-only behavior.
+name every library a buffer may import. The root `lakefile.lean` supports
+editors and developer builds for Core, Spec, Theory and their tests.
+Release correctness stays independent of Lake-only behavior.
 
 Run these checks before handing off a change:
 
@@ -110,8 +112,9 @@ not commit Bazel output trees, `.lake/`, editor state or generated artifacts.
 ## Change discipline
 
 - Inspect the existing worktree and preserve unrelated changes.
-- Update tests, the README theorem inventory and `docs/deviations.md` with
-  behavior, API or statement changes.
+- Update tests, the full inventory in `docs/theorems.md`, the principal
+  theorem table in `README.md` and `docs/deviations.md` with behavior,
+  API or statement changes.
 - Keep production packages independent of test targets and fixtures.
 - Make cohesive checkpoint commits after the checks pass. Do not fold
   unrelated work into one commit, do not rewrite commits that are not yours,

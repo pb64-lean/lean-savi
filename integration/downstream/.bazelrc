@@ -1,3 +1,6 @@
+try-import %workspace%/.bazelrc.user
+try-import %workspace%/.bazelrc.local
+
 common --enable_bzlmod
 common --lockfile_mode=error
 common --repo_env=ELAN_TOOLCHAIN=leanprover/lean4:v4.31.0

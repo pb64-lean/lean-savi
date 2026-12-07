@@ -3,20 +3,55 @@ load("@rules_lean//lean:defs.bzl", "lean_assurance_test", "lean_library")
 package(default_visibility = ["//visibility:public"])
 
 lean_library(
+    name = "core",
+    srcs = ["Savi/Core.lean"],
+    strip_module_prefix = "lean",
+    deps = ["//lean/Savi/Core:core"],
+)
+
+lean_library(
+    name = "spec",
+    srcs = ["Savi/Spec.lean"],
+    strip_module_prefix = "lean",
+    deps = [":core", "//lean/Savi/Spec:spec"],
+)
+
+lean_library(
+    name = "runtime",
+    srcs = ["Savi/Runtime.lean"],
+    strip_module_prefix = "lean",
+    deps = [":spec", "//lean/Savi/Runtime:runtime"],
+)
+
+lean_library(
+    name = "store",
+    srcs = ["Savi/Store.lean"],
+    strip_module_prefix = "lean",
+    deps = [":runtime", "//lean/Savi/Store:store"],
+)
+
+lean_library(
+    name = "theory",
+    srcs = ["Savi/Theory.lean"],
+    strip_module_prefix = "lean",
+    deps = [":spec", "//lean/Savi/Theory:theory"],
+)
+
+lean_library(
     name = "savi",
     srcs = ["Savi.lean"],
     strip_module_prefix = "lean",
     deps = [
-        "//lean/Savi/Core:core",
-        "//lean/Savi/Runtime:runtime",
-        "//lean/Savi/Spec:spec",
-        "//lean/Savi/Store:store",
-        "//lean/Savi/Theory:theory",
+        ":core",
+        ":runtime",
+        ":spec",
+        ":store",
+        ":theory",
     ],
 )
 
 # The consolidated audit of the facade: every layer is audited here in exact
-# mode, with the theorems the specification names as the principal ones;
+# mode, with the principal theorems of the library listed below.
 # Mathlib and the libraries it depends on, pg-lean, lean-pgx, the generated
 # database library and the TLS stack beneath the PostgreSQL client are
 # pinned by the module and audited in their own repositories.

@@ -1,16 +1,16 @@
 load("@rules_lean//lean:defs.bzl", "lean_library", "lean_test")
 
-package(default_visibility = ["//visibility:public"])
+package(default_visibility = ["//visibility:private"])
 
 # Materializes the pinned Mathlib cache and checks that the module roots the
-# theory imports load next to the facade.
+# theory imports load through its public barrel.
 lean_test(
     name = "mathlib_cache_test",
     size = "small",
     srcs = ["MathlibCacheTest.lean"],
     strip_module_prefix = "lean",
     deps = [
-        "//lean:savi",
+        "//lean:theory",
         "@mathlib//:Mathlib",
     ],
 )
@@ -42,6 +42,11 @@ lean_library(
     testonly = True,
     srcs = ["Scripts.lean"],
     strip_module_prefix = "lean",
+    visibility = [
+        "//:__pkg__",
+        "//lean/Savi/Runtime:__pkg__",
+        "//lean/Savi/Store:__pkg__",
+    ],
     deps = ["//lean/Savi/Runtime:runtime"],
 )
 
@@ -57,6 +62,11 @@ lean_library(
         "AxiomCheckFixture.lean",
     ],
     strip_module_prefix = "lean",
+    visibility = [
+        "//:__pkg__",
+        "//lean/Savi/Runtime:__pkg__",
+        "//lean/Savi/Store:__pkg__",
+    ],
 )
 
 lean_test(

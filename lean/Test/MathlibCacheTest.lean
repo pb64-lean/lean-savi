@@ -1,10 +1,9 @@
-import Savi
+import Savi.Theory
 import Mathlib.Probability.Martingale.OptionalStopping
 import Mathlib.Probability.Moments.SubGaussian
 
 /-!
-Checks that the Mathlib module roots the theory imports were materialized from
-the official cache and elaborate next to the facade.
+Checks that the theory barrel and its two Mathlib module roots elaborate together.
 -/
 
 open MeasureTheory in

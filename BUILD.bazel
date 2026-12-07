@@ -10,6 +10,31 @@ exports_files([
 ])
 
 alias(
+    name = "core",
+    actual = "//lean:core",
+)
+
+alias(
+    name = "spec",
+    actual = "//lean:spec",
+)
+
+alias(
+    name = "runtime",
+    actual = "//lean:runtime",
+)
+
+alias(
+    name = "store",
+    actual = "//lean:store",
+)
+
+alias(
+    name = "theory",
+    actual = "//lean:theory",
+)
+
+alias(
     name = "savi",
     actual = "//lean:savi",
 )
@@ -25,7 +50,7 @@ lean_lsp_server(
     name = "lean_lsp",
     testonly = True,
     deps = [
-        "//apps/experiments:server",
+        "//apps/experiments:server_runtime",
         "//lean:savi",
         "//lean/Savi/Core:core",
         "//lean/Savi/Runtime:runtime",

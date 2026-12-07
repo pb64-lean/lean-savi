@@ -10,3 +10,13 @@ lean_test(
     srcs = ["PublicApiTest.lean"],
     deps = ["@lean-savi//:savi"],
 )
+
+lean_test(
+    name = "layer_api_test",
+    size = "small",
+    srcs = ["LayerApiTest.lean"],
+    deps = [
+        "@lean-savi//:runtime",
+        "@lean-savi//:theory",
+    ],
+)

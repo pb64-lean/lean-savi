@@ -43,7 +43,10 @@ lean_library(
     name = "server_runtime",
     srcs = ["Server.lean"],
     strip_module_prefix = "apps",
-    visibility = ["//lean/Test/Experiments:__pkg__"],
+    visibility = [
+        "//:__pkg__",
+        "//lean/Test/Experiments:__pkg__",
+    ],
     deps = [":http"],
 )
 
