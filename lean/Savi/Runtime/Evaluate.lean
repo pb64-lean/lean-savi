@@ -107,15 +107,72 @@ deriving DecidableEq, Repr
 /-- The cache entry of a stored evaluation. -/
 def Evaluation.cache (e : Evaluation) : Cache := ⟨e.prefixLength, e.prefixDigest, e.components⟩
 
+/-- Whether this entry covers the indicated initial segment with one component per rule. -/
+abbrev Cache.matches (c : Cache) (pre : List Input) (count : Nat) : Prop :=
+  c.prefixLength ≤ pre.length ∧ c.prefixDigest = digest (pre.take c.prefixLength) ∧
+    c.components.length = count
+
 /-- The component wealths after `pre` through a cache entry: continued from
 the entry when it claims a prefix of `pre` by length and digest with one
 component per rule, and rebuilt from scratch otherwise. -/
 def evaluateWith (c : Cache) (s : StudySpec) (rules : List (List Input → Rat)) (pre : List Input) :
     List Rat :=
-  if c.prefixLength ≤ pre.length ∧ c.prefixDigest = digest (pre.take c.prefixLength) ∧
-      c.components.length = rules.length then
+  if c.matches pre rules.length then
     foldFrom s rules c.components (pre.take c.prefixLength) (pre.drop c.prefixLength)
   else s.evaluate rules pre
+
+/-- Replays the registered grid's constant rules over the given inputs. -/
+def StudySpec.evaluateGrid (s : StudySpec) (pre : List Input) : List Rat :=
+  s.evaluate s.stakes.rules pre
+
+private def gridProducts (s : StudySpec) (pre : List Input) : List Rat :=
+  s.stakes.components.map fun stake => s.componentWealth stake pre
+
+/-- Replaying the registered grid equals computing one product per constant stake. -/
+@[csimp] private theorem evaluateGrid_eq_gridProducts : StudySpec.evaluateGrid = gridProducts := by
+  funext s pre
+  simp [StudySpec.evaluateGrid, StudySpec.evaluate, StakePolicy.rules, List.map_map,
+    Function.comp_def, StudySpec.componentWealthWith, componentWealthWith_const, gridProducts,
+    StudySpec.componentWealth]
+
+/-- Growth over the suffix under a constant rule depends only on the stake and suffix. -/
+private theorem continueWealth_const (s : StudySpec) (stake : Rat) (pre rest : List Input) :
+    continueWealth s (fun _ => stake) pre rest = s.componentWealth stake rest := by
+  induction rest generalizing pre with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [continueWealth, ih]
+    rfl
+
+private def foldGrid (s : StudySpec) (components : List Rat) (pre rest : List Input) : List Rat :=
+  foldFrom s s.stakes.rules components pre rest
+
+private def gridProductsFrom (s : StudySpec) (components : List Rat) (_pre rest : List Input) :
+    List Rat :=
+  List.zipWith (fun stake wealth => wealth * s.componentWealth stake rest) s.stakes.components components
+
+/-- Continuing the grid multiplies each stored wealth by its stake’s product over the suffix. -/
+@[csimp] private theorem foldGrid_eq_gridProductsFrom : foldGrid = gridProductsFrom := by
+  funext s components pre rest
+  simp only [foldGrid, foldFrom, StakePolicy.rules, List.zipWith_map_left, continueWealth_const,
+    gridProductsFrom]
+
+/-- Computes wealth from a matching cache entry or by replay. A constant grid uses its
+registered stakes directly. A predictable policy uses the supplied host rules. -/
+def StudySpec.wealthFrom (s : StudySpec) (rules : List (List Input → Rat))
+    (latest : Option Evaluation) (pre : List Input) : List Rat :=
+  match s.stakes with
+  | .constantGrid _ =>
+    match latest with
+    | some l =>
+      if l.cache.matches pre s.stakes.components.length then
+        foldGrid s l.components (pre.take l.prefixLength) (pre.drop l.prefixLength)
+      else s.evaluateGrid pre
+    | none => s.evaluateGrid pre
+  | .predictable _ _ =>
+    match latest with
+    | some l => evaluateWith l.cache s rules pre
+    | none => s.evaluate rules pre
 
 /-- A cache entry whose length is at most the prefix length, whose digest is
 the digest of the prefix of that length, and which has one component per

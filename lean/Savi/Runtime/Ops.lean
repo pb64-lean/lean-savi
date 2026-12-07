@@ -63,6 +63,26 @@ theorem Host.rules?_mem_bounds {Outcome : Type} {host : Host Outcome} {s : Study
       · contradiction
     · contradiction
 
+/-- With the rules resolved by the host, the specialized wealth computation agrees
+with cached continuation or full replay under those rules. -/
+theorem Host.wealthFrom_eq {Outcome : Type} {host : Host Outcome} {s : StudySpec}
+    {rules : List (List Input → Rat)} (h : host.rules? s = some rules)
+    (latest : Option Evaluation) (pre : List Input) :
+    s.wealthFrom rules latest pre = match latest with
+      | some l => evaluateWith l.cache s rules pre
+      | none => s.evaluate rules pre := by
+  cases hs : s.stakes with
+  | predictable => cases latest <;> simp only [StudySpec.wealthFrom, hs]
+  | constantGrid exponents =>
+    have hr : rules = s.stakes.rules := by simpa [Host.rules?, hs] using h.symm
+    subst rules
+    cases latest with
+    | none => simp only [StudySpec.wealthFrom, hs, StudySpec.evaluateGrid]
+    | some l =>
+      simp only [StudySpec.wealthFrom, hs, evaluateWith, StakePolicy.rules, List.length_map]
+      rw [← hs]
+      rfl
+
 /-- The refusals of the operations. -/
 inductive Error
   /-- The specification fails `StudySpec.validate` for the given reason. -/
@@ -111,8 +131,8 @@ deriving DecidableEq, Repr
 
 /-- The accepted prefix of a study with its component wealths under the
 rules, continued from the latest stored evaluation through `evaluateWith`
-and rebuilt when it does not match; read by `enroll` for the evidence that
-sets a propensity, and by `evaluate`. -/
+and rebuilt when it does not match. `Host.wealthFrom_eq` identifies its
+components with those used at evaluation and adaptive enrollment. -/
 def prefixWealth (st : Store) (s : Study) (rules : List (List Input → Rat)) :
     List Input × List Rat :=
   let pre := inputs st s
@@ -182,7 +202,10 @@ def assignment (host : Host Outcome) (st : Store) (s : Study) (ticket : Ticket) 
     match host.rules? s.specification with
     | none => .error .stakeRuleMismatch
     | some rules =>
-      let p := propensity s.specification (evidenceOf (prefixWealth st s rules).2)
+      let ev := match s.specification.allocation with
+        | some (.fixed _) => 1
+        | _ => evidenceOf (s.specification.wealthFrom rules (st.latestEvaluation s.id) (inputs st s))
+      let p := propensity s.specification ev
       .ok (some (armOf p ticket), some p)
   else .ok (none, none)
 
@@ -272,7 +295,9 @@ selected, and its enrollment and score rows must yield its input
 enrollment's arm and propensity), refused otherwise as `scoresIncomplete`;
 then a baseline-scope exclusion under `paired` is appended and reported;
 otherwise the unit is admitted at the next position. Admission continues
-after a terminal decision. -/
+after a terminal decision. Admitting in outcome-completion order rather than
+enrollment order can break `AssignmentExogenous` under arm-dependent latency
+or attrition. -/
 def admit (host : Host Outcome) (id : StudyId) (unit : UnitId) (st : Store) :
     Except Error (Option String × Store) :=
   match st.study id with
@@ -329,14 +354,16 @@ def evaluate (host : Host Outcome) (id : StudyId) (verdicts : List Verdict)
       if verdictsMatch s.specification.conditions verdicts = false then .error .verdictsMismatch
       else if (st.evaluation evalId).isSome then .error .duplicateEvaluation
       else
-        let pw := prefixWealth st s rules
-        let n := pw.1.length
+        let pre := inputs st s
+        let n := pre.length
         if (st.evaluations id).any (fun e => Decidable.decide (e.prefixLength = n)) then
           .error .alreadyEvaluated
         else
-          let ev := evidenceOf pw.2
+          let components := s.specification.wealthFrom rules (st.latestEvaluation s.id) pre
+          let prefixDigest := digest pre
+          let ev := evidenceOf components
           let decision := decisionOf st s n ev verdicts
-          let row : Evaluation := ⟨evalId, n, digest pw.1, pw.2, ev, verdicts, decision, runtimeDigest⟩
+          let row : Evaluation := ⟨evalId, n, prefixDigest, components, ev, verdicts, decision, runtimeDigest⟩
           let st₁ : Store := { st with evaluationRows := st.evaluationRows ++ [(id, row)] }
           if s.terminalEvaluation = none ∧ decision ≠ .continue then
             .ok (row, st₁.markTerminal id evalId)
@@ -346,7 +373,7 @@ def evaluate (host : Host Outcome) (id : StudyId) (verdicts : List Verdict)
 when its length and digest are those of the current accepted prefix;
 otherwise an evaluation of the current accepted prefix rebuilt by replay,
 with the given identity, its components continued from the latest stored
-evaluation through `continueFrom` or rebuilt from scratch, the latest
+evaluation by `StudySpec.wealthFrom` or rebuilt from scratch, the latest
 verdicts, and the terminal decision when the study is terminal and `continue`
 otherwise. A rebuilt evaluation is not stored, so its identity names no
 stored row: it decides nothing without the host's verdicts. -/
@@ -359,21 +386,22 @@ def resume (host : Host Outcome) (id : StudyId) (evalId : EvaluationId) (st : St
     | none => .error .stakeRuleMismatch
     | some rules =>
       let pre := inputs st s
+      let prefixDigest := digest pre
       let terminal : Decision :=
         match s.terminalEvaluation.bind st.evaluation with
         | some t => t.decision
         | none => .continue
       match st.latestEvaluation id with
       | some l =>
-        if l.prefixLength = pre.length ∧ l.prefixDigest = digest pre then .ok l
+        if l.prefixLength = pre.length ∧ l.prefixDigest = prefixDigest then .ok l
         else
-          let components :=
-            continueFrom s.specification rules l (pre.take l.prefixLength) (pre.drop l.prefixLength)
-          .ok ⟨evalId, pre.length, digest pre, components, evidenceOf components, l.verdicts,
+          let cache := if l.prefixLength < pre.length then some l else none
+          let components := s.specification.wealthFrom rules cache pre
+          .ok ⟨evalId, pre.length, prefixDigest, components, evidenceOf components, l.verdicts,
             terminal, runtimeDigest⟩
       | none =>
-        let components := s.specification.evaluate rules pre
-        .ok ⟨evalId, pre.length, digest pre, components, evidenceOf components, [], terminal,
+        let components := s.specification.wealthFrom rules none pre
+        .ok ⟨evalId, pre.length, prefixDigest, components, evidenceOf components, [], terminal,
           runtimeDigest⟩
 
 /-- Reads a study: its row with its enrollments, scores, admissions,

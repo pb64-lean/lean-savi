@@ -79,6 +79,21 @@ def numericTests : Check Unit := do
     (Codec.ratOfPair (Codec.ratToPair (6004799503160661 / 9007199254740992)).1
       (Codec.ratToPair (6004799503160661 / 9007199254740992)).2)
     (some (6004799503160661 / 9007199254740992))
+  let firstOversized := 10000 ^ Codec.maxNumericGroups
+  let withinLimit := Codec.numericOfNat (firstOversized - 1)
+  checkEq "numeric: largest integer weight" withinLimit.weight 32767
+  checkEq "numeric: largest wire text" (toString withinLimit).length 131072
+  check "numeric: 32768 groups fit" (checkNumericPair "scores" "value" withinLimit withinLimit).isOk
+  let eval : Evaluation := ⟨⟨"e"⟩, 0, Scripts.digest0, [], -(firstOversized : Rat), [],
+    .continue, Scripts.digest0⟩
+  check "numeric: oversized evidence identifies its column"
+    (match evaluationParams ⟨"s"⟩ eval with
+     | .error (.corrupt "evaluations" "evidence_numerator" _) => true
+     | _ => false)
+  check "numeric: oversized wealth denominator identifies its column"
+    (match componentParams eval 0 (mkRat 1 firstOversized) with
+     | .error (.corrupt "evaluation_components" "wealth_denominator" _) => true
+     | _ => false)
   checkEq "int64: round trip" (Codec.natOfInt64? (Int64.ofNat 9007199254740991))
     (some 9007199254740991)
   checkEq "int64: negative" (Codec.natOfInt64? (-1 : Int64)) none
@@ -149,6 +164,8 @@ def jsonTests : Check Unit := do
     ((Json.decodeRat (Lean.Json.mkObj [("num", .str "1"), ("den", .str "0")])).toOption.isNone)
   check "json: non-hex digest refused"
     ((Json.decodeDigest (.str (repeated 64 'z'))).toOption.isNone)
+  let ambiguous := Lean.Json.mkObj [("fixed", Json.encodeRat (1 / 2)), ("adaptive", Json.encodeRat (1 / 4))]
+  check "json: ambiguous allocation refused" (Json.decodeAllocation ambiguous).toOption.isNone
   check "json: missing field refused"
     ((Json.specOfText? "{\"design\": \"scored\"}").toOption.isNone)
   check "json: unknown design refused" ((Json.decodeDesign (.str "other")).toOption.isNone)

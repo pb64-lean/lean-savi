@@ -16,11 +16,16 @@ namespace Savi.Store.Codec
 
 /-! ### Naturals as base-10000 groups, PostgreSQL's numeric representation -/
 
-/-- The base-10000 groups of `n`, most significant first; `[]` for `0`. -/
-def groups (n : Nat) : List UInt16 :=
-  if n = 0 then [] else groups (n / 10000) ++ [UInt16.ofNat (n % 10000)]
+private def groupsAux (n : Nat) (suffix : List UInt16) : List UInt16 :=
+  if n = 0 then suffix else groupsAux (n / 10000) (UInt16.ofNat (n % 10000) :: suffix)
 termination_by n
 decreasing_by exact Nat.div_lt_self (by omega) (by decide)
+
+/-- The base-10000 groups of `n`, most significant first; `[]` for `0`. -/
+def groups (n : Nat) : List UInt16 := groupsAux n []
+
+/-- PostgreSQL permits up to 131,072 decimal digits before the decimal point. -/
+def maxNumericGroups : Nat := 32768
 
 /-- The value of groups read most significant first. -/
 def natOfGroups (l : List UInt16) : Nat := l.foldl (fun acc g => acc * 10000 + g.toNat) 0
@@ -30,32 +35,43 @@ theorem natOfGroups_append (l : List UInt16) (g : UInt16) :
     natOfGroups (l ++ [g]) = natOfGroups l * 10000 + g.toNat := by
   simp [natOfGroups, List.foldl_append]
 
-/-- The groups of a natural number read back as that number. -/
-theorem natOfGroups_groups (n : Nat) : natOfGroups (groups n) = n := by
-  induction n using Nat.strongRecOn with
+/-- Reading the groups of `n` followed by `suffix` folds the suffix starting at `n`. -/
+private theorem natOfGroups_aux (n : Nat) (suffix : List UInt16) :
+    natOfGroups (groupsAux n suffix) = suffix.foldl (fun acc g => acc * 10000 + g.toNat) n := by
+  induction n using Nat.strongRecOn generalizing suffix with
   | _ n ih =>
     by_cases h : n = 0
-    · subst h
-      rw [groups, if_pos rfl]
+    · subst n
+      rw [groupsAux, if_pos rfl]
       rfl
-    · rw [groups, if_neg h, natOfGroups_append, ih (n / 10000) (Nat.div_lt_self (by omega) (by decide)),
-        UInt16.toNat_ofNat_of_lt' (by show n % 10000 < 65536; omega)]
+    · rw [groupsAux, if_neg h, ih (n / 10000) (Nat.div_lt_self (by omega) (by decide)),
+        List.foldl_cons, UInt16.toNat_ofNat_of_lt' (by show n % 10000 < 65536; omega)]
+      congr 1
       omega
+
+/-- The groups of a natural number read back as that number. -/
+theorem natOfGroups_groups (n : Nat) : natOfGroups (groups n) = n := natOfGroups_aux n []
 
 /-- A positive natural number has at least one group. -/
 theorem length_groups_pos {n : Nat} (h : 0 < n) : 0 < (groups n).length := by
-  rw [groups, if_neg (by omega)]
-  simp
+  cases hg : groups n with
+  | nil =>
+    have hn := natOfGroups_groups n
+    rw [hg] at hn
+    exact False.elim (Nat.ne_of_gt h hn.symm)
+  | cons => simp
 
 /-- The numeric value of a natural number: its groups, weight one less than
 their count, no display scale. -/
 def numericOfNat (n : Nat) : Pg.PgNumeric :=
-  ⟨false, (groups n).toArray, ((groups n).length : Int) - 1, 0, none⟩
+  let ds := (groups n).toArray
+  ⟨false, ds, (ds.size : Int) - 1, 0, none⟩
 
 /-- The numeric value of an integer: the sign and the numeric value of its
 magnitude. -/
 def numericOfInt (i : Int) : Pg.PgNumeric :=
-  ⟨Decidable.decide (i < 0), (groups i.natAbs).toArray, ((groups i.natAbs).length : Int) - 1, 0, none⟩
+  let ds := (groups i.natAbs).toArray
+  ⟨Decidable.decide (i < 0), ds, (ds.size : Int) - 1, 0, none⟩
 
 /-- The integer a finite numeric value denotes, when it denotes one: the
 groups up to the weight read as a natural number, scaled by 10000 for every
@@ -87,12 +103,13 @@ theorem intOfNumeric_mk (n : Nat) (neg : Bool) :
     List.take_length, List.all_nil, Nat.sub_self, Nat.pow_zero, Nat.mul_one, natOfGroups_groups]
 
 /-- The numeric value of a natural number denotes that number. -/
-theorem intOfNumeric_numericOfNat (n : Nat) : intOfNumeric (numericOfNat n) = some (n : Int) :=
-  intOfNumeric_mk n false
+theorem intOfNumeric_numericOfNat (n : Nat) : intOfNumeric (numericOfNat n) = some (n : Int) := by
+  simpa [numericOfNat] using intOfNumeric_mk n false
 
 /-- The numeric value of an integer denotes that integer. -/
 theorem intOfNumeric_numericOfInt (i : Int) : intOfNumeric (numericOfInt i) = some i := by
   unfold numericOfInt
+  simp only [List.size_toArray]
   rw [intOfNumeric_mk]
   congr 1
   split

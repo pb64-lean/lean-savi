@@ -21,6 +21,7 @@ create table savi.evaluations (
   runtime_digest       bytea not null,           -- identity of the library build
   evaluated_at         timestamptz not null,
   constraint evaluations_pkey primary key (id),
+  constraint evaluations_study_id_id_key unique (study_id, id),
   constraint evaluations_study_id_prefix_length_runtime_digest_key
     unique (study_id, prefix_length, runtime_digest),
   constraint evaluations_study_id_fkey foreign key (study_id) references savi.studies (id),

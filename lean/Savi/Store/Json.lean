@@ -265,14 +265,13 @@ def encodeAllocation : Allocation → Json
   | .fixed c => Json.mkObj [("fixed", encodeRat c)]
   | .adaptive f => Json.mkObj [("adaptive", encodeRat f)]
 
-/-- An allocation from its encoding. -/
+/-- An allocation from an object containing exactly one of the allocation keys. -/
 def decodeAllocation (j : Json) : Except String Allocation :=
-  match j.getObjVal? "fixed" with
-  | .ok c => (decodeRat c).map .fixed
-  | .error _ =>
-    match j.getObjVal? "adaptive" with
-    | .ok f => (decodeRat f).map .adaptive
-    | .error _ => .error "an allocation was expected"
+  match j.getObjVal? "fixed", j.getObjVal? "adaptive" with
+  | .ok c, .error _ => (decodeRat c).map .fixed
+  | .error _, .ok f => (decodeRat f).map .adaptive
+  | .ok _, .ok _ => .error "an allocation cannot be both fixed and adaptive"
+  | .error _, .error _ => .error "an allocation was expected"
 
 /-- The encoding of an allocation decodes to it. -/
 theorem decodeAllocation_encodeAllocation (a : Allocation) :
@@ -281,8 +280,11 @@ theorem decodeAllocation_encodeAllocation (a : Allocation) :
   | fixed c =>
     have hf : (encodeAllocation (.fixed c)).getObjVal? "fixed" = .ok (encodeRat c) :=
       getObjVal?_mkObj (by decide : (["fixed"] : List String).Pairwise (· ≠ ·)) (by simp)
+    have ha : (encodeAllocation (.fixed c)).getObjVal? "adaptive" =
+        .error s!"property not found: {"adaptive"}" :=
+      getObjVal?_mkObj_absent (by simp)
     unfold decodeAllocation
-    simp only [hf, decodeRat_encodeRat, Except.map]
+    simp only [hf, ha, decodeRat_encodeRat, Except.map]
   | adaptive f =>
     have hf : (encodeAllocation (.adaptive f)).getObjVal? "fixed" =
         .error s!"property not found: {"fixed"}" :=

@@ -94,11 +94,13 @@ structure Store.Invariant (st : Store) : Prop where
   armsFromTickets : ∀ id, ∀ e ∈ st.enrollments id, ∀ a p,
     e.arm = some a → e.propensity = some p → a = armOf p e.ticket
   /-- Every recorded propensity of a registered study lies strictly between
-  `0` and `1` and, under an adaptive allocation with floor `f`, inside
-  `[f, 1 - f]`. -/
+  `0` and `1`. It lies inside `[f, 1 - f]` under an adaptive allocation
+  with floor `f` and equals the ticket-grid propensity under a fixed allocation. -/
   propensitiesRecorded : ∀ s ∈ st.studies, ∀ e ∈ st.enrollments s.id, ∀ p,
     e.propensity = some p →
-      0 < p ∧ p < 1 ∧ ∀ f, s.specification.allocation = some (.adaptive f) → f ≤ p ∧ p ≤ 1 - f
+      0 < p ∧ p < 1 ∧
+        (∀ f, s.specification.allocation = some (.adaptive f) → f ≤ p ∧ p ≤ 1 - f) ∧
+        (∀ c, s.specification.allocation = some (.fixed c) → p = propensity s.specification 1)
   /-- Every recorded propensity lies on the ticket grid: it is `k / 2^53` for
   a natural `k` with `0 < k < 2^53`, as `propensity` records it
   (`propensity_grid`), so that the fraction of tickets the recorded arm rule
@@ -168,12 +170,18 @@ structure Store.Invariant (st : Store) : Prop where
     ∃ t ∈ st.evaluations s.id, t.id = tid ∧ t.decision ≠ .continue ∧
       ∀ e ∈ st.evaluations s.id, (e.prefixLength < t.prefixLength → e.decision = .continue) ∧
         (t.prefixLength ≤ e.prefixLength → e.decision = t.decision)
-  /-- Every evaluation of a study without a terminal evaluation, and the
-  terminal evaluation itself, decides by the specification's decision
-  function on its prefix length, evidence and verdicts. -/
-  evaluationsDecided : ∀ s ∈ st.studies, ∀ e ∈ st.evaluations s.id,
-    (s.terminalEvaluation = none ∨ s.terminalEvaluation = some e.id) →
+  /-- Each evaluation names exactly the registered conditions. -/
+  evaluationsVerdicts : ∀ s ∈ st.studies, ∀ e ∈ st.evaluations s.id,
+    verdictsMatch s.specification.conditions e.verdicts = true
+  /-- Every decision through the terminal prefix, or throughout an active
+  study, is the specification's decision on the recorded evidence and verdicts.
+  A terminal pointer names a non-continuing evaluation of the same study. -/
+  evaluationsDecided : ∀ s ∈ st.studies, match s.terminalEvaluation with
+    | none => ∀ e ∈ st.evaluations s.id,
       e.decision = s.specification.decide e.prefixLength e.evidence e.verdicts
+    | some tid => ∃ t ∈ st.evaluations s.id, t.id = tid ∧ t.decision ≠ .continue ∧
+      ∀ e ∈ st.evaluations s.id, e.prefixLength ≤ t.prefixLength →
+        e.decision = s.specification.decide e.prefixLength e.evidence e.verdicts
   /-- Error budget account identities are distinct. -/
   budgetsDistinct : (st.errorBudgets.map ErrorBudget.id).Nodup
   /-- Every error budget account has a nonnegative bound. -/
@@ -233,6 +241,7 @@ theorem Store.Invariant.initial (budgets : List ErrorBudget)
       evaluationsRuntime := fun _ e he => absurd he (nomem e)
       active := fun s hs => absurd hs (nomem s)
       terminal := fun s hs => absurd hs (nomem s)
+      evaluationsVerdicts := fun s hs => absurd hs (nomem s)
       evaluationsDecided := fun s hs => absurd hs (nomem s)
       budgetsDistinct := hd
       budgetsNonneg := hn
@@ -404,7 +413,7 @@ theorem prefixWealth_eq_evaluate {st : Store} (hst : st.Invariant) {s : Study} (
 /-- Under the invariant, for a registered study with a constant grid, the
 components of the evaluation `resume` returns are the component wealths of
 the accepted prefix under the grid's rules: whether the stored row is
-returned, continued through `continueFrom`, or rebuilt from scratch. -/
+returned, continued from its cached components, or rebuilt from scratch. -/
 theorem resume_components_eq {Outcome : Type} {host : Host Outcome} {st : Store}
     (hst : st.Invariant) {s : Study} (hs : s ∈ st.studies) {exponents : List Nat}
     (hex : s.specification.stakes = .constantGrid exponents) {evalId : EvaluationId}
@@ -428,11 +437,12 @@ theorem resume_components_eq {Outcome : Type} {host : Host Outcome} {st : Store}
       cases h
       rw [hc, hmatch.1, List.take_length]
     · cases h
-      show continueFrom _ _ _ _ _ = _
-      rw [(resume_eq _ _ _ _ _ (by rw [List.length_take, Nat.min_eq_left h1]) h2
-          (by rw [hc, StudySpec.length_evaluate])).2 hc, List.take_append_drop]
+      split
+      · rw [Host.wealthFrom_eq hr]
+        exact evaluateWith_eq_of_sound _ _ _ _ h1 h2 hc
+      · rw [Host.wealthFrom_eq hr]
   · cases h
-    rfl
+    rw [Host.wealthFrom_eq hr]
 
 /-- A store with the invariant passes `enrollmentsDense` for every study. -/
 theorem enrollmentsDense_of_invariant {st : Store} (hst : st.Invariant) (id : StudyId) :
@@ -499,14 +509,14 @@ theorem propensitiesWithinFloor_of_invariant {st : Store} (hst : st.Invariant) {
   cases hp : e.propensity with
   | none => rfl
   | some p =>
-    obtain ⟨h1, h2, hf⟩ := hst.propensitiesRecorded s hs e he p hp
+    obtain ⟨h1, h2, hf, hc⟩ := hst.propensitiesRecorded s hs e he p hp
     simp only [Bool.and_eq_true, decide_eq_true_eq]
     refine ⟨⟨h1, h2⟩, ?_⟩
     cases halloc : s.specification.allocation with
     | none => rfl
     | some a =>
       cases a with
-      | fixed _ => rfl
+      | fixed c => exact decide_eq_true (hc c halloc)
       | adaptive f => exact decide_eq_true (hf f halloc)
 
 /-- A store with the invariant passes `propensitiesOnGrid` for every study,
@@ -590,19 +600,56 @@ theorem specificationDigestsRecorded_of_invariant {st : Store} (hst : st.Invaria
     exact decide_eq_true (hst.specificationDigests s (Store.study_eq_some hs).1)
 
 /-- A store with the invariant passes `evaluationsDecided` for every
-registered study, by `Store.Invariant.evaluationsDecided`. -/
+registered study. -/
 theorem evaluationsDecided_of_invariant {st : Store} (hst : st.Invariant) {s : Study}
     (hs : s ∈ st.studies) : evaluationsDecided st s = true := by
   unfold evaluationsDecided
-  rw [List.all_eq_true]
-  intro e he
+  rw [Bool.and_eq_true]
+  refine ⟨List.all_eq_true.mpr (hst.evaluationsVerdicts s hs), ?_⟩
+  have hdec := hst.evaluationsDecided s hs
   cases ht : s.terminalEvaluation with
-  | none => exact decide_eq_true (hst.evaluationsDecided s hs e he (Or.inl ht))
+  | none =>
+    rw [ht] at hdec
+    exact List.all_eq_true.mpr fun e he => decide_eq_true (hdec e he)
   | some tid =>
-    simp only [Bool.or_eq_true, decide_eq_true_eq]
-    by_cases hid : tid = e.id
-    · exact Or.inr (hst.evaluationsDecided s hs e he (Or.inr (by rw [ht, hid])))
-    · exact Or.inl hid
+    rw [ht] at hdec
+    obtain ⟨t, htmem, htid, hne, hall⟩ := hdec
+    refine List.any_eq_true.mpr ⟨t, htmem, ?_⟩
+    rw [Bool.and_eq_true]
+    refine ⟨decide_eq_true ⟨htid, hne⟩, List.all_eq_true.mpr ?_⟩
+    intro e he
+    rw [Bool.or_eq_true, decide_eq_true_eq, decide_eq_true_eq]
+    exact Nat.lt_or_ge t.prefixLength e.prefixLength |>.imp_right (hall e he)
+
+/-- A recorded rejection in a registered study has an evaluation at which
+the specification rejects on the recorded evidence and a complete set of
+registered verdicts, including when the rejection repeats a terminal decision. -/
+theorem rejectNull_has_deciding_evaluation {st : Store} (hst : st.Invariant) {s : Study}
+    (hs : s ∈ st.studies) {e : Evaluation} (he : e ∈ st.evaluations s.id)
+    (hreject : e.decision = .rejectNull) :
+    ∃ t ∈ st.evaluations s.id, s.specification.decide t.prefixLength t.evidence t.verdicts =
+      .rejectNull ∧ verdictsMatch s.specification.conditions t.verdicts = true := by
+  have hdec := hst.evaluationsDecided s hs
+  cases hp : s.terminalEvaluation with
+  | none =>
+    rw [hp] at hdec
+    exact ⟨e, he, (hdec e he).symm.trans hreject, hst.evaluationsVerdicts s hs e he⟩
+  | some tid =>
+    rw [hp] at hdec
+    obtain ⟨t, ht, htid, _, hall⟩ := hdec
+    obtain ⟨u, hu, huid, _, hrepeats⟩ := hst.terminal s hs tid hp
+    have htu := (hst.evaluationIdsDistinct s.id t s.id u ((Store.mem_rowsOf _ _ _).mp ht)
+      ((Store.mem_rowsOf _ _ _).mp hu) (htid.trans huid.symm)).2
+    subst u
+    have hle : t.prefixLength ≤ e.prefixLength := by
+      apply Nat.le_of_not_lt
+      intro hlt
+      have hc := (hrepeats e he).1 hlt
+      rw [hreject] at hc
+      cases hc
+    have htdec := (hrepeats e he).2 hle
+    exact ⟨t, ht, (hall t ht (Nat.le_refl _)).symm.trans (htdec.symm.trans hreject),
+      hst.evaluationsVerdicts s hs t ht⟩
 
 /-- A store with the invariant passes `scoresBounded` for every registered
 study, by `Store.Invariant.scoresBounded`. -/
@@ -632,7 +679,6 @@ theorem evaluationsSound_of_invariant {st : Store} (hst : st.Invariant) {s : Stu
   cases hstakes : s.specification.stakes with
   | constantGrid exponents =>
     have hc := hst.evaluationsComponents s hs exponents hstakes e he
-    rw [hstakes] at hc
     exact decide_eq_true hc
   | predictable _ _ => rfl
 

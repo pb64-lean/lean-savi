@@ -82,6 +82,15 @@ def int32Of (table column : String) (n : Nat) : Except Error Int32 :=
   | some i => .ok i
   | none => .error (.corrupt table column "beyond 2^31")
 
+/-- Check the group counts of the numerator and denominator from `Codec.ratToPair`
+against PostgreSQL's limit before encoding the query parameters. -/
+def checkNumericPair (table field : String) (num den : Pg.PgNumeric) : Except Error Unit := do
+  let reason := s!"exceeds the numeric limit of {Codec.maxNumericGroups} base-10000 groups"
+  if num.digits.size > Codec.maxNumericGroups then
+    throw (.corrupt table (field ++ "_numerator") reason)
+  if den.digits.size > Codec.maxNumericGroups then
+    throw (.corrupt table (field ++ "_denominator") reason)
+
 /-- The parameters of `insert_study.sql` for a study row. -/
 def studyParams (s : Study) : InsertStudy.Params :=
   { id := s.id.value, specification := Json.specToText s.specification,
@@ -89,13 +98,16 @@ def studyParams (s : Study) : InsertStudy.Params :=
 
 /-- The parameters of `insert_charge.sql` for a charge row. -/
 def chargeParams (c : ErrorBudgetCharge) : InsertCharge.Params :=
+  let (num, den) := Codec.ratToPair c.alpha
   { accountId := c.account.value, studyId := c.study.value,
-    alphaNumerator := (Codec.ratToPair c.alpha).1, alphaDenominator := (Codec.ratToPair c.alpha).2 }
+    alphaNumerator := num, alphaDenominator := den }
 
 /-- The parameters of `insert_enrollment.sql` for an enrollment row. -/
 def enrollmentParams (id : StudyId) (e : Enrollment) : Except Error InsertEnrollment.Params := do
   let ordinal ← int64Of "enrollments" "ordinal" e.ordinal
   let pair := e.propensity.map Codec.ratToPair
+  if let some (num, den) := pair then
+    checkNumericPair "enrollments" "propensity" num den
   pure
     { studyId := id.value
       ordinal := ordinal
@@ -108,8 +120,9 @@ def enrollmentParams (id : StudyId) (e : Enrollment) : Except Error InsertEnroll
 
 /-- The parameters of `insert_score.sql` for a score row. -/
 def scoreParams (id : StudyId) (r : Score) : InsertScore.Params :=
+  let (num, den) := Codec.ratToPair r.value
   { studyId := id.value, unitId := r.unit.value, arm := r.arm.map Arm.toDb,
-    valueNumerator := (Codec.ratToPair r.value).1, valueDenominator := (Codec.ratToPair r.value).2,
+    valueNumerator := num, valueDenominator := den,
     clipped := r.clipped }
 
 /-- The parameters of `insert_admission.sql` for an admission row. -/
@@ -127,13 +140,15 @@ def exclusionParams (id : StudyId) (x : Exclusion) : InsertExclusion.Params :=
 /-- The parameters of `insert_evaluation.sql` for an evaluation row. -/
 def evaluationParams (id : StudyId) (e : Evaluation) : Except Error InsertEvaluation.Params := do
   let prefixLength ← int64Of "evaluations" "prefix_length" e.prefixLength
+  let (num, den) := Codec.ratToPair e.evidence
+  checkNumericPair "evaluations" "evidence" num den
   pure
     { id := e.id.value
       studyId := id.value
       prefixLength := prefixLength
       prefixDigest := e.prefixDigest.bytes
-      evidenceNumerator := (Codec.ratToPair e.evidence).1
-      evidenceDenominator := (Codec.ratToPair e.evidence).2
+      evidenceNumerator := num
+      evidenceDenominator := den
       decision := e.decision.toLabel
       runtimeDigest := e.runtimeDigest.bytes }
 
@@ -142,11 +157,13 @@ wealth. -/
 def componentParams (e : Evaluation) (index : Nat) (wealth : Rat) :
     Except Error InsertEvaluationComponent.Params := do
   let component ← int32Of "evaluation_components" "component" index
+  let (num, den) := Codec.ratToPair wealth
+  checkNumericPair "evaluation_components" "wealth" num den
   pure
     { evaluationId := e.id.value
       component := component
-      wealthNumerator := (Codec.ratToPair wealth).1
-      wealthDenominator := (Codec.ratToPair wealth).2 }
+      wealthNumerator := num
+      wealthDenominator := den }
 
 /-- The parameters of `insert_verdict.sql` for a verdict. -/
 def verdictParams (e : Evaluation) (v : Verdict) : InsertVerdict.Params :=
@@ -161,12 +178,16 @@ def write (conn : Session) (a : Appended) : DbM Unit := do
   for s in a.studies do
     let _ ← DbM.query (InsertStudy.run conn (studyParams s))
   for c in a.charges do
-    let _ ← DbM.query (InsertCharge.run conn (chargeParams c))
+    let params := chargeParams c
+    DbM.ofExcept (checkNumericPair "error_budget_charges" "alpha" params.alphaNumerator params.alphaDenominator)
+    let _ ← DbM.query (InsertCharge.run conn params)
   for (id, e) in a.enrollments do
     let params ← DbM.ofExcept (enrollmentParams id e)
     let _ ← DbM.query (InsertEnrollment.run conn params)
   for (id, r) in a.scores do
-    let _ ← DbM.query (InsertScore.run conn (scoreParams id r))
+    let params := scoreParams id r
+    DbM.ofExcept (checkNumericPair "scores" "value" params.valueNumerator params.valueDenominator)
+    let _ ← DbM.query (InsertScore.run conn params)
   for (id, ad) in a.admissions do
     let params ← DbM.ofExcept (admissionParams id ad)
     let _ ← DbM.query (InsertAdmission.run conn params)

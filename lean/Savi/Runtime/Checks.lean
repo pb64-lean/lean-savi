@@ -1,7 +1,7 @@
 import Savi.Spec.Assign
 import Savi.Runtime.Store
 import Savi.Runtime.Digest
-import Savi.Runtime.Evaluate
+import Savi.Runtime.Ops
 
 /-!
 # Run-checkable predicates
@@ -47,7 +47,8 @@ def armsFromTickets (st : Store) (id : StudyId) : Bool :=
     | _, _ => false
 
 /-- Every recorded propensity of a study lies strictly between `0` and `1`
-and, under an adaptive allocation with floor `f`, inside `[f, 1 - f]`.
+and equals the registered ticket-grid propensity under a fixed allocation.
+Under an adaptive allocation with floor `f`, it lies inside `[f, 1 - f]`.
 Evaluated by `sql/queries/check_propensities_within_floor.sql`. -/
 def propensitiesWithinFloor (st : Store) (s : Study) : Bool :=
   (st.enrollments s.id).all fun e =>
@@ -57,7 +58,8 @@ def propensitiesWithinFloor (st : Store) (s : Study) : Bool :=
       Decidable.decide (0 < p ∧ p < 1) &&
         match s.specification.allocation with
         | some (.adaptive f) => Decidable.decide (f ≤ p ∧ p ≤ 1 - f)
-        | _ => true
+        | some (.fixed _) => Decidable.decide (p = propensity s.specification 1)
+        | none => true
 
 /-- Every recorded propensity of a study lies on the ticket grid: it is
 `k / 2^53` for a natural `k` with `0 < k < 2^53`, so that the fraction of
@@ -124,7 +126,7 @@ def evaluationsSound (st : Store) (s : Study) : Bool :=
     (match s.specification.stakes with
       | .constantGrid _ =>
         Decidable.decide (e.components =
-          s.specification.evaluate s.specification.stakes.rules (pre.take e.prefixLength))
+          s.specification.evaluateGrid (pre.take e.prefixLength))
       | .predictable _ _ => true)
 
 /-- The study row an identity finds has as its `specification_digest` the
@@ -142,19 +144,20 @@ def specificationDigestsRecorded (st : Store) (id : StudyId) : Bool :=
   | some s => Decidable.decide (s.specificationDigest = specificationDigest s.specification)
   | none => (st.evaluations id).isEmpty
 
-/-- Every evaluation of a study without a terminal evaluation, and the
-terminal evaluation itself, decides by the specification's decision function
-on its prefix length, evidence and verdicts. The rows of a terminal study
-other than its terminal evaluation repeat its decision and are not held to
-the decision function. Evaluated by `sql/queries/check_evaluations_decided.sql`. -/
+/-- Each evaluation names exactly the registered conditions. Through the
+terminal prefix, or throughout an active study, its decision agrees with
+the specification. A terminal pointer must name a non-continuing evaluation
+of the same study. Evaluated by `sql/queries/check_evaluations_decided.sql`. -/
 def evaluationsDecided (st : Store) (s : Study) : Bool :=
-  (st.evaluations s.id).all fun e =>
+  let rows := st.evaluations s.id
+  let agrees := fun (e : Evaluation) =>
+    Decidable.decide (e.decision = s.specification.decide e.prefixLength e.evidence e.verdicts)
+  rows.all (fun e => verdictsMatch s.specification.conditions e.verdicts) &&
     match s.terminalEvaluation with
-    | none =>
-      Decidable.decide (e.decision = s.specification.decide e.prefixLength e.evidence e.verdicts)
-    | some tid =>
-      Decidable.decide (tid ≠ e.id) ||
-        Decidable.decide (e.decision = s.specification.decide e.prefixLength e.evidence e.verdicts)
+    | none => rows.all agrees
+    | some tid => rows.any fun t =>
+      Decidable.decide (t.id = tid ∧ t.decision ≠ .continue) &&
+        rows.all fun e => Decidable.decide (t.prefixLength < e.prefixLength) || agrees e
 
 /-- Every score row of a study is nonnegative under `direct` and, under every
 other design, is its own clip to the study's bound. Evaluated by

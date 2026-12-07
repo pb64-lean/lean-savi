@@ -429,6 +429,28 @@ def databaseSection (ctx : Ctx) (scored : Scored) : Async Unit := do
   expectSqlState ctx "database: infinite denominator"
     s!"insert into savi.scores (study_id, unit_id, arm, value_numerator, value_denominator, clipped) values ('{id}', 'raw1', null, 1, 'Infinity', false)"
     "23514"
+  expectSqlState ctx "database: fractional denominator"
+    s!"insert into savi.scores (study_id, unit_id, arm, value_numerator, value_denominator, clipped) values ('{id}', 'raw1', null, 1, 1.5, false)"
+    "23514"
+  for numerator in ["1.5", "'NaN'", "'Infinity'", "'-Infinity'"] do
+    expectSqlState ctx s!"database: invalid score numerator {numerator}"
+      s!"insert into savi.scores (study_id, unit_id, arm, value_numerator, value_denominator, clipped) values ('{id}', 'raw1', null, {numerator}, 1, false)"
+      "23514"
+  expectSqlState ctx "database: fractional propensity numerator"
+    s!"insert into savi.enrollments (study_id, ordinal, unit_id, ticket, selected, arm, propensity_numerator, propensity_denominator) values ('{id}', 100, 'raw2', 0, true, 'candidate', 1.5, 2)"
+    "23514"
+  expectSqlState ctx "database: fractional evidence numerator"
+    s!"insert into savi.evaluations (id, study_id, prefix_length, prefix_digest, evidence_numerator, evidence_denominator, decision, runtime_digest, evaluated_at) values (gen_random_uuid(), '{id}', 9, {zeros}, 1.5, 1, 'continue', {zeros}, now())"
+    "23514"
+  expectSqlState ctx "database: fractional component numerator"
+    s!"insert into savi.evaluation_components (evaluation_id, component, wealth_numerator, wealth_denominator) values ('{scored.out.e1.id.value}', 9, 1.5, 1)"
+    "23514"
+  expectSqlState ctx "database: fractional budget numerator"
+    "insert into savi.error_budgets (id, bound_numerator, bound_denominator) values ('fractional', 1.5, 1)"
+    "23514"
+  expectSqlState ctx "database: fractional charge numerator"
+    s!"insert into savi.error_budget_charges (account_id, study_id, alpha_numerator, alpha_denominator) values ('account', '{id}', 1.5, 1)"
+    "23514"
   expectSqlState ctx "database: arm without a propensity"
     s!"insert into savi.enrollments (study_id, ordinal, unit_id, ticket, selected, arm, propensity_numerator, propensity_denominator) values ('{id}', 100, 'raw2', 0, true, 'candidate', null, null)"
     "23514"
@@ -459,6 +481,24 @@ def databaseSection (ctx : Ctx) (scored : Scored) : Async Unit := do
   expectSqlState ctx "database: study registered terminal"
     s!"insert into savi.studies (id, specification, specification_digest, score_digest, status, terminal_evaluation, registered_at) values (gen_random_uuid(), '\{}', {zeros}, {zeros}, 'terminal', null, now())"
     "23514"
+  let ambiguous : StudyId := ⟨"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"⟩
+  let fixed := Json.specToText Scripts.pairedAllocationSpec
+  let adaptive := (Json.encodeAllocation (.adaptive (1 / 4))).compress
+  exec ctx "database: ambiguous allocation specification"
+    s!"insert into savi.studies (id, specification, specification_digest, score_digest, status, registered_at) values ('{ambiguous.value}', jsonb_set('{fixed}', array['allocation'], ('{fixed}'::jsonb -> 'allocation') || '{adaptive}'::jsonb), {zeros}, {zeros}, 'active', now())"
+  for audit in [check, checkSql] do
+    match ← (audit ctx.conn ambiguous).run with
+    | .error (.corrupt "studies" "specification" _) => pure ()
+    | other => fail ctx s!"database: expected ambiguous allocation refusal, got {repr other}"
+  if let some (active, continuing) ← pgOnly ctx "database: active study" (do
+      let active ← Runtime.register Scripts.scoredSpec
+      let e ← Runtime.evaluate active Scripts.holds
+      pure (active, e)) then
+    for (name, eid) in [("another study's terminal evaluation", scored.out.e2.id),
+        ("a continuing evaluation", continuing.id)] do
+      expectSqlState ctx s!"database: {name}"
+        s!"update savi.studies set status = 'terminal', terminal_evaluation = '{eid.value}' where id = '{active.value}'"
+        "23000"
   match ← (ctx.conn.withSession fun session => DbM.query (MarkTerminal.run session
       { id, terminalEvaluation := scored.out.e2.id.value })).run with
   | .ok result => assertEq ctx "database: mark_terminal a second time" result.tag "UPDATE 0"
@@ -495,6 +535,107 @@ def rawVerdicts (evaluation : String) (verdicts : List (String × Bool)) : Strin
   "insert into savi.verdicts (evaluation_id, condition, holds, inputs_digest) values " ++
     rawVerdictRows evaluation verdicts
 
+/-- An otherwise sound replay at a pre-terminal prefix cannot suppress a
+rejection or a veto. Every row must carry the registered verdicts, including
+rows that only repeat a terminal decision. -/
+def decisionAuditSection (ctx : Ctx) : Async Unit := do
+  for (name, verdicts) in [("suppressed rejection", Scripts.holds),
+      ("suppressed veto", Scripts.fails)] do
+    let some (id, replay) ← pgOnly ctx name (do
+        let id ← Runtime.register Scripts.scoredSpec
+        let _ ← Scripts.admitScored id "u1" 2
+        let _ ← Scripts.admitScored id "u2" 2
+        let replay ← Runtime.resume id
+        let _ ← Scripts.admitScored id "u3" 2
+        let _ ← Runtime.evaluate id Scripts.holds
+        pure (id, replay)) | continue
+    let e := { replay with verdicts }
+    match ← (transaction ctx.conn false fun session =>
+        write session ⟨[], [], [], [], [], [(id, e)], [], []⟩).run with
+    | .ok () =>
+      agree ctx s!"{name}: evidence" id (·.evaluationsSound) true
+      agree ctx s!"{name}: absorption" id (·.evaluationsAbsorbing) true
+      corrupted ctx name id (·.evaluationsDecided)
+    | .error err => fail ctx s!"{name}: inserting the replay failed with {repr err}"
+  if let some out ← pgOnly ctx "missing post-terminal verdict" (Scripts.scored (Postgres Rat)) then
+    exec ctx "remove the post-terminal verdict"
+      s!"delete from savi.verdicts where evaluation_id = '{out.e3.id.value}'"
+    corrupted ctx "missing post-terminal verdict" out.id (·.evaluationsDecided)
+
+/-- Fixed allocations round upward on the ticket grid and assign at least
+one ticket to each arm. Both audits compare the exact grid fraction even
+when the configured allocation differs from a grid point by less than the
+precision of a PostgreSQL decimal division. -/
+def fixedGridAuditSection (ctx : Ctx) : Async Unit := do
+  let space : Nat := 2 ^ 53
+  let epsilon : Rat := 1 / 10 ^ 80
+  let cases : List (String × Rat × Nat) := [
+    ("below one ticket", epsilon, 1),
+    ("just above one half", 1 / 2 + epsilon, 2 ^ 52 + 1),
+    ("one third", 1 / 3, (space + 2) / 3),
+    ("just below one", 1 - epsilon, space - 1)]
+  for (name, c, count) in cases do
+    let spec := { Scripts.pairedAllocationSpec with allocation := some (.fixed c) }
+    let some (id, e) ← pgOnly ctx name (do
+        let id ← Runtime.register spec
+        let e ← Runtime.enroll id (Scripts.unit "on-grid") Scripts.plain
+        pure (id, e)) | continue
+    assertEq ctx s!"fixed grid: {name}: propensity" e.propensity (some ((count : Rat) / space))
+    agree ctx s!"fixed grid: {name}" id (·.propensitiesWithinFloor) true
+    if count = 2 ^ 52 + 1 then
+      exec ctx "fixed grid: rounded downward"
+        (rawEnrollment id 1 "rounded-down" 0 true "'candidate'" "1" "2")
+      corrupted ctx "fixed grid: rounded downward" id (·.propensitiesWithinFloor)
+
+  if let some id ← fresh ctx "oversized audit products" Scripts.pairedAllocationSpec then
+    -- Both stored integers fit NUMERIC while multiplying either by 2^53 exceeds its range.
+    let num := "('1' || repeat('0', 131071))::numeric"
+    let den := "('4' || repeat('0', 131071))::numeric"
+    exec ctx "oversized audit products: record one quarter"
+      (rawEnrollment id 0 "large-quarter" 0 true "'candidate'" num den)
+    expectSqlState ctx "oversized audit products: PostgreSQL cross-product overflow"
+      s!"select propensity_numerator * 9007199254740992 from savi.enrollments where study_id = '{id.value}'"
+      "22003"
+    agree ctx "oversized audit products: on the ticket grid" id (·.propensitiesOnGrid) true
+    corrupted ctx "oversized audit products: fixed half recorded as one quarter" id
+      (·.propensitiesWithinFloor)
+
+/-- At a pre-terminal veto the row's own verdicts must reproduce the full
+loaded decision, including the names of its failing conditions. -/
+def vetoNamesAuditSection (ctx : Ctx) : Async Unit := do
+  let some (id, replay) ← pgOnly ctx "pre-terminal veto names" (do
+      let id ← Runtime.register Scripts.conditionsSpec
+      let _ ← Scripts.admitScored id "u1" 2
+      let _ ← Scripts.admitScored id "u2" 2
+      let replay ← Runtime.resume id
+      let _ ← Scripts.admitScored id "u3" 2
+      let _ ← Runtime.evaluate id Scripts.mixedVerdicts
+      pure (id, replay)) | return
+  let verdicts := Scripts.mixedVerdicts.map fun v =>
+    if v.name == "a2" then { v with holds := true } else v
+  let prior := { replay with decision := .vetoed ["a-2"], verdicts }
+  match ← (transaction ctx.conn false fun session =>
+      write session ⟨[], [], [], [], [], [(id, prior)], [], []⟩).run with
+  | .ok () =>
+    agree ctx "pre-terminal veto names: evidence" id (·.evaluationsSound) true
+    corrupted ctx "pre-terminal veto with different failing names" id (·.evaluationsDecided)
+  | .error err => fail ctx s!"pre-terminal veto names: inserting the replay failed with {repr err}"
+
+/-- A UUID supplied in uppercase addresses the canonical row for writes,
+reads and both audit paths. -/
+def uppercaseSection (ctx : Ctx) : Async Unit := do
+  let some id ← pgOnly ctx "uppercase: register" (do
+      pgScript ctx [2 ^ 53 - 1, 2 ^ 53 - 1, 2 ^ 53 - 1]
+      Runtime.register Scripts.scoredSpec) | pure ()
+  let upper : StudyId := ⟨id.value.toUpper⟩
+  assert ctx "uppercase: the UUID spellings differ" (upper != id)
+  let some _ ← pgOnly ctx "uppercase: enroll" (Runtime.enroll upper (Scripts.unit "upper") Scripts.plain)
+    | pure ()
+  let some view ← pgOnly ctx "uppercase: read" (Runtime.read upper) | pure ()
+  assertEq ctx "uppercase: canonical row" view.study.id id
+  assertEq ctx "uppercase: the write persisted" (view.enrollments.map (·.unit)) [Scripts.unit "upper"]
+  agree ctx "uppercase audit" upper Report.all true
+
 /-- Stores corrupted by rows the runtime never writes: the shipped queries
 agree with the predicates and the corrupted predicate fails; and stores
 holding `vetoed` rows the runtime never writes, on which the queries agree
@@ -530,6 +671,10 @@ def corruptionSection (ctx : Ctx) (scored : Scored) : Async Unit := do
     exec ctx "corrupt: propensitiesWithinFloor"
       (rawEnrollment id 0 "x" 0 true "'candidate'" "1" "9007199254740992")
     corrupted ctx "propensitiesWithinFloor" id (·.propensitiesWithinFloor)
+  if let some id ← fresh ctx "fixed propensity" Scripts.pairedAllocationSpec then
+    exec ctx "corrupt: fixed propensity" (rawEnrollment id 0 "x" 0 true "'candidate'" "1" "4")
+    agree ctx "fixed propensity on the ticket grid" id (·.propensitiesOnGrid) true
+    corrupted ctx "fixed propensity differs from the registered half" id (·.propensitiesWithinFloor)
   if let some id ← fresh ctx "scoresBounded" Scripts.scoredSpec then
     let some _ ← pgOnly ctx "corrupt: scoresBounded: unit"
         (Runtime.enroll id (Scripts.unit "u1") Scripts.plain) | pure ()
@@ -632,6 +777,56 @@ def connect (config : Pg.ConnectConfig) (migrations : Array String) (tickets : I
   | .ok conn => pure ⟨conn, tickets, failures⟩
   | .error e => throw (IO.userError s!"attach: {repr e}")
 
+/-- Two registrations compete for an account with room for one charge.
+A third connection holds the account row until both registering backends
+are waiting for locks, so both would already have taken their snapshots
+under their session default of repeatable read. -/
+def concurrentBudgetSection (ctx : Ctx) (config : Pg.ConnectConfig) : Async Unit := do
+  let account : AccountId := ⟨"concurrent"⟩
+  let spec := { Scripts.budgetSpec with budgetAccount := some account }
+  match ← (createBudget ctx.conn ⟨account, spec.alpha⟩).run with
+  | .error e => fail ctx s!"concurrent budget: create failed with {repr e}"; return
+  | .ok () => pure ()
+  let first ← connect config #[] (← IO.mkRef ([], 2 ^ 40)) ctx.failures
+  let second ← connect config #[] (← IO.mkRef ([], 2 ^ 41)) ctx.failures
+  try
+    for writer in [first, second] do
+      exec writer "concurrent budget: session defaults"
+        "set default_transaction_isolation = 'repeatable read'; set application_name = 'savi-budget-test'"
+    let registrations ← (transaction ctx.conn false fun monitor => do
+      let _ ← DbM.query (LockBudget.run monitor { id := account.value })
+      let register := (Runtime.register spec : Postgres Rat StudyId)
+      let a ← Async.toIO (register.run (first.env Scripts.host))
+      let b ← Async.toIO (register.run (second.env Scripts.host))
+      let mut waiting := false
+      for _ in [:500] do
+        match ← monitor.raw.exec
+            "select 1 where 2 = (select count(distinct l.pid) from pg_locks l \
+             join pg_stat_activity a on a.pid = l.pid where not l.granted \
+             and a.datname = current_database() and a.application_name = 'savi-budget-test')" with
+        | .error e => throw (.transaction "observe locks" e)
+        | .ok tags => if tags == #["SELECT 1"] then
+            waiting := true
+            break
+        sleep 10
+      assert ctx "concurrent budget: both backends waited for the account lock" waiting
+      pure (a, b)).run
+    match registrations with
+    | .error e => fail ctx s!"concurrent budget: locking failed with {repr e}"
+    | .ok (a, b) =>
+      match ← await a, ← await b with
+      | .ok id, .error (.refused .budgetExceeded) | .error (.refused .budgetExceeded), .ok id =>
+        match ← (transaction ctx.conn true fun session => loadAccount session (some account)).run with
+        | .ok st =>
+          assertEq ctx "concurrent budget: only the successful study was charged"
+            (st.errorBudgetCharges.map (·.study)) [id]
+          assertEq ctx "concurrent budget: exact spend" (st.charged account) spec.alpha
+        | .error e => fail ctx s!"concurrent budget: load failed with {repr e}"
+      | x, y => fail ctx s!"concurrent budget: expected one registration and one refusal, got {repr x}, {repr y}"
+  finally
+    first.conn.close
+    second.conn.close
+
 /-- Overlapping operations share ownership from begin through cleanup.
 The first writer pauses after its insert; converting each competitor to a
 task runs its synchronous prefix, queuing its ownership request before the
@@ -719,10 +914,19 @@ def commitFailureSection (ctx : Ctx) : Async Unit := do
     assertEq ctx "commit failure: deferred foreign key" e.sqlState? (some "23503")
   | .error e => fail ctx s!"commit failure: unexpected failure {repr e}"
   | .ok () => fail ctx "commit failure: transaction succeeded"
+  let swallowed ← (transaction ctx.conn false fun session => do
+    let _ ← DbM.query (InsertErrorBudget.run session
+      (budgetParams ⟨⟨"commit-swallowed"⟩, 1⟩))
+    match ← session.raw.exec "select 1 / 0" with
+    | .error e => assertEq ctx "swallowed error: division by zero" e.sqlState? (some "22012")
+    | .ok _ => fail ctx "swallowed error: division by zero succeeded").run
+  match swallowed with
+  | .error (.transaction "commit" _) => pure ()
+  | other => fail ctx s!"swallowed error: expected a commit failure, got {repr other}"
   match ← (createBudget ctx.conn ⟨⟨"commit-recovered"⟩, 1⟩).run with
   | .ok () => pure ()
   | .error e => fail ctx s!"commit failure: later managed write failed with {repr e}"
-  for (name, present) in [("commit-failed", false), ("commit-recovered", true)] do
+  for (name, present) in [("commit-failed", false), ("commit-swallowed", false), ("commit-recovered", true)] do
     match ← (transaction ctx.conn true fun session =>
         DbM.query (SelectBudget.run session { id := name })).run with
     | .ok row => assertEq ctx s!"commit failure: persisted {name}" row.isSome present
@@ -745,6 +949,24 @@ def largeLimitsSection (ctx : Ctx) : Async Unit := do
     assertEq ctx s!"{name}: continues" e.decision .continue
     reports ctx name st id
 
+/-- A full-width numerator with every base-10000 group nonzero survives
+the managed write and read. The next integer is refused before insertion. -/
+def numericLimitSection (ctx : Ctx) : Async Unit := do
+  let firstOversized := 10000 ^ Codec.maxNumericGroups
+  let largest : ErrorBudget := ⟨⟨"numeric-limit"⟩, ((firstOversized - 1 : Nat) : Rat)⟩
+  let oversized : ErrorBudget := ⟨⟨"beyond-numeric-limit"⟩, (firstOversized : Rat)⟩
+  match ← (createBudget ctx.conn largest).run with
+  | .ok () => pure ()
+  | .error e => fail ctx s!"numeric limit: creating the full-width budget failed with {repr e}"
+  match ← (createBudget ctx.conn oversized).run with
+  | .error (.corrupt "error_budgets" "bound_numerator" _) => pure ()
+  | other => fail ctx s!"numeric limit: expected an oversized numerator refusal, got {repr other}"
+  match ← (transaction ctx.conn true loadBudgets).run with
+  | .ok budgets =>
+    assert ctx "numeric limit: all 32768 groups read back exactly" (budgets.contains largest)
+    assert ctx "numeric limit: oversized account absent" !(budgets.any (·.id == oversized.id))
+  | .error e => fail ctx s!"numeric limit: reading budgets failed with {repr e}"
+
 /-- The whole test. -/
 def run (options : Options) : Async UInt32 := do
   let config ← match Pg.ConnectConfig.parseUri options.url with
@@ -753,9 +975,14 @@ def run (options : Options) : Async UInt32 := do
   let failures ← IO.mkRef (#[] : Array String)
   let tickets ← IO.mkRef (([] : List Nat), 1)
   let ctx ← connect config options.migrations tickets failures
+  concurrentBudgetSection ctx config
   ownershipSection ctx
   commitFailureSection ctx
   largeLimitsSection ctx
+  uppercaseSection ctx
+  decisionAuditSection ctx
+  fixedGridAuditSection ctx
+  vetoNamesAuditSection ctx
   let scored ← scoredSection ctx
   designSections ctx
   conditionsSection ctx
@@ -769,6 +996,7 @@ def run (options : Options) : Async UInt32 := do
   if let some scored := scored then
     databaseSection ctx scored
     corruptionSection ctx scored
+  numericLimitSection ctx
   ctx.conn.close
   let fs ← failures.get
   if fs.isEmpty then

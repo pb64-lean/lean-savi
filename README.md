@@ -234,6 +234,7 @@ invariant the operations maintain. Every theorem is enumerated in
 | theorem | statement |
 |---|---|
 | `sha256_size` | pg-lean's `sha256` yields 32 bytes. |
+| `Host.wealthFrom_eq` | With the host’s resolved rules, the specialized wealth computation equals cached continuation or full replay. |
 | `Host.rules?_mem_bounds` | Every rule returned by `Host.rules?` takes values in `[0, 1]` on every input prefix, for both constant grids and predictable policies. |
 | `acceptedPrefix_append` | admitting at a position at least every position present appends to the accepted prefix. |
 | `mem_acceptedPrefix`, `length_acceptedPrefix` | the accepted prefix holds exactly the admissions, one entry each. |
@@ -251,12 +252,14 @@ invariant the operations maintain. Every theorem is enumerated in
 | `Store.mem_rowsOf`, `Store.rowsOf_append`, `Store.study_eq_some`, `Store.study_eq_none`, `Store.enrollment_eq_some`, `Store.enrollment_eq_none`, `Store.mem_scores`, `Store.latestEvaluation_mem`, `Store.excluded_eq_none`, `Store.excluded_eq_some`, `Store.admitted_eq_false`, `Store.evaluation_eq_some`, `Store.evaluation_eq_none`, `Store.budget_eq_some`, `Store.charged_append` | what the store accessors find and how they change when a row is appended. |
 | `find?_append_singleton_of_isSome`, `inputOf_append`, `scoresComplete_of_inputOf`, `scoresComplete_append`, `eq_of_nodup_map`, `find?_eq_some_of_nodup_map`, `length_filterMap_of_isSome` | the list facts beneath the accessors. |
 | `Store.Invariant.studiesDistinct`, `Store.Invariant.studiesValid`, `Store.Invariant.specificationDigests`, `Store.Invariant.scoreDigests`, `Store.Invariant.statusTerminal` | the study rows: distinct identities, valid specifications, the two digest columns, and terminal status exactly when a terminal evaluation is set. |
-| `Store.Invariant.enrollmentsRegistered`, `Store.Invariant.enrollmentsDense`, `Store.Invariant.unitsDistinct`, `Store.Invariant.selectionRecorded`, `Store.Invariant.armsWithPropensity`, `Store.Invariant.armsFromTickets`, `Store.Invariant.propensitiesRecorded`, `Store.Invariant.propensitiesOnGrid` | the enrollment rows: of registered studies, dense ordinals, distinct units, selection decided by the ticket, an arm exactly with a propensity, the arm decided by the propensity and ticket, propensities inside `(0, 1)` and the adaptive floor, and propensities on the ticket grid, `k / 2^53` with `0 < k < 2^53`. |
+| `Store.Invariant.enrollmentsRegistered`, `Store.Invariant.enrollmentsDense`, `Store.Invariant.unitsDistinct`, `Store.Invariant.selectionRecorded`, `Store.Invariant.armsWithPropensity`, `Store.Invariant.armsFromTickets`, `Store.Invariant.propensitiesRecorded`, `Store.Invariant.propensitiesOnGrid` | the enrollment rows: of registered studies, dense ordinals, distinct units, selection decided by the ticket, an arm exactly with a propensity, the arm decided by the propensity and ticket, propensities inside `(0, 1)` matching the fixed allocation or respecting the adaptive floor, and propensities on the ticket grid, `k / 2^53` with `0 < k < 2^53`. |
 | `Store.Invariant.scoresEnrolled`, `Store.Invariant.scoresDistinct`, `Store.Invariant.scoresBounded` | the score rows: of enrolled selected units, one per unit and arm, nonnegative under `direct` and clipped otherwise. |
 | `Store.Invariant.admissionsEnrolled`, `Store.Invariant.admissionsDense`, `Store.Invariant.admissionsDistinct`, `Store.Invariant.admissionsScored` | the admission rows: of enrolled selected units, dense positions, distinct units, complete scores yielding an input. |
 | `Store.Invariant.exclusionsEnrolled`, `Store.Invariant.exclusionsDistinct`, `Store.Invariant.admittedNotExcluded` | the exclusion rows: of enrolled units, one per unit, disjoint from the admissions. |
 | `Store.Invariant.evaluationsRegistered`, `Store.Invariant.evaluationIdsDistinct`, `Store.Invariant.evaluationsDistinct`, `Store.Invariant.evaluationsPrefix`, `Store.Invariant.evaluationsEvidence`, `Store.Invariant.evaluationsComponents`, `Store.Invariant.evaluationsRuntime` | the evaluation rows: of registered studies, distinct identities, one per prefix length, claiming a prefix of the current accepted prefix by length and digest, evidence the mean of the components, components the fold under a constant grid, the build digest. |
-| `Store.Invariant.active`, `Store.Invariant.terminal`, `Store.Invariant.evaluationsDecided` | the decisions: `continue` on an active study, the terminal evaluation absorbing every later one, and the decision function applied on every row of an active study and on the terminal row (checkable as `evaluationsDecided`). |
+| `Store.Invariant.active`, `Store.Invariant.terminal`, `Store.Invariant.evaluationsDecided` | the decisions: `continue` on an active study, the terminal evaluation absorbing every later one, and the decision function applied to every evaluation through the terminal prefix, or to every evaluation while active. |
+| `Store.Invariant.evaluationsVerdicts` | Every evaluation names each registered condition exactly once. |
+| `rejectNull_has_deciding_evaluation` | Under the invariant, every stored rejection has a witness in the same study whose evidence, prefix length and complete verdict set yield `rejectNull`. |
 | `Store.Invariant.budgetsDistinct`, `Store.Invariant.budgetsNonneg`, `Store.Invariant.chargesRegistered`, `Store.Invariant.chargesDistinct`, `Store.Invariant.chargesAccounts`, `Store.Invariant.chargesBounded` | the error budgets: distinct accounts with nonnegative bounds, each charge a registered study's `alpha` on its named account, one charge per study, every charge on an existing account, charges within the bound. |
 | `Store.Invariant.initial` | the store before any operation has them, given `budgetsDistinct` and `budgetsNonneg`. |
 | `Store.Invariant.step` | every store-changing operation preserves them. |
@@ -337,18 +340,22 @@ SHA-256 and the exact fold not being restated in SQL.
 | table | contract or check | enforcement or validation |
 |---|---|---|
 | studies | `evaluation_binds_spec` | `studies_pkey`; `evaluations_study_id_fkey` (an identity without a study row has no evaluation); the trigger `studies_forward_once` (identity, specification and digests never updated); `check_specification_digests_recorded.sql` with `Savi.Store.checkSql` |
-| studies | `terminal_absorbing` | the trigger `studies_forward_once` (status `active` to `terminal` once, with the terminal evaluation); `studies_terminal_evaluation_fkey`; `check_evaluations_absorbing.sql` |
+| studies | `terminal_absorbing` | `studies_forward_once` requires a deciding evaluation of the same study. `studies_terminal_evaluation_fkey` references `evaluations_study_id_id_key`. `check_evaluations_absorbing.sql` checks repetition. |
 | enrollments | Recorded arm and propensity used by the exogeneity theorems; exogeneity itself is a modeling assumption | `enrollments_pkey` (ordinal), `enrollments_study_id_unit_id_key`, `scores_study_id_unit_id_fkey` (no score row without its enrollment row), the trigger `enrollments_arm_propensity` (arm and propensity recorded together), `enrollments_ticket_check`; `check_enrollments_dense.sql`, `check_arms_from_tickets.sql`, `check_propensities_on_grid.sql` |
-| enrollments | `allocation_within_floor` | the trigger `enrollments_arm_propensity` (positive denominator); `check_propensities_within_floor.sql` |
+| enrollments | Fixed propensity and adaptive floor | `enrollments_arm_propensity` enforces an integer numerator and positive integer denominator. `check_propensities_within_floor.sql` checks the exact fixed ticket count or the adaptive interval. |
 | enrollments | `selection_deterministic` | `enrollments_ticket_check`; `check_selection_recorded.sql` |
 | scores | `valuationFixed` checks the registered score digest; identity of the host function remains an assumption | `scores_study_id_unit_id_arm_key` (one value per unit and arm); the trigger `studies_forward_once` (`score_digest` bound to the study); `check_valuation_fixed.sql` |
-| scores | `scoresBounded`: nonnegative direct factors; clipped scores for other designs | the runtime's scoring transition; `check_scores_bounded.sql`; the trigger `scores_positive_denominator` enforces a positive denominator |
+| scores | `scoresBounded`: nonnegative direct factors; clipped scores for other designs | the runtime's scoring transition; `check_scores_bounded.sql`; `scores_positive_denominator` enforces an integer numerator and positive integer denominator |
 | admissions | `acceptedPrefix_append` | `admissions_pkey` (position), `admissions_study_id_unit_id_key`, `admissions_study_id_unit_id_fkey`, `admissions_position_check`; `check_admissions_dense.sql`, `check_admissions_scored.sql`, `check_inputs_complete.sql` |
 | exclusions | `admit_excludes_disjoint` | the runtime's admission and exclusion transitions; `check_admitted_not_excluded.sql`. The separate unique keys do not enforce disjointness across tables. |
 | evaluations | `evaluationsSound`: prefix length and digest, evidence mean, and component wealth for constant grids | `check_evaluations_sound.sql` with `Savi.Store.checkSql`; the runtime refuses duplicate prefix lengths, while `evaluations_study_id_prefix_length_runtime_digest_key` permits different runtime digests at one length |
 | evaluation components | Component indices and rational encoding | `evaluation_components_pkey`, `evaluation_components_evaluation_id_fkey`, `evaluation_components_component_check`, the trigger `evaluation_components_positive_denominator`; the loader requires dense component indices |
-| verdicts | `evaluationsDecided`: each row's decision while active, and only the terminal row once terminal | the runtime's decision function; `check_evaluations_decided.sql`. Later rows repeat the terminal decision regardless of their verdicts. |
-| error budget charges | One charge per study; registration keeps the total within the account's bound | `error_budget_charges_study_id_key`, the account and study foreign keys; `register` refuses `budgetExceeded`. `check_budgets_distinct.sql` and `check_budgets_nonneg.sql` check account identities and bounds, not the total charges. |
+| evaluations and verdicts | `evaluationsDecided` requires complete verdicts on every row and recomputes decisions through the terminal prefix | `check_evaluations_decided.sql` verifies the terminal reference, the verdict names, and the specification’s decision. Later rows repeat the terminal decision. |
+| error budget charges | One charge per study; registration keeps the total within the account's bound | `error_budget_charges_study_id_key`, the account and study foreign keys. Registration locks the existing account under `READ COMMITTED` before reading charges and checking the bound. `check_budgets_distinct.sql` and `check_budgets_nonneg.sql` check account identities and bounds, not the total charges. |
+
+All six stored rational pairs require finite integer numerators and positive
+integer denominators. The writer checks each integer against the 32,768-group
+PostgreSQL limit before binding its query parameter.
 
 The triggers `<table>_append_only` refuse updates to the other nine tables,
 and `studies_forward_once` permits only the study's move from active to
@@ -356,9 +363,9 @@ terminal while preserving its fixed fields. These triggers do not prevent
 deletion or truncation. The live tests `live_test` and `live_test_17`
 drive the runtime through the PostgreSQL store on
 PostgreSQL 18 and 17 against the in-memory runtime.
-The decision audit compares the specification's admission limits as
-`numeric`, so a valid JSON limit above the `bigint` range does not overflow
-the query.
+The decision audit compares admission limits as `numeric`. When an audit
+calculation exceeds PostgreSQL’s numeric range, `checkSql` evaluates the
+exact Lean predicates in its original snapshot.
 
 ## License
 

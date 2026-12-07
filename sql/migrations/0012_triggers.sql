@@ -1,6 +1,6 @@
 -- Rules the generator does not model as check constraints are enforced by
--- row triggers instead: positive
--- denominators (`check (x_denominator > 0)`; the generator models no numeric
+-- row triggers instead: finite integer numerators
+-- and positive integer denominators (the generator models no numeric
 -- comparison), the coupling of arm and propensity in enrollments (`check
 -- ((arm is null) = (propensity_numerator is null))`; the generator models no
 -- Boolean equality of null tests), and the write discipline of the schema
@@ -8,57 +8,66 @@
 -- moves forward once). PostgreSQL enforces each rule on every insert and
 -- update whatever client writes the row.
 
--- A denominator is positive and finite; every `*_denominator` column of the
--- schema stores the denominator of an exact rational. `NaN` and `Infinity`
--- are refused as well: `check (x_denominator > 0)`
--- admits both, since PostgreSQL orders them above every number, and
--- neither is the denominator of a rational.
+-- Rational columns store finite integers. The denominator is strictly positive.
+create function savi.require_integer(value numeric, column_name text) returns void
+language plpgsql immutable as $$
+begin
+  if value in ('NaN'::numeric, 'Infinity'::numeric, '-Infinity'::numeric)
+     or value <> trunc(value) then
+    raise exception '% must be a finite integer, got %', column_name, value
+      using errcode = 'check_violation';
+  end if;
+end;
+$$;
+
 create function savi.require_positive(value numeric, column_name text) returns void
 language plpgsql immutable as $$
 begin
-  if value <= 0 or value = 'NaN'::numeric or value = 'Infinity'::numeric then
+  perform savi.require_integer(value, column_name);
+  if value <= 0 then
     raise exception '% must be positive, got %', column_name, value
       using errcode = 'check_violation';
   end if;
 end;
 $$;
 
--- One trigger function for every denominator column: the column is named
--- by the trigger's argument and read through the row's jsonb form, which
--- carries numeric values exactly.
-create function savi.positive_denominator() returns trigger
+-- Each trigger supplies the numerator and denominator column names. The
+-- jsonb form of the row carries both numeric values exactly.
+create function savi.rational_columns() returns trigger
 language plpgsql as $$
+declare
+  row_values jsonb := to_jsonb(new);
 begin
-  perform savi.require_positive((to_jsonb(new) ->> tg_argv[0])::numeric, tg_argv[0]);
+  perform savi.require_integer((row_values ->> tg_argv[0])::numeric, tg_argv[0]);
+  perform savi.require_positive((row_values ->> tg_argv[1])::numeric, tg_argv[1]);
   return new;
 end;
 $$;
 
--- scores.value_denominator > 0: the stored value is an exact rational
--- (`betFactor_nonneg` on stored `direct` rows reads it).
+-- Stored scores are exact rationals (`betFactor_nonneg` on direct rows).
 create trigger scores_positive_denominator
   before insert or update on savi.scores
-  for each row execute function savi.positive_denominator('value_denominator');
+  for each row execute function savi.rational_columns('value_numerator', 'value_denominator');
 
--- evaluations.evidence_denominator > 0 (`evidence_append`, `anytime_typeI_le`).
+-- Stored evidence is an exact rational (`evidence_append`, `anytime_typeI_le`).
 create trigger evaluations_positive_denominator
   before insert or update on savi.evaluations
-  for each row execute function savi.positive_denominator('evidence_denominator');
+  for each row execute function savi.rational_columns('evidence_numerator', 'evidence_denominator');
 
--- evaluation_components.wealth_denominator > 0 (`componentWealth_append`).
+-- Stored component wealth is an exact rational (`componentWealth_append`).
 create trigger evaluation_components_positive_denominator
   before insert or update on savi.evaluation_components
-  for each row execute function savi.positive_denominator('wealth_denominator');
+  for each row execute function savi.rational_columns('wealth_numerator', 'wealth_denominator');
 
--- error_budgets.bound_denominator > 0 (`expected_falseRejections_le`).
+-- Stored account bounds are exact rationals (`expected_falseRejections_le`).
 create trigger error_budgets_positive_denominator
   before insert or update on savi.error_budgets
-  for each row execute function savi.positive_denominator('bound_denominator');
+  for each row execute function savi.rational_columns('bound_numerator', 'bound_denominator');
 
--- error_budget_charges.alpha_denominator > 0 (`expected_falseRejections_le`).
+-- Stored charges are exact rationals (`expected_falseRejections_le`).
 create trigger error_budget_charges_positive_denominator
   before insert or update on savi.error_budget_charges
-  for each row execute function savi.positive_denominator('alpha_denominator');
+  for each row execute function savi.rational_columns('alpha_numerator', 'alpha_denominator');
 
 -- enrollments: an arm is recorded exactly with a propensity, whose
 -- numerator and denominator are recorded together and whose denominator is
@@ -73,6 +82,7 @@ begin
       using errcode = 'check_violation';
   end if;
   if new.propensity_denominator is not null then
+    perform savi.require_integer(new.propensity_numerator, 'propensity_numerator');
     perform savi.require_positive(new.propensity_denominator, 'propensity_denominator');
   end if;
   return new;
@@ -139,6 +149,12 @@ begin
   if old.status <> 'active' or old.terminal_evaluation is not null
      or new.status <> 'terminal' or new.terminal_evaluation is null then
     raise exception 'the status of a study moves from active to terminal once'
+      using errcode = 'integrity_constraint_violation';
+  end if;
+  if not exists (select 1 from savi.evaluations
+                 where study_id = new.id and id = new.terminal_evaluation
+                   and decision <> 'continue') then
+    raise exception 'the terminal evaluation must decide this study'
       using errcode = 'integrity_constraint_violation';
   end if;
   return new;

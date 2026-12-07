@@ -662,6 +662,18 @@ def negativeTests : Check Unit := do
   check "negative: propensitiesWithinFloor"
     (!propensitiesWithinFloor
       { base with enrollmentRows := [(id, enrolled 0 0 true (some .candidate) (some 1))] } study)
+  let fixedSpec := { assignedSpec with allocation := some (.fixed (1 / 2)) }
+  let fixedStudy := Study.registered id fixedSpec
+  check "negative: fixed allocation one half recorded as one quarter"
+    (!propensitiesWithinFloor
+      { base with enrollmentRows := [(id, enrolled 0 0 true (some .candidate) (some (1 / 4)))] }
+      fixedStudy)
+  let thirdSpec := { assignedSpec with allocation := some (.fixed (1 / 3)) }
+  check "fixed allocation one third records the rounded ticket-grid propensity"
+    (propensitiesWithinFloor
+      { base with
+        enrollmentRows := [(id, enrolled 0 0 true (some .candidate) (some (propensity thirdSpec 1)))] }
+      (Study.registered id thirdSpec))
   check "negative: propensitiesOnGrid, propensity off the ticket grid"
     (!propensitiesOnGrid
       { base with
@@ -729,6 +741,26 @@ def negativeTests : Check Unit := do
   check "negative: evaluationsDecided, terminal row"
     (!evaluationsDecided
       { base with studies := [terminal], evaluationRows := [(id, evaluated 2 .exhausted [2, 2])] }
+      terminal)
+  check "negative: missing terminal evaluation"
+    (!evaluationsDecided base terminal)
+  check "negative: terminal evaluation belongs to another study"
+    (!evaluationsDecided { base with evaluationRows := [(⟨"other"⟩, evaluated 2 .rejectNull [2, 2])] }
+      terminal)
+  check "negative: terminal evaluation continues"
+    (!evaluationsDecided { base with evaluationRows := [(id, evaluated 2 .continue [1, 1])] }
+      terminal)
+  let terminalThree := { terminal with terminalEvaluation := some ⟨"e3"⟩ }
+  let last := evaluated 3 .exhausted [1, 1]
+  let suppressed := evaluated 2 .continue [2, 2]
+  check "negative: rejection suppressed before terminal evaluation"
+    (!evaluationsDecided { base with evaluationRows := [(id, suppressed), (id, last)] } terminalThree)
+  check "negative: veto suppressed before terminal evaluation"
+    (!evaluationsDecided { base with
+      evaluationRows := [(id, { suppressed with verdicts := fails }), (id, last)] } terminalThree)
+  check "negative: missing guardrail verdict after terminal evaluation"
+    (!evaluationsDecided { base with evaluationRows :=
+      [(id, evaluated 2 .rejectNull [2, 2]), (id, { last with verdicts := [], decision := .rejectNull })] }
       terminal)
   check "evaluationsDecided: rows repeating the terminal decision are excluded"
     (evaluationsDecided

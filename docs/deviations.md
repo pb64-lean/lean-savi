@@ -54,8 +54,9 @@ linked declarations give the precise statements; the
    measurability, grid and arm-rule hypotheses. `armsFromTickets` and
    `propensitiesOnGrid` check recorded arithmetic, not ticket independence
    or uniformity. Enrollment before scoring does not establish exogeneity
-   in admission order; it remains a modeling obligation on the host's
-   process. The host must also supply the score of the recorded arm's
+   in admission order. Arm-dependent latency or attrition can make admission
+   in outcome-completion order violate the assumption. The host must justify
+   exogeneity in admission order and supply the score of the recorded arm’s
    outcome. See [Theory/Tickets.lean](../lean/Savi/Theory/Tickets.lean).
 
 5. **Propensities are rounded to the ticket grid.** With `N = 2^53`,
@@ -63,6 +64,8 @@ linked declarations give the precise statements; the
    allocation `c` uses `ceil(c * N)` before clamping, so the result can be
    below `c` near `1`. For fixed allocations, `propensitiesOnGrid` checks
    the grid counts that give the two-sided floor `1 / N`.
+   `propensitiesWithinFloor` also checks that each recorded fixed propensity
+   equals the registered allocation’s rounded and clamped count divided by `N`.
    Adaptive allocation uses the nearest integer to
    `e / (1 + e) * N`, ties upward, clamped first to
    `[ceil(f * N), floor((1 - f) * N)]`. `allocation_within_floor` requires
@@ -165,9 +168,12 @@ linked declarations give the precise statements; the
     repeats the terminal decision. A veto cannot be reversed by later
     verdicts. `rejectNull_implies_verdicts` applies to a decision computed
     from that row's own evidence and verdicts, not a repeated decision.
-    `evaluationsDecided` checks every row while no terminal evaluation is
-    set; once one is set, it checks only that terminal row, including
-    neither earlier nor later rows. See
+    `evaluationsDecided` recomputes every decision through the terminal
+    prefix and requires the pointer to name a deciding row of the study.
+    It checks the verdict names against the registered conditions on every
+    row, including repetitions. Under the invariant,
+    `rejectNull_has_deciding_evaluation` gives a row whose complete set of
+    verdicts, prefix length and evidence yield the rejection. See
     [Runtime/Ops.lean](../lean/Savi/Runtime/Ops.lean) and
     [Runtime/Checks.lean](../lean/Savi/Runtime/Checks.lean).
 
@@ -208,8 +214,10 @@ linked declarations give the precise statements; the
     `check_evaluations_sound.sql` return data for Lean to check the
     canonical encoding, SHA-256 and exact wealth fold. `check` evaluates
     the Lean predicates on loaded rows; `checkSql` uses the queries.
-    Their agreement is exercised by live tests, not proved as a SQL
-    equivalence theorem. The loader validates stored specifications, which
+    SQL intermediate products can exceed the numeric range even when their
+    operands fit. On numeric overflow, `checkSql` rolls back to its savepoint
+    and evaluates the exact Lean report in the same read-only snapshot.
+    Live tests exercise agreement between these paths. The loader validates stored specifications, which
     supplies positive alpha and, for non-direct designs, a positive score
     bound. See [Store/Check.lean](../lean/Savi/Store/Check.lean)
     and [Store/Test/LiveRunner.lean](../lean/Savi/Store/Test/LiveRunner.lean).
@@ -228,7 +236,8 @@ linked declarations give the precise statements; the
 19. **Update triggers do not prevent deletion.** `<table>_append_only`
     rejects updates to every table except `studies`;
     `studies_forward_once` preserves a study's fixed fields and permits
-    only its move from active to terminal. These triggers do not cover
+    only its move from active to terminal with a deciding evaluation of the
+    same study. The composite foreign key keeps the terminal row in that study. These triggers do not cover
     `DELETE` or `TRUNCATE`. Foreign keys constrain references but do not
     make the database an immutable log. Likewise, uniqueness within
     admissions and exclusions does not make them disjoint; that is checked
@@ -248,14 +257,18 @@ linked declarations give the precise statements; the
     [Store/Postgres.lean](../lean/Savi/Store/Postgres.lean).
 
 21. **Persistence has representation limits.** Rational columns use exact
-    integer numerators and positive integer denominators; the decoder
-    rejects fractional or special numeric values. Counts stored in
+    integer numerators and positive integer denominators. Triggers enforce
+    integrality and finiteness at insertion. The writer rejects a numerator
+    or denominator exceeding 32,768 base-10,000 groups (131,072 decimal
+    digits) before binding it. Counts stored in
     `bigint` and `integer` columns have finite ranges despite Lean's
     unbounded `Nat`; the corresponding codec theorems require those
     range bounds. Admission limits in specification JSON are compared as
     `numeric`, without narrowing to `bigint`. Study and evaluation
-    identities must be UUIDs in PostgreSQL, and `jsonb` rejects NUL in
-    strings; in-memory values have neither restriction. The specification
+    identities must be UUIDs in PostgreSQL. The `studyOp` and `studyRead`
+    callbacks receive the UUID spelling of the loaded row, including when
+    the caller supplied uppercase text. Allocation JSON with both `fixed`
+    and `adaptive` keys fails decoding. PostgreSQL `jsonb` rejects NUL in strings. The specification
     JSON round trip is proved on `Lean.Json` trees; parsing, printing and
     the database text round trip are tested. See
     [Store/Codec.lean](../lean/Savi/Store/Codec.lean),
@@ -266,11 +279,14 @@ linked declarations give the precise statements; the
     raw connection once, use the managed `Conn`, and keep each `Session`
     inside its callback without reacquiring the same connection. Copies
     of `Conn` share an ownership permit held through commit or rollback.
-    Row locks serialize runtime writers to a study or budget account
-    across connections. `resume`, `read`, `check` and `checkSql` use
-    read-only repeatable-read snapshots. A failed commit is reported with
-    its outcome unknown; a rollback failure closes the connection and
-    replaces the primary error only when it was a transaction error.
+    Writers explicitly use read committed isolation. After a competing writer
+    releases the account or study row lock, subsequent queries see its commits.
+    `resume`, `read`, `check` and `checkSql` use read-only repeatable-read
+    snapshots. Success requires an active transaction
+    before commit, the single `COMMIT` tag, and an idle connection afterward.
+    A swallowed SQL error therefore yields a commit-stage error and rollback.
+    A transport failure during commit can leave its outcome unknown. A
+    rollback failure closes the connection and replaces the primary error only when it was a transaction error.
     See [Store/Basic.lean](../lean/Savi/Store/Basic.lean) and
     [Store/Postgres.lean](../lean/Savi/Store/Postgres.lean).
 

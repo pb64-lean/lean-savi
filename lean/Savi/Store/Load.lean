@@ -97,16 +97,26 @@ def chargeOf (account study : String) (num den : Pg.PgNumeric) : Except Error Er
   let alpha ← ratOf "error_budget_charges" "alpha" num den
   pure ⟨⟨account⟩, ⟨study⟩, alpha⟩
 
+/-- Groups the query rows by evaluation identity, retaining their order within each group. -/
+private def byEvaluation {α : Type} (key : α → String) (rows : Array α) :
+    Std.HashMap String (List α) :=
+  rows.foldr (init := {}) fun row groups =>
+    let id := key row
+    groups.insert id (row :: groups.getD id [])
+
+/-- Decodes the ordered component rows of a single evaluation. -/
+private def componentValues (rows : List SelectEvaluationComponents.Row) : Except Error (List Rat) := do
+  let indices ← rows.mapM fun c => natOf32 "evaluation_components" "component" c.val.component
+  unless indices == List.range rows.length do
+    throw (.corrupt "evaluation_components" "component" "not indexed 0, 1, ... in order")
+  rows.mapM fun c =>
+    ratOf "evaluation_components" "wealth" c.val.wealthNumerator c.val.wealthDenominator
+
 /-- The component wealths of an evaluation from its `evaluation_components`
 rows, which must be indexed `0, 1, ...` in row order. -/
 def componentsOf (evaluation : String) (rows : List SelectEvaluationComponents.Row) :
-    Except Error (List Rat) := do
-  let mine := rows.filter fun c => c.val.evaluationId == evaluation
-  let indices ← mine.mapM fun c => natOf32 "evaluation_components" "component" c.val.component
-  unless indices == List.range mine.length do
-    throw (.corrupt "evaluation_components" "component" "not indexed 0, 1, ... in order")
-  mine.mapM fun c =>
-    ratOf "evaluation_components" "wealth" c.val.wealthNumerator c.val.wealthDenominator
+    Except Error (List Rat) :=
+  componentValues (rows.filter fun c => c.val.evaluationId == evaluation)
 
 /-- A `verdicts` row. -/
 def verdictOfRow (r : SelectVerdicts.Row) : Except Error Verdict := do
@@ -125,20 +135,16 @@ def terminalFailingOf (terminal : Option EvaluationId) (rows : List SelectVerdic
   | none => pure []
   | some t => (verdictsOf t.value rows).map failingOf
 
-/-- An `evaluations` row with its components and verdicts. The decision is
-rebuilt from its label and the failing names of the deciding row's
-verdicts: the terminal evaluation's for a `vetoed` row of a terminal study
-other than the terminal evaluation, which repeats its decision, and the
-row's own otherwise. -/
-def evaluationOfRows (terminal : Option EvaluationId) (terminalFailing : List String)
+/-- Decodes an evaluation with the component and verdict rows belonging to it. -/
+private def evaluationOfGroup (terminal : Option EvaluationId) (terminalFailing : List String)
     (r : SelectEvaluations.Row) (components : List SelectEvaluationComponents.Row)
     (verdicts : List SelectVerdicts.Row) : Except Error Evaluation := do
   let prefixLength ← natOf "evaluations" "prefix_length" r.val.prefixLength
   let prefixDigest ← digestOf "evaluations" "prefix_digest" r.val.prefixDigest
   let runtimeDigest ← digestOf "evaluations" "runtime_digest" r.val.runtimeDigest
   let evidence ← ratOf "evaluations" "evidence" r.val.evidenceNumerator r.val.evidenceDenominator
-  let comps ← componentsOf r.val.id components
-  let vs ← verdictsOf r.val.id verdicts
+  let comps ← componentValues components
+  let vs ← verdicts.mapM verdictOfRow
   let failing :=
     match terminal with
     | some t =>
@@ -146,6 +152,18 @@ def evaluationOfRows (terminal : Option EvaluationId) (terminalFailing : List St
     | none => failingOf vs
   pure ⟨⟨r.val.id⟩, prefixLength, prefixDigest, comps, evidence, vs,
     Decision.ofLabel r.val.decision failing, runtimeDigest⟩
+
+/-- An `evaluations` row with its components and verdicts. The decision is
+rebuilt from its label and the failing names of the deciding row's
+verdicts: the terminal evaluation's for a `vetoed` row of a terminal study
+other than the terminal evaluation, which repeats its decision, and the
+row's own otherwise. -/
+def evaluationOfRows (terminal : Option EvaluationId) (terminalFailing : List String)
+    (r : SelectEvaluations.Row) (components : List SelectEvaluationComponents.Row)
+    (verdicts : List SelectVerdicts.Row) : Except Error Evaluation :=
+  evaluationOfGroup terminal terminalFailing r
+    (components.filter fun c => c.val.evaluationId == r.val.id)
+    (verdicts.filter fun v => v.val.evaluationId == r.val.id)
 
 /-- The rows of one study as a `Store`: its study row and its enrollments,
 scores, admissions, exclusions and evaluations, each paired with the
@@ -167,10 +185,14 @@ def loadStudy (conn : Session) (id : StudyId) : DbM (Option Store) := do
     let scoreRows ← DbM.ofExcept (scores.toList.mapM scoreOfRow)
     let admissionRows ← DbM.ofExcept (admissions.toList.mapM admissionOfRow)
     let exclusionRows := exclusions.toList.map exclusionOfRow
-    let terminalFailing ←
-      DbM.ofExcept (terminalFailingOf study.terminalEvaluation verdicts.toList)
+    let componentsById := byEvaluation (fun c => c.val.evaluationId) components
+    let verdictsById := byEvaluation (fun v => v.val.evaluationId) verdicts
+    let terminalFailing ← match study.terminalEvaluation with
+      | none => pure []
+      | some t => DbM.ofExcept (((verdictsById.getD t.value []).mapM verdictOfRow).map failingOf)
     let evaluationRows ← DbM.ofExcept (evaluations.toList.mapM fun r =>
-      evaluationOfRows study.terminalEvaluation terminalFailing r components.toList verdicts.toList)
+      evaluationOfGroup study.terminalEvaluation terminalFailing r
+        (componentsById.getD r.val.id []) (verdictsById.getD r.val.id []))
     pure (some { Store.initial [] with
       studies := [study],
       enrollmentRows := enrollmentRows.map (study.id, ·),

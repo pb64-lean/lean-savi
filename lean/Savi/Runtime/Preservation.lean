@@ -355,6 +355,14 @@ private theorem step_register {Outcome : Type} {host : Host Outcome} {id : Study
         · exact hst.terminal s hs
         · intro tid htid
           cases htid
+      evaluationsVerdicts := by
+        intro s hs
+        rcases (hmem s).mp hs with hs | rfl
+        · exact hst.evaluationsVerdicts s hs
+        · intro e he
+          have he' : e ∈ st.evaluations id := he
+          rw [hV] at he'
+          cases he'
       evaluationsDecided := by
         intro s hs
         rcases (hmem s).mp hs with hs | rfl
@@ -619,9 +627,11 @@ private theorem step_enroll {Outcome : Type} {host : Host Outcome} {id : StudyId
               cases hp
             · rw [h2] at hp
               cases hp
-              refine ⟨(propensity_pos_lt_one _ _).1, (propensity_pos_lt_one _ _).2, ?_⟩
-              intro f hf
-              exact allocation_within_floor (hst.studiesValid s hsmem) hf ev
+              refine ⟨(propensity_pos_lt_one _ _).1, (propensity_pos_lt_one _ _).2, ?_, ?_⟩
+              · intro f hf
+                exact allocation_within_floor (hst.studiesValid s hsmem) hf ev
+              · intro c hc
+                simp only [propensity, allocationIndex, hc]
         · rw [List.append_nil] at he'
           exact hst.propensitiesRecorded s' hs' e' he' p hp
       scoresEnrolled := by
@@ -717,6 +727,7 @@ private theorem step_enroll {Outcome : Type} {host : Host Outcome} {id : StudyId
       evaluationsRuntime := by rw [hst']; exact hst.evaluationsRuntime
       active := by rw [hst']; exact hst.active
       terminal := by rw [hst']; exact hst.terminal
+      evaluationsVerdicts := by rw [hst']; exact hst.evaluationsVerdicts
       evaluationsDecided := by rw [hst']; exact hst.evaluationsDecided
       budgetsDistinct := by rw [hst']; exact hst.budgetsDistinct
       budgetsNonneg := by rw [hst']; exact hst.budgetsNonneg
@@ -887,6 +898,7 @@ private theorem step_score {Outcome : Type} {host : Host Outcome} {id : StudyId}
       evaluationsRuntime := by rw [hst']; exact hst.evaluationsRuntime
       active := by rw [hst']; exact hst.active
       terminal := by rw [hst']; exact hst.terminal
+      evaluationsVerdicts := by rw [hst']; exact hst.evaluationsVerdicts
       evaluationsDecided := by rw [hst']; exact hst.evaluationsDecided
       budgetsDistinct := by rw [hst']; exact hst.budgetsDistinct
       budgetsNonneg := by rw [hst']; exact hst.budgetsNonneg
@@ -1019,6 +1031,7 @@ private theorem step_admit_exclusion {id : StudyId} {unit : UnitId} {rule : Stri
       evaluationsRuntime := by rw [hst']; exact hst.evaluationsRuntime
       active := by rw [hst']; exact hst.active
       terminal := by rw [hst']; exact hst.terminal
+      evaluationsVerdicts := by rw [hst']; exact hst.evaluationsVerdicts
       evaluationsDecided := by rw [hst']; exact hst.evaluationsDecided
       budgetsDistinct := by rw [hst']; exact hst.budgetsDistinct
       budgetsNonneg := by rw [hst']; exact hst.budgetsNonneg
@@ -1168,6 +1181,7 @@ private theorem step_admit_admission {id : StudyId} {unit : UnitId} {st st' : St
       evaluationsRuntime := by rw [hst']; exact hst.evaluationsRuntime
       active := by rw [hst']; exact hst.active
       terminal := by rw [hst']; exact hst.terminal
+      evaluationsVerdicts := by rw [hst']; exact hst.evaluationsVerdicts
       evaluationsDecided := by rw [hst']; exact hst.evaluationsDecided
       budgetsDistinct := by rw [hst']; exact hst.budgetsDistinct
       budgetsNonneg := by rw [hst']; exact hst.budgetsNonneg
@@ -1192,7 +1206,7 @@ private theorem evaluate_ok {Outcome : Type} {host : Host Outcome} {id : StudyId
     {verdicts : List Verdict} {evalId : EvaluationId} {ev : Evaluation} {st st' : Store}
     (h : st.evaluate host id verdicts evalId = .ok (ev, st')) :
     ∃ s rules, st.study id = some s ∧ host.rules? s.specification = some rules ∧
-      st.evaluation evalId = none ∧
+      verdictsMatch s.specification.conditions verdicts = true ∧ st.evaluation evalId = none ∧
       (∀ e ∈ st.evaluations id, e.prefixLength ≠ (inputs st s).length) ∧
       ev = ⟨evalId, (inputs st s).length, digest (inputs st s), (prefixWealth st s rules).2,
         evidenceOf (prefixWealth st s rules).2, verdicts,
@@ -1212,6 +1226,9 @@ private theorem evaluate_ok {Outcome : Type} {host : Host Outcome} {id : StudyId
   rename_i rules hrules
   split at h
   · cases h
+  rename_i hmatched
+  have hmatched' : verdictsMatch s.specification.conditions verdicts = true := by
+    simpa using hmatched
   split at h
   · cases h
   rename_i hnone
@@ -1221,14 +1238,17 @@ private theorem evaluate_ok {Outcome : Type} {host : Host Outcome} {id : StudyId
   rename_i hfresh
   have hfresh' : ∀ e ∈ st.evaluations id, e.prefixLength ≠ (inputs st s).length :=
     fun e he heq => hfresh (List.any_eq_true.mpr ⟨e, he, decide_eq_true heq⟩)
+  have hwealth : s.specification.wealthFrom rules (st.latestEvaluation s.id) (inputs st s) =
+      (prefixWealth st s rules).2 := Host.wealthFrom_eq hrules _ _
+  rw [hwealth] at h
   split at h
   · rename_i hterm
     cases h
-    exact ⟨s, rules, hs, hrules, Option.not_isSome_iff_eq_none.mp hnone, hfresh', rfl,
+    exact ⟨s, rules, hs, hrules, hmatched', Option.not_isSome_iff_eq_none.mp hnone, hfresh', rfl,
       Or.inr ⟨hterm, rfl⟩⟩
   · rename_i hterm
     cases h
-    exact ⟨s, rules, hs, hrules, Option.not_isSome_iff_eq_none.mp hnone, hfresh', rfl,
+    exact ⟨s, rules, hs, hrules, hmatched', Option.not_isSome_iff_eq_none.mp hnone, hfresh', rfl,
       Or.inl ⟨hterm, rfl⟩⟩
 
 /-- Evaluation preserves the invariant. -/
@@ -1236,7 +1256,7 @@ private theorem step_evaluate {Outcome : Type} {host : Host Outcome} {id : Study
     {verdicts : List Verdict} {evalId : EvaluationId} {ev : Evaluation} {st st' : Store}
     (hst : st.Invariant) (h : st.evaluate host id verdicts evalId = .ok (ev, st')) :
     st'.Invariant := by
-  obtain ⟨s, rules, hs, hrules, hnone, hfresh, hev, hcase⟩ := evaluate_ok h
+  obtain ⟨s, rules, hs, hrules, hmatched, hnone, hfresh, hev, hcase⟩ := evaluate_ok h
   obtain ⟨hsmem, hsid⟩ := Store.study_eq_some hs
   have hunique : ∀ s' ∈ st.studies, s'.id = id → s' = s := fun s' hs' hid =>
     hst.studiesDistinct s' hs' s hsmem (hid.trans hsid.symm)
@@ -1310,6 +1330,18 @@ private theorem step_evaluate {Outcome : Type} {host : Host Outcome} {id : Study
       ev.prefixDigest = digest ((inputs st s).take ev.prefixLength) := by
     rw [hlen, List.take_length]
     exact ⟨Nat.le_refl _, hdig⟩
+  have hvers : ∀ a ∈ st.studies,
+      ∀ e ∈ st.evaluations a.id ++ (if id = a.id then [ev] else []),
+        verdictsMatch a.specification.conditions e.verdicts = true := by
+    intro a ha e he
+    split at he
+    · rename_i hid
+      rcases mem_append_singleton.mp he with he | rfl
+      · exact hst.evaluationsVerdicts a ha e he
+      · rw [hunique a ha hid.symm, hev]
+        exact hmatched
+    · rw [List.append_nil] at he
+      exact hst.evaluationsVerdicts a ha e he
   rcases hcase with ⟨hA, hst'⟩ | ⟨hB, hst'⟩
   · -- no terminal decision on an active study: the study rows are unchanged
     have hV : ∀ id', st'.evaluations id' = st.evaluations id' ++ (if id = id' then [ev] else []) := by
@@ -1439,23 +1471,39 @@ private theorem step_evaluate {Outcome : Type} {host : Host Outcome} {id : Study
             intro e' he'
             rw [hV, if_neg hid, List.append_nil] at he'
             exact hall e' he'
+        evaluationsVerdicts := by
+          intro a ha
+          rw [hst'] at ha
+          rw [hV]
+          exact hvers a ha
         evaluationsDecided := by
-          intro s' hs' e' he' hcond
-          rw [hst'] at hs'
-          rw [hV s'.id] at he'
-          by_cases hid : id = s'.id
-          · rw [if_pos hid] at he'
-            rcases mem_append_singleton.mp he' with hl | rfl
-            · exact hst.evaluationsDecided s' hs' e' hl hcond
-            · have hss : s' = s := hunique s' hs' hid.symm
-              subst hss
-              rcases hcond with hnone' | hsome
-              · exact hdecActive hnone'
-              · exfalso
-                obtain ⟨t, ht, htid, _, _⟩ := hst.terminal _ hsmem _ hsome
-                exact hnoid _ t ((Store.mem_rowsOf _ _ _).mp ht) (htid.trans hevid)
-          · rw [if_neg hid, List.append_nil] at he'
-            exact hst.evaluationsDecided s' hs' e' he' hcond
+          intro a ha
+          rw [hst'] at ha
+          have hold := hst.evaluationsDecided a ha
+          rw [hV]
+          by_cases hid : id = a.id
+          · rw [if_pos hid]
+            have has : a = s := hunique a ha hid.symm
+            subst a
+            cases hptr : s.terminalEvaluation with
+            | none =>
+              rw [hptr] at hold
+              intro r hr
+              rcases mem_append_singleton.mp hr with hr | rfl
+              · exact hold r hr
+              · exact hdecActive hptr
+            | some tid =>
+              rw [hptr] at hold
+              obtain ⟨t, ht, htid, hne, hall⟩ := hold
+              refine ⟨t, List.mem_append_left _ ht, htid, hne, ?_⟩
+              intro r hr hle
+              rcases mem_append_singleton.mp hr with hr | rfl
+              · exact hall r hr hle
+              · have htlen := (hst.evaluationsPrefix s hsmem t ht).1
+                have htne := hfresh t (hsid ▸ ht)
+                omega
+          · rw [if_neg hid, List.append_nil]
+            exact hold
         budgetsDistinct := by rw [hst']; exact hst.budgetsDistinct
         budgetsNonneg := by rw [hst']; exact hst.budgetsNonneg
         chargesRegistered := by rw [hst']; exact hst.chargesRegistered
@@ -1655,27 +1703,32 @@ private theorem step_evaluate {Outcome : Type} {host : Host Outcome} {id : Study
             intro e' he'
             rw [hV, if_neg hne, List.append_nil] at he'
             exact hall e' he'
-        evaluationsDecided := by
-          intro s'' hs'' e' he' hcond
-          obtain ⟨a, ha, rfl⟩ := (hmem s'').mp hs''
-          rw [markTerminal_id] at he'
+        evaluationsVerdicts := by
+          intro s' hs' e he
+          obtain ⟨a, ha, rfl⟩ := (hmem _).mp hs'
+          rw [markTerminal_id, hV] at he
           rw [markTerminal_specification]
-          rw [hV a.id] at he'
+          exact hvers a ha e he
+        evaluationsDecided := by
+          intro s' hs'
+          obtain ⟨a, ha, rfl⟩ := (hmem _).mp hs'
           by_cases hid : a.id = id
-          · rw [if_pos hid] at hcond
-            rw [if_pos hid.symm] at he'
+          · rw [if_pos hid]
             have has : a = s := hunique a ha hid
-            subst has
-            rcases hcond with hnone' | hsome
-            · cases hnone'
-            · have hsome' : some evalId = some e'.id := hsome
-              have hid' : e'.id = evalId := (Option.some.inj hsome').symm
-              rcases mem_append_singleton.mp he' with hl | rfl
-              · exact absurd hid' (hnoid _ e' ((Store.mem_rowsOf _ _ _).mp hl))
-              · exact hdecActive hB.1
-          · rw [if_neg hid] at hcond
-            rw [if_neg (fun h => hid h.symm), List.append_nil] at he'
-            exact hst.evaluationsDecided a ha e' he' hcond
+            subst a
+            change ∃ t ∈ st'.evaluations s.id, t.id = evalId ∧ t.decision ≠ .continue ∧
+              ∀ r ∈ st'.evaluations s.id, r.prefixLength ≤ t.prefixLength →
+                r.decision = s.specification.decide r.prefixLength r.evidence r.verdicts
+            rw [hV, if_pos hid.symm]
+            refine ⟨ev, List.mem_append_right _ List.mem_cons_self, hevid, hB.2, ?_⟩
+            have hold := hst.evaluationsDecided s hsmem
+            rw [hB.1] at hold
+            intro r hr _
+            rcases mem_append_singleton.mp hr with hr | rfl
+            · exact hold r hr
+            · exact hdecActive hB.1
+          · rw [if_neg hid, hV, if_neg (Ne.symm hid), List.append_nil]
+            exact hst.evaluationsDecided a ha
         budgetsDistinct := by rw [hst']; exact hst.budgetsDistinct
         budgetsNonneg := by rw [hst']; exact hst.budgetsNonneg
         chargesRegistered := by
@@ -1727,7 +1780,7 @@ theorem specification_immutable {Outcome : Type} {host : Host Outcome} {st st' :
     · exact ⟨s, hs, rfl, rfl, rfl, rfl⟩
     · exact ⟨s, hs, rfl, rfl, rfl, rfl⟩
   | evaluate id _ evalId h =>
-    obtain ⟨_, _, _, _, _, _, _, ⟨_, rfl⟩ | ⟨_, rfl⟩⟩ := evaluate_ok h
+    obtain ⟨_, _, _, _, _, _, _, _, ⟨_, rfl⟩ | ⟨_, rfl⟩⟩ := evaluate_ok h
     · exact ⟨s, hs, rfl, rfl, rfl, rfl⟩
     · refine ⟨if s.id = id then { s with status := .terminal, terminalEvaluation := some evalId }
         else s, List.mem_map_of_mem hs, markTerminal_id id evalId s,
@@ -1762,7 +1815,7 @@ theorem terminal_set_once {Outcome : Type} {host : Host Outcome} {st st' : Store
     · exact ⟨s, hsmem, rfl, ht⟩
     · exact ⟨s, hsmem, rfl, ht⟩
   | evaluate id _ evalId h =>
-    obtain ⟨s₀, _, hs₀, _, _, _, _, ⟨_, rfl⟩ | ⟨hB, rfl⟩⟩ := evaluate_ok h
+    obtain ⟨s₀, _, hs₀, _, _, _, _, _, ⟨_, rfl⟩ | ⟨hB, rfl⟩⟩ := evaluate_ok h
     · exact ⟨s, hsmem, rfl, ht⟩
     · refine ⟨if s.id = id then { s with status := .terminal, terminalEvaluation := some evalId }
         else s, List.mem_map_of_mem hsmem, markTerminal_id id evalId s, ?_⟩
@@ -1798,7 +1851,7 @@ theorem enrollment_persists {Outcome : Type} {host : Host Outcome} {st st' : Sto
     · exact he
     · exact he
   | evaluate _ _ _ h =>
-    obtain ⟨_, _, _, _, _, _, _, ⟨_, rfl⟩ | ⟨_, rfl⟩⟩ := evaluate_ok h
+    obtain ⟨_, _, _, _, _, _, _, _, ⟨_, rfl⟩ | ⟨_, rfl⟩⟩ := evaluate_ok h
     · exact he
     · exact he
 
@@ -1837,7 +1890,7 @@ theorem acceptedPrefix_persists {Outcome : Type} {host : Host Outcome} {st st' :
       · rw [List.append_nil]
         exact List.prefix_rfl
   | evaluate _ _ _ h =>
-    obtain ⟨_, _, _, _, _, _, _, ⟨_, rfl⟩ | ⟨_, rfl⟩⟩ := evaluate_ok h
+    obtain ⟨_, _, _, _, _, _, _, _, ⟨_, rfl⟩ | ⟨_, rfl⟩⟩ := evaluate_ok h
     · exact List.prefix_rfl
     · exact List.prefix_rfl
 
@@ -1877,7 +1930,7 @@ theorem enrollmentsDense_preserved {Outcome : Type} {host : Host Outcome} {st st
     · exact hd
     · exact hd
   | evaluate _ _ _ h =>
-    obtain ⟨_, _, _, _, _, _, _, ⟨_, rfl⟩ | ⟨_, rfl⟩⟩ := evaluate_ok h
+    obtain ⟨_, _, _, _, _, _, _, _, ⟨_, rfl⟩ | ⟨_, rfl⟩⟩ := evaluate_ok h
     · exact hd
     · exact hd
 
@@ -1929,7 +1982,7 @@ theorem admissionsScored_preserved {Outcome : Type} {host : Host Outcome} {st st
       · rw [List.append_nil] at ha'
         exact hd a ha'
   | evaluate _ _ _ h =>
-    obtain ⟨_, _, _, _, _, _, _, ⟨_, rfl⟩ | ⟨_, rfl⟩⟩ := evaluate_ok h
+    obtain ⟨_, _, _, _, _, _, _, _, ⟨_, rfl⟩ | ⟨_, rfl⟩⟩ := evaluate_ok h
     · exact hd
     · exact hd
 
@@ -1967,7 +2020,7 @@ theorem valuationFixed_preserved {Outcome : Type} {host : Host Outcome} {st st' 
     · exact hd
     · exact hd
   | evaluate id _ evalId h =>
-    obtain ⟨_, _, _, _, _, _, _, ⟨_, rfl⟩ | ⟨_, rfl⟩⟩ := evaluate_ok h
+    obtain ⟨_, _, _, _, _, _, _, _, ⟨_, rfl⟩ | ⟨_, rfl⟩⟩ := evaluate_ok h
     · exact hd
     · show ((st.studies.map fun a : Study =>
           if a.id = id then { a with status := .terminal, terminalEvaluation := some evalId }

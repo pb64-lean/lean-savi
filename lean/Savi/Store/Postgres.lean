@@ -57,8 +57,11 @@ private def rollback (session : Session) : Std.Async.Async (Except Pg.Error Unit
 
 /-- Runs `body` with exclusive ownership of the connection from `begin`
 through `commit` or `rollback`. Reads use a read-only repeatable-read snapshot.
-A failed commit is returned with its outcome unknown. A rollback failure
-closes the connection and replaces only a primary transaction failure.
+Writers read committed rows after acquiring the account or study lock.
+An aborted transaction is rolled back even when its body returns success.
+Success requires the commit acknowledgement and an idle connection. A
+transport failure during commit leaves the outcome unknown. A rollback
+failure closes the connection and replaces only a primary transaction failure.
 The callback's session must not escape or reacquire the managed connection. -/
 def transaction {α : Type} (conn : Conn) (readOnly : Bool)
     (body : Session → DbM α) : DbM α :=
@@ -66,7 +69,8 @@ def transaction {α : Type} (conn : Conn) (readOnly : Bool)
     unless (← session.raw.quiescentTransactionStatus?) == some .idle do
       session.raw.close
       return .error (.transaction "begin" (.rejected (.rejectedInvalid "transaction requires an idle connection")))
-    let beginSql := if readOnly then "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY" else "BEGIN"
+    let beginSql := if readOnly then "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"
+      else "BEGIN ISOLATION LEVEL READ COMMITTED"
     match ← session.raw.exec beginSql with
     | .error e =>
       unless (← session.raw.quiescentTransactionStatus?) == some .idle do session.raw.close
@@ -77,13 +81,18 @@ def transaction {α : Type} (conn : Conn) (readOnly : Bool)
         throw e
       match result with
       | .ok a =>
+        unless (← session.raw.quiescentTransactionStatus?) == some .inTransaction do
+          let _ ← rollback session
+          return .error (.transaction "commit" (.rejected (.rejectedInvalid "body did not leave an active transaction")))
         match ← session.raw.exec "COMMIT" with
-        | .ok _ =>
-          if (← session.raw.quiescentTransactionStatus?) == some .idle then
-            pure (.ok a)
-          else
+        | .ok tags =>
+          if (← session.raw.quiescentTransactionStatus?) != some .idle then
             session.raw.close
             pure (.error (.transaction "commit" (.rejected (.rejectedInvalid "commit did not restore an idle connection"))))
+          else if tags != #["COMMIT"] then
+            pure (.error (.transaction "commit" (.rejected (.rejectedInvalid s!"unexpected commit response: {repr tags}"))))
+          else
+            pure (.ok a)
         | .error e =>
           let _ ← rollback session
           pure (.error (.transaction "commit" e))
@@ -96,16 +105,17 @@ def transaction {α : Type} (conn : Conn) (readOnly : Bool)
           | _ => pure (.error err)
 
 /-- Locks the study row, loads the study, runs the transition and writes
-what it appended, in one transaction; a refusal of the transition is
-returned before anything is written, and an unknown study is refused by
-the transition on the empty store. -/
+what it appended, in one transaction. The transition receives the stored
+study identity in PostgreSQL's canonical UUID spelling. -/
 def studyOp {Outcome α : Type} (id : StudyId)
-    (f : Host Outcome → Store → Except Savi.Error (α × Store)) : Postgres Outcome α := do
+    (f : Host Outcome → StudyId → Store → Except Savi.Error (α × Store)) : Postgres Outcome α := do
   let env ← MonadReader.read
   transaction env.conn false fun conn => do
-    let _ ← DbM.query (LockStudy.run conn { id := id.value })
-    let st := (← loadStudy conn id).getD (Store.initial [])
-    match f env.host st with
+    unless (← DbM.query (LockStudy.run conn { id := id.value })).isSome do
+      throw (.refused .unknownStudy)
+    let st ← load conn id
+    let some s := st.studies.head? | throw (.refused .unknownStudy)
+    match f env.host s.id st with
     | .error e => throw (.refused e)
     | .ok (a, st') =>
       write conn (appended st st')
@@ -113,11 +123,12 @@ def studyOp {Outcome α : Type} (id : StudyId)
 
 /-- Loads the study in a read-only snapshot and runs a read on it. -/
 def studyRead {Outcome α : Type} (id : StudyId)
-    (f : Host Outcome → Store → Except Savi.Error α) : Postgres Outcome α := do
+    (f : Host Outcome → StudyId → Store → Except Savi.Error α) : Postgres Outcome α := do
   let env ← MonadReader.read
   transaction env.conn true fun conn => do
-    let st := (← loadStudy conn id).getD (Store.initial [])
-    match f env.host st with
+    let st ← load conn id
+    let some s := st.studies.head? | throw (.refused .unknownStudy)
+    match f env.host s.id st with
     | .error e => throw (.refused e)
     | .ok a => pure a
 
@@ -147,7 +158,8 @@ instance {Outcome : Type} : Runtime (Postgres Outcome) where
     let env ← MonadReader.read
     transaction env.conn false fun conn => do
       if let some account := spec.budgetAccount then
-        let _ ← DbM.query (LockBudget.run conn { id := account.value })
+        unless (← DbM.query (LockBudget.run conn { id := account.value })).isSome do
+          throw (.refused .unknownAccount)
       if (← DbM.query (LockStudy.run conn { id := id.value })).isSome then
         throw (.refused .duplicateStudy)
       let st ← loadAccount conn spec.budgetAccount
@@ -158,26 +170,28 @@ instance {Outcome : Type} : Runtime (Postgres Outcome) where
         pure id
   enroll id unit data := do
     let ticket ← (TicketSource.draw : Postgres Outcome Ticket)
-    studyOp id fun host st => st.enroll host id unit data ticket
+    studyOp id fun host id st => st.enroll host id unit data ticket
   score id unit arm value :=
-    studyOp id fun host st => (st.score host id unit arm value).map fun st' => ((), st')
-  admit id unit := studyOp id fun host st => st.admit host id unit
+    studyOp id fun host id st => (st.score host id unit arm value).map fun st' => ((), st')
+  admit id unit := studyOp id fun host id st => st.admit host id unit
   evaluate id verdicts := do
     let evalId : EvaluationId := ⟨← identity⟩
-    studyOp id fun host st => st.evaluate host id (sortVerdicts verdicts) evalId
+    studyOp id fun host id st => st.evaluate host id (sortVerdicts verdicts) evalId
   resume id := do
     let evalId : EvaluationId := ⟨← identity⟩
-    studyRead id fun host st => st.resume host id evalId
-  read id := studyRead id fun _ st => Store.read id st
+    studyRead id fun host id st => st.resume host id evalId
+  read id := studyRead id fun _ id st => Store.read id st
 
 /-- The parameters of `insert_error_budget.sql` for an account. -/
 def budgetParams (b : ErrorBudget) : InsertErrorBudget.Params :=
-  { id := b.id.value, boundNumerator := (Codec.ratToPair b.bound).1,
-    boundDenominator := (Codec.ratToPair b.bound).2 }
+  let (num, den) := Codec.ratToPair b.bound
+  { id := b.id.value, boundNumerator := num, boundDenominator := den }
 
 /-- Creates an error budget account, which exists before any operation. -/
 def createBudget (conn : Conn) (b : ErrorBudget) : DbM Unit :=
   conn.withSession fun session => do
-    let _ ← DbM.query (InsertErrorBudget.run session (budgetParams b))
+    let params := budgetParams b
+    DbM.ofExcept (checkNumericPair "error_budgets" "bound" params.boundNumerator params.boundDenominator)
+    let _ ← DbM.query (InsertErrorBudget.run session params)
 
 end Savi.Store
