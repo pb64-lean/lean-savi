@@ -29,6 +29,11 @@ jobs:
       - name: Provision the pinned Lean toolchain
         run: |
           set -euo pipefail
+          if ! command -v elan >/dev/null && [ -x /run/current-system/sw/bin/elan ]; then
+            elan_dir=$(dirname "$(readlink -f /run/current-system/sw/bin/elan)")
+            export PATH="$elan_dir:$PATH"
+            echo "$elan_dir" >> "$GITHUB_PATH"
+          fi
           if ! command -v elan >/dev/null; then
             echo "::error::Install elan on the self-hosted runner and add it to PATH."
             exit 1
