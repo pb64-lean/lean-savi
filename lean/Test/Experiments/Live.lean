@@ -1,4 +1,4 @@
-import experiments.Http
+import experiments.Server
 import Savi.Store.Check
 
 /-!
@@ -92,7 +92,7 @@ private def createBody (name : String) (maximum : Nat := 100) : Json := object [
 
 private def decimalSource (weight : String := "1.00") : String :=
   "{\"name\":\"decimal-values\",\"metricName\":\"conversion\",\"baseline\":{},\"candidate\":{\"weight\":" ++
-  weight ++ ",\"nested\":[2.50,{\"x\":-0.100}],\"zero\":-0.0}}"
+  weight ++ ",\"nested\":[2.50,{\"x\":-0.100,\"zero\":0e-20}]}}"
 
 private def assignmentBody (name unit : String) : Json := object [
   ("configName", .str name), ("user", object [("userID", .str unit)])
@@ -142,16 +142,21 @@ private def clientError (address : Std.Net.SocketAddress) (method target : Strin
   check (400 ≤ result.status && result.status < 500)
     s!"expected client refusal for {target}, got {result.status}: {result.body.compress}"
 
+private def checkError (response : Response) (status : Nat) (code message : String) : IO Unit := do
+  check (response.status == status) s!"{code}: expected {status}, got {response.status}"
+  check (response.contentTypes == ["application/json; charset=utf-8"]) s!"{code}: JSON Content-Type"
+  check (response.body == (Experiments.failure status code message).json) s!"{code}: error response body"
+
 private def protocol (address : Std.Net.SocketAddress) : Async Unit := do
   check ((← request address "GET" "/healthz" "" none).status == 200) "health without credentials"
-  check ((← request address "POST" "/v1/get_config" "{}" none).status == 401) "missing API key"
-  check ((← request address "POST" "/v1/get_config" "{}" (some "wrong-key")).status == 401)
-    "wrong API key"
-  check ((← request address "GET" "/unknown").status == 404) "unknown route"
+  for key in [none, some "fixture-api-kex"] do
+    checkError (← request address "POST" "/v1/get_config" "{}" key) 401 "invalid_api_key" "invalid API key"
+  checkError (← request address "GET" "/v1%2fget_config") 400 "invalid_target" "invalid path segment"
+  checkError (← request address "GET" "/unknown") 404 "not_found" "endpoint not found"
   check ((← request address "GET" "/v1/get_config").status == 405) "method refusal"
-  check ((← request address "POST" "/v1/get_config" "{" ).status == 400) "malformed JSON"
-  check ((← request address "POST" "/v1/get_config" "{}" (some "fixture-api-key") "text/plain").status == 415)
-    "unsupported media type"
+  checkError (← request address "POST" "/v1/get_config" "{") 400 "invalid_json" "invalid JSON"
+  checkError (← request address "POST" "/v1/get_config" "{}" (some "fixture-api-key") "text/plain")
+    415 "unsupported_media_type" "application/json required"
   check ((← request address "POST" "/v1/get_config" "" (some "fixture-api-key")
       "application/json" (some (1024 * 1024 + 1))).status == 413)
     "oversized content length refused before receiving the body"
@@ -179,15 +184,25 @@ private def lifecycle (address : Std.Net.SocketAddress) (tickets : Tickets) : As
   let decimalCreated ← expectRaw address "POST" "/console/v1/experiments" decimalSource 201
   let decimalId ← text (decimalCreated.getObjValD "data") "id"
   let decimalRetried ← expectRaw address "POST" "/console/v1/experiments" decimalSource 200
+  let nested ← value ((decimalRetried.getObjValD "data").getObjValD "candidate"
+    |>.getObjValD "nested" |>.getArrVal? 1)
+  check ((← value (nested.getObjVal? "zero")) == toJson (0 : Nat))
+    "nested high-exponent zero reads back as a JSON number after registration"
   check ((← text (decimalRetried.getObjValD "data") "id") == decimalId)
     "nested decimal parameters compare by exact numeric value after persistence"
   discard <| expectRaw address "POST" "/console/v1/experiments" (decimalSource "2.00") 409
+  script tickets [0, 0, 0xabcd]
   let id ← create address "main"
   let createdAgain ← expect address "POST" "/console/v1/experiments" (createBody "main") 200
   check ((← text (createdAgain.getObjValD "data") "id") == id) "registration retry preserves identity"
   discard <| expect address "POST" "/console/v1/experiments"
     (createBody "main" |>.setObjVal! "alpha" (.str "1/10")) 409
-  let initial ← results address id
+  for invalid in ["not-a-uuid", "00000000-0000-0000-0000-00000000000g"] do
+    let refused ← expect address "GET" (resultPath invalid) .null 404
+    check ((← text (refused.getObjValD "error") "code") == "not_found") "malformed UUID refusal"
+  check (id.toUpper != id.toLower) "fixture UUID contains hex letters"
+  let initial ← results address id.toLower
+  check ((← results address id.toUpper) == initial) "UUID lookup accepts uppercase and lowercase hex"
   check ((← count initial "prefixLength") == 0) "new experiment is empty"
   check ((← text initial "decision") == "continue") "new experiment continues"
   check ((← text initial "methodology") == "savi" && (← text initial "threshold") == "20")
@@ -300,20 +315,22 @@ private def options : List String → Except String Options
   | "--url" :: url :: rest => parseMigrations url #[] rest
   | _ => .error "usage: experiments_live --url URL [--migration PATH ...]"
 
-private def connect (options : Options) (tickets : Tickets) : Async Experiments.Backend := do
+private def install (options : Options) : Async Unit := do
+  let paths := options.migrations.toList
+  let first :: _ := paths | throw (IO.userError "missing SAVI migration paths")
   let raw ← Pg.connectUri options.url
   try
-    for path in options.migrations do
-      let sql ← IO.FS.readFile path
-      let .ok _ ← raw.exec sql | throw (IO.userError s!"migration failed: {path}")
-    let .ok () ← Experiments.migrateCatalog raw
-      | throw (IO.userError "experiment catalog migration failed")
-    let .ok backend ← Experiments.initialize raw
-      | throw (IO.userError "experiment backend initialization failed")
-    pure { backend with draw := draw tickets }
-  catch error =>
-    raw.close
-    throw error
+    -- The catalog requires savi.studies, which the first migration alone does not create.
+    let failed ← try
+      Experiments.Server.migrate raw [first]
+      pure false
+    catch _ => pure true
+    check failed "catalog installation requires the SAVI tables"
+    let .ok #[schemas] ← raw.query "select nspname from pg_namespace where nspname in ('savi', 'savi_experiments')"
+      | throw (IO.userError "checking migration rollback failed")
+    check schemas.rows.isEmpty "failed catalog installation rolls back both schemas"
+    Experiments.Server.migrate raw paths
+  finally raw.close
 
 private def start (backend : Experiments.Backend) : Async (Std.Http.Server × Std.Net.SocketAddress) := do
   let server ← Std.Http.Server.serve
@@ -324,9 +341,11 @@ private def start (backend : Experiments.Backend) : Async (Std.Http.Server × St
 
 private def run (options : Options) : Async Unit := do
   let tickets ← Std.Mutex.new (([] : List Nat), 1)
-  let backend ← connect options tickets
+  install options
+  let connect := Experiments.Backend.open options.url (draw tickets)
+  let backend ← value (← connect)
   let (id, first, terminal, decimalId) ← try
-    let second ← connect { options with migrations := #[] } tickets
+    let second ← value (← connect)
     try
       let (server, address) ← start backend
       try
@@ -343,7 +362,7 @@ private def run (options : Options) : Async Unit := do
       finally server.shutdownAndWait
     finally second.conn.close
   finally backend.conn.close
-  let restarted ← connect { options with migrations := #[] } tickets
+  let restarted ← value (← connect)
   try
     let (server, address) ← start restarted
     try

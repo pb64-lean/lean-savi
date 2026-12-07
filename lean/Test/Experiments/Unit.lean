@@ -1,4 +1,4 @@
-import experiments.Http
+import experiments.Server
 
 /-! Contract parsing tests for exact outcomes, fixed study settings, and finalized batches. -/
 
@@ -32,6 +32,22 @@ private def event (name : String := "trial") : Json := object [
 
 private def batch (events : Array Json) : Json := object [("events", .arr events)]
 
+private def serverOptions : IO Unit := do
+  let defaults ← value (Experiments.Server.parseOptions [])
+  check (defaults.host == "127.0.0.1" && defaults.port == 8080 &&
+      !defaults.migrate && defaults.migrations.isEmpty && !defaults.help) "default listener options"
+  let explicit ← value (Experiments.Server.parseOptions
+    ["--migration", "first.sql", "--host", "127.0.0.2", "--port", "0", "--migration", "second.sql"])
+  check (explicit.migrations == ["first.sql", "second.sql"] && !explicit.migrate &&
+      explicit.host == "127.0.0.2" && explicit.port == 0) "explicit listener and ordered migrations"
+  let bundled ← value (Experiments.Server.parseOptions ["--help", "--migrate", "--port", "65535"])
+  check (bundled.help && bundled.migrate && bundled.migrations.isEmpty && bundled.port == 65535)
+    "help, bundled migrations and maximum port"
+  for args in [["--port"], ["--port", "-1"], ["--port", "65536"], ["--port", "x"],
+      ["--host"], ["--unknown"], ["--migration"], ["--migration", "first.sql", "--migrate"],
+      ["--migrate", "--migration", "first.sql"]] do
+    check (rejected (Experiments.Server.parseOptions args)) s!"reject invalid listener options {args}"
+
 private def exactNumbers : IO Unit := do
   for (source, expected) in [
       ("0.1", (1 / 10 : Rat)), ("-1.25", (-5 / 4 : Rat)),
@@ -39,6 +55,19 @@ private def exactNumbers : IO Unit := do
     let json ← value (Json.parse source)
     check ((← value (Experiments.decodeRat json)) == expected) s!"exact JSON number {source}"
   check ((← value (Experiments.decodeRat (.str "6/8"))) == (3 / 4 : Rat)) "fraction normalization"
+  let boundary := mkRat 1 (10 ^ 18)
+  for source in ["1e-18", "10e-19", "1/1000000000000000000", "2/2000000000000000000"] do
+    check ((← value (Experiments.decodeRat (.str source))) == boundary)
+      s!"accept reduced denominator at the limit: {source}"
+  check ((← value (Experiments.decodeRat (← value (Json.parse "10e-19")))) == boundary)
+    "JSON number at the reduced denominator limit"
+  let largest := toString (10 ^ 64 - 1 : Nat)
+  check ((← value (Experiments.decodeRat (.str ("-" ++ largest)))) ==
+    mkRat (-(10 ^ 64 - 1 : Int)) 1) "64-digit numerator is accepted"
+  let hugeDenominator := "1/" ++ toString (10 ^ 200 : Nat)
+  for json in [.str hugeDenominator, .str "1/1000000000000000001", .str "1e-30",
+      ← value (Json.parse "1e-30"), .str "1e64", .str (toString (10 ^ 64 : Nat) ++ "/1")] do
+    check (rejected (Experiments.decodeRat json)) s!"reject rational outside precision limits: {json.compress}"
   check (Experiments.rationalText (3 / 4) == "3/4") "fraction response text"
   check (Experiments.rationalText 0 == "0") "integer response text"
   for json in [.str "1/0", .str "1/-2", .str "NaN", .str "Infinity", .str "1/2/3",
@@ -62,6 +91,11 @@ private def guardedJson : IO Unit := do
   let changed ← value (Experiments.parseJson "{\"nested\":[1,2.6,0]}")
   check (Experiments.jsonEquivalent decimal normalized) "numeric JSON equality ignores decimal representation"
   check (!Experiments.jsonEquivalent decimal changed) "numeric JSON equality preserves numeric differences"
+  let zeroes ← value (Experiments.parseJson "{\"nested\":[0e-20,{\"signed\":-0e-20}],\"value\":12}")
+  let normal := Experiments.normalizeJson zeroes
+  check (normal.compress == "{\"nested\":[0,{\"signed\":0}],\"value\":12}")
+    "nested decimal zeros serialize as integer zero"
+  check ((← value (Experiments.parseJson normal.compress)) == normal) "normalized JSON round trip"
 
 private def specifications : IO Unit := do
   let parsed ← value (Experiments.parseCreate createBody)
@@ -106,6 +140,17 @@ private def ingestion : IO Unit := do
       ("configName", .str "trial"), ("user", object [("userID", .str "unit"), ("email", .str "unsupported")])])))
     "unsupported targeting attributes are explicit refusals"
 
+private def httpContracts : IO Unit := do
+  let same := Experiments.Http.constantTimeEqual
+  check (same "clé-123" "clé-123" && same "" "") "equal UTF-8 byte sequences"
+  for (expected, supplied) in [("abcd", "xbcd"), ("abcd", "abce"), ("abcd", "bacd"),
+      ("clé", "clè"), ("key", "key\x00"), ("key\x00", "key")] do
+    check (!same expected supplied) "key comparison detects byte and length differences"
+  let reply := Experiments.failure 401 "invalid_api_key" "invalid API key"
+  check (reply.status == 401 && reply.json == object [
+    ("error", object [("code", .str "invalid_api_key"), ("message", .str "invalid API key")])])
+    "API errors carry a code and message inside the error object"
+
 private def targets : IO Unit := do
   let (path, query) ← value (Experiments.Http.parseTarget
     "/console/v1/experiments/example/pulse_metric_result?control=baseline&test=candidate&metricID=%63onversion")
@@ -116,10 +161,12 @@ private def targets : IO Unit := do
     check (rejected (Experiments.Http.parseTarget target)) s!"reject ambiguous target {target}"
 
 private def run : IO Unit := do
+  serverOptions
   exactNumbers
   guardedJson
   specifications
   ingestion
+  httpContracts
   targets
   IO.println "PASS: experiment API exact codecs and input contracts"
 

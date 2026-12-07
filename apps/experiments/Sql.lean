@@ -23,7 +23,7 @@ from savi_experiments.catalog where name = $1::text"
 def byId : String := "
 select jsonb_build_object('id', study_id::text, 'name', name, 'metricName', metric_name,
   'baseline', baseline, 'candidate', candidate)::text
-from savi_experiments.catalog where study_id::text = $1::text"
+from savi_experiments.catalog where study_id = $1::uuid"
 
 def insert : String := "
 insert into savi_experiments.catalog (name, study_id, metric_name, baseline, candidate)

@@ -143,9 +143,10 @@ def create (backend : Backend) (request : Create) : Async Reply := run <|
     let before := Store.initial []
     let after ← transition (before.register host id request.spec)
     Savi.Store.write session (Savi.Store.appended before after)
-    let _ ← query session Sql.insert #[request.name, id.value, request.metricName,
-      request.baseline.compress, request.candidate.compress]
-    let c : Catalog := ⟨id, request.name, request.metricName, request.baseline, request.candidate⟩
+    let c : Catalog := ⟨id, request.name, request.metricName,
+      normalizeJson request.baseline, normalizeJson request.candidate⟩
+    let _ ← query session Sql.insert #[c.name, id.value, c.metricName,
+      c.baseline.compress, c.candidate.compress]
     pure ⟨201, Json.mkObj [("data", catalogJson c)]⟩
 
 def getConfig (backend : Backend) (name : String) (unit : UnitId) : Async Reply := run <|
@@ -208,8 +209,13 @@ def logEvents (backend : Backend) (events : List Event) : Async Reply := run <|
        ("decision", .str (decisionName evaluation.decision)),
        ("evidence", rationalJson evaluation.evidence)])]))
 
-def results (backend : Backend) (id : String) (metric : String) : Async Reply := run <|
-  Savi.Store.transaction backend.conn true fun session => do
+private def validUuid (id : String) : Bool :=
+  let groups := id.splitOn "-"
+  groups.map String.length == [8, 4, 4, 4, 12] && groups.all fun group => group.all Char.isHexDigit
+
+def results (backend : Backend) (id : String) (metric : String) : Async Reply := do
+  unless validUuid id do return failure 404 "not_found" "experiment not found"
+  run <| Savi.Store.transaction backend.conn true fun session => do
     let some c ← catalog session Sql.byId id | return failure 404 "not_found" "experiment not found"
     if metric ≠ c.metricName then return failure 400 "metric_mismatch" "metricID must match the registered metricName"
     let st ← Savi.Store.load session c.id

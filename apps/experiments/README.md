@@ -30,19 +30,30 @@ explicitly. Migration mode installs the separate `savi_experiments`
 catalog in the same transaction. Plain startup only attaches an existing
 database.
 
-Bind `--host 0.0.0.0` for access through other network interfaces, or leave
-the loopback default. Terminate the server with the process supervisor or
-Ctrl-C; the PostgreSQL data survives a restart. HTTP is plaintext; a TLS
-terminator or private network supplies transport protection.
+Restrict the plaintext listener to loopback (`--host 127.0.0.1`, the
+default). For any non-loopback deployment, expose only a TLS-terminating
+reverse proxy that enforces idle connection timeouts and forwards to the
+loopback listener. Lean 4.31.0's `Std.Http.Server` does not enforce an idle
+timeout on newly accepted connections. An unauthenticated client can hold
+one of the 256 connection permits indefinitely without sending a request.
 
 ## Supported endpoints
 
-All endpoints except `GET /healthz` require the `statsig-api-key` header.
-POST bodies require `Content-Type: application/json`. Unsupported fields
-and statistical options are rejected rather than silently ignored.
+All endpoints except `GET /healthz` require exactly one `statsig-api-key`
+header. The constant-time key check compares UTF-8 lengths and accumulates
+byte differences across the longer key without stopping at the first
+mismatch. POST bodies require `Content-Type: application/json`. The API
+rejects unsupported fields and statistical options.
 Bodies are limited to one MiB and 128 nested containers. Before JSON
 parsing, numeric tokens are limited to 128 mantissa digits and exponents
-between −64 and 64; rational strings are also checked before conversion.
+between −64 and 64. Rational strings are limited to 256 characters.
+
+Application errors use one JSON envelope for request validation,
+authentication and backend failures. For example, a missing or incorrect
+key returns HTTP 401 with
+`{"error":{"code":"invalid_api_key","message":"invalid API key"}}`.
+The underlying HTTP parser can send a bare status before application
+dispatch, including HTTP 413 for an oversized declared `Content-Length`.
 
 | Endpoint | Behavior |
 | --- | --- |
@@ -50,7 +61,7 @@ between −64 and 64; rational strings are also checked before conversion.
 | `POST /v1/get_config` | Return the unit's persistent arm and that arm's JSON parameters; enroll on the first request. |
 | `POST /v1/log_event` | Atomically store a batch of finalized outcomes for one experiment and advance its evidence. |
 | `GET /console/v1/experiments/{id}/pulse_metric_result` | Read the experiment's current SAVI result. |
-| `GET /healthz` | Listener health endpoint. |
+| `GET /healthz` | Report listener liveness without accessing PostgreSQL. |
 
 This is a subset with explicit SAVI extensions, not a drop-in implementation
 of Statsig's statistical methods or SDK protocol. There are no general
@@ -80,6 +91,8 @@ returns the existing experiment with status 200; a new registration uses
 definitions cannot be edited.
 Numeric variant parameters compare by exact value, so `1`, `1.0`, and
 `1e0` have the same registration identity, including after persistence.
+Numeric zeros such as `0e-20` are stored and returned as `0` at any
+accepted nesting depth.
 
 ### Assign
 
@@ -111,10 +124,17 @@ curl -sS http://127.0.0.1:8080/v1/log_event \
 
 Every event must name an enrolled unit and the registered metric. A batch
 contains 1–100 events for one experiment and commits atomically. Values
-must already lie within the registered bound. JSON numbers are decoded as
-exact decimal rationals; strings additionally accept integer fractions
-such as `"3/4"`. Output rationals use canonical strings. There is no
-floating-point calculation.
+must already lie within the registered bound. JSON numbers and decimal
+strings are decoded as exact rationals. Strings also accept integer
+fractions such as `"3/4"`. For outcomes and the registration fields
+`bound`, `margin`, and `alpha`, the reduced denominator must be at most
+10^18 and the absolute reduced numerator must have at most 64 digits.
+For example, `1e-18` is accepted and `1e-30` is rejected. Successive
+admissions multiply exact rational wealth factors. These limits curb the
+growth of the integer numerators and denominators stored in PostgreSQL
+`NUMERIC`, which supports up to 131,072 digits before the decimal point.
+Longer studies can still reach that ceiling. Output rationals use canonical
+strings and may exceed the input precision limits.
 
 Idempotency is by experiment and unit. Repeating the same exact rational
 outcome succeeds without a second contribution; a different value is a
@@ -137,6 +157,8 @@ curl -sS \
   -H "statsig-api-key: $SAVI_API_KEY"
 ```
 
+Use the hyphenated UUID from registration. Uppercase and lowercase hex
+digits are accepted. Malformed and unknown UUIDs return HTTP 404.
 This GET is read-only. `methodology` identifies SAVI; the result exposes
 enrollment/admission counts, component wealth, exact evidence, alpha,
 rejection threshold, decision, and provenance digests. It does not label
@@ -166,14 +188,20 @@ invalidate the runtime invariant. The library's other limits remain in
 
 Each operation loads the study's history, and the current runtime performs
 list scans and prefix sorting. This implementation is not a claim of
-constant-cost ingestion or high-volume serving. A shared managed database
-connection serializes requests within one server; database row locks also
-serialize writers from separate connections.
+constant-cost ingestion or high-volume serving. Each server serializes
+database operations on one managed PostgreSQL connection. Database row
+locks also serialize writers from separate connections. The server has no
+connection pool or automatic reconnect. If the connection is lost, restore
+database availability and restart the server to reconnect. `/healthz`
+reports listener liveness and can still return 200 during a database outage.
 
 ## Validation
 
-The tests in `//lean/Test/Experiments` exercise parsing and real HTTP calls
-against a fresh PostgreSQL database, including retry conflicts, atomic
-batches, out-of-order outcomes, concurrency, and restart persistence.
+The tests in `//lean/Test/Experiments` exercise CLI and request parsing,
+migration commit and rollback on a fresh PostgreSQL database, and real HTTP
+calls covering retry conflicts, atomic batches, out-of-order outcomes,
+concurrency, and restart persistence. `//apps/experiments:assurance`
+also runs the exact audit over the compiled `Main.lean` entry point during
+the build.
 `tools/check.sh` includes this package in the authoritative repository
 build and tests.

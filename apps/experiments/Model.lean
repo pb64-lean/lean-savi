@@ -24,6 +24,8 @@ def rationalJson (q : Rat) : Json := .str (rationalText q)
 
 def naturalJson (n : Nat) : Json := Savi.Store.Json.encodeNat n
 
+private def maxJsonDepth : Nat := 128
+
 private structure JsonScan where
   depth : Nat := 0
   inString : Bool := false
@@ -69,7 +71,7 @@ private def scanJson (state : JsonScan) (c : Char) : Except String JsonScan := d
   if c = '"' then return { state with inString := true }
   if c.isDigit || c = '-' then return ← scanNumber state c
   if c = '{' || c = '[' then
-    if state.depth ≥ 128 then throw "JSON nesting must not exceed 128 levels"
+    if state.depth ≥ maxJsonDepth then throw "JSON nesting must not exceed 128 levels"
     return { state with depth := state.depth + 1 }
   if c = '}' || c = ']' then return { state with depth := state.depth - 1 }
   pure state
@@ -80,6 +82,15 @@ escaped quotes and backslashes, do not contribute numeric tokens or nesting. -/
 def parseJson (source : String) : Except String Json := do
   let _ ← source.toList.foldlM scanJson ({} : JsonScan)
   Json.parse source
+
+/-- Canonicalizes numeric zeros throughout a parameter tree within the JSON nesting limit. -/
+def normalizeJson (j : Json) : Json := go maxJsonDepth j
+where
+  go : Nat → Json → Json
+    | _, .num n => .num (if n.mantissa == 0 then .fromNat 0 else n)
+    | depth + 1, .arr values => .arr (values.map (go depth))
+    | depth + 1, .obj fields => .obj (fields.map fun _ v => go depth v)
+    | _, value => value
 
 private def numberEquivalent (a b : Lean.JsonNumber) : Bool :=
   if a.exponent > 256 || b.exponent > 256 || (toString a.mantissa).length > 256 ||
@@ -103,14 +114,22 @@ private def equivalentJson : Nat → Json → Json → Bool
 
 /-- Equality of bounded parameter trees compares JSON numbers by exact value,
 so PostgreSQL's decimal normalization does not change registration identity. -/
-def jsonEquivalent (a b : Json) : Bool := equivalentJson 128 a b
+def jsonEquivalent (a b : Json) : Bool := equivalentJson maxJsonDepth a b
+
+private def inputRat (numerator : Int) (denominator : Nat) : Except String Rat := do
+  if denominator = 0 then throw "rational denominator must be positive"
+  let q := mkRat numerator denominator
+  if q.den > 10 ^ 18 then throw "reduced rational denominator must be at most 10^18"
+  if q.num.natAbs ≥ 10 ^ 64 then throw "reduced rational numerator must have at most 64 digits"
+  pure q
 
 private def numberRat (n : Lean.JsonNumber) : Except String Rat := do
-  if n.exponent > 64 || (toString n.mantissa).length > 128 then
-    throw "rational values must have at most 128 numerator digits and 64 decimal places"
-  pure (mkRat n.mantissa (10 ^ n.exponent))
+  if n.exponent > 64 || n.mantissa.natAbs ≥ 10 ^ 128 then
+    throw "decimal rational inputs must have at most 128 mantissa digits and 64 decimal places"
+  inputRat n.mantissa (10 ^ n.exponent)
 
-/-- JSON numbers remain exact decimal rationals; strings also accept integer fractions. -/
+/-- Decodes exact decimal numbers and integer fraction strings with a reduced denominator
+at most `10^18` and an absolute reduced numerator of at most 64 decimal digits. -/
 def decodeRat (j : Json) : Except String Rat := do
   match j with
   | .num n => numberRat n
@@ -119,9 +138,7 @@ def decodeRat (j : Json) : Except String Rat := do
     match s.splitOn "/" with
     | [n, d] =>
       match n.toInt?, d.toNat? with
-      | some n, some d =>
-        if d = 0 then throw "rational denominator must be positive"
-        pure (mkRat n d)
+      | some n, some d => inputRat n d
       | _, _ => throw "expected an integer numerator and positive integer denominator"
     | [_] =>
       match parseJson s with
@@ -199,7 +216,7 @@ def parseCreate (j : Json) : Except String Create := do
   let candidate ← j.getObjVal? "candidate"
   let _ ← baseline.getObj?
   let _ ← candidate.getObj?
-  unless validParameters 128 baseline && validParameters 128 candidate do
+  unless validParameters maxJsonDepth baseline && validParameters maxJsonDepth candidate do
     throw "variant parameters must not contain NUL or exceed 128 nested levels"
   let spec : StudySpec :=
     { design := .assigned

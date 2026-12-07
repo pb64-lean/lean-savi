@@ -115,7 +115,9 @@ the application.
 
 The application fixes allocation at 50/50 and uses a constant stake grid.
 It admits completed outcomes in enrollment order and makes repeated
-assignment and outcome requests idempotent. Its HTTP, catalog, and
+assignment and outcome requests idempotent. The adapter limits input
+rational precision to bound growth in stored exact wealth and requires
+a TLS reverse proxy with idle timeouts for external access. Its HTTP, catalog, and
 scheduling behavior are covered by application tests, not additional
 mathematical guarantees. The theorem inventory below remains the
 library's contract; the application documents the host assumptions and

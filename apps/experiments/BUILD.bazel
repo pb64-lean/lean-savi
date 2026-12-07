@@ -1,6 +1,6 @@
 load("@rules_lean//lean:defs.bzl", "lean_assurance_test", "lean_binary", "lean_library")
 
-package(default_visibility = ["//visibility:public"])
+package(default_visibility = ["//visibility:private"])
 
 lean_library(
     name = "engine",
@@ -20,6 +20,7 @@ lean_binary(
     name = "server",
     srcs = ["Main.lean"],
     strip_module_prefix = "apps",
+    visibility = ["//visibility:public"],
     deps = [":server_runtime"],
     data = [
         "//sql:migrations/0001_schema_and_types.sql",
@@ -42,7 +43,31 @@ lean_library(
     name = "server_runtime",
     srcs = ["Server.lean"],
     strip_module_prefix = "apps",
+    visibility = ["//lean/Test/Experiments:__pkg__"],
     deps = [":http"],
+)
+
+# The assurance runner and the server both define a root `main`. Elaborate
+# the same exact audit with the real executable module imported, omitting
+# only the generated runner's entry point. Building this library as test data
+# makes a violation in Main.lean fail the assurance test at compile time.
+genrule(
+    name = "entrypoint_audit_source",
+    testonly = True,
+    srcs = [":assurance_assurance_main"],
+    outs = ["EntrypointAudit.lean"],
+    cmd = """
+      echo 'import experiments.Main' > "$@"
+      sed '/^def main :/d' "$<" >> "$@"
+    """,
+)
+
+lean_library(
+    name = "entrypoint_audit",
+    testonly = True,
+    srcs = [":entrypoint_audit_source"],
+    strip_module_prefix = "apps",
+    deps = [":server", "@rules_lean//lean/assurance"],
 )
 
 lean_assurance_test(
@@ -67,4 +92,5 @@ lean_assurance_test(
         "@tls13-lean+//HaclStar:lean_runtime_headers",
     ],
     deps = [":server_runtime"],
+    data = [":entrypoint_audit"],
 )

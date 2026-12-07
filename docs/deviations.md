@@ -307,6 +307,13 @@ linked declarations give the precise statements; the
     not establish the null, correct outcome attribution, or the host's
     exogeneity assumptions. The client asserts that each outcome is final
     after its prespecified observation window, including non-events.
+    The adapter caps reduced input denominators at 10^18 and absolute
+    reduced numerators at 64 digits. Exact wealth can still reach the
+    PostgreSQL `NUMERIC` digit limit in longer studies. Each server uses
+    one database connection. Its health endpoint probes only the listener.
+    Direct listener access is restricted to loopback because idle clients
+    can hold connection permits. External access requires a TLS-terminating
+    reverse proxy with idle timeouts.
     The result reports SAVI evidence and decisions, not Statsig's p-values,
     confidence intervals, or likelihood ratios. A terminal decision is
     retained while outstanding outcomes may continue to update evidence;

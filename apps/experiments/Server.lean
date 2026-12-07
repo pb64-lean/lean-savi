@@ -4,28 +4,30 @@ namespace Experiments.Server
 
 open Std.Async
 
-private structure Options where
+structure Options where
   host : String := "127.0.0.1"
   port : Nat := 8080
   migrate : Bool := false
   migrations : List String := []
   help : Bool := false
 
-private def parseOptions : List String → Options → Except String Options
-  | [], options =>
-    if options.migrate && !options.migrations.isEmpty then
-      .error "use either --migrate or --migration PATH"
-    else .ok options
-  | "--host" :: host :: rest, options => parseOptions rest { options with host }
-  | "--port" :: port :: rest, options => do
-    let some port := port.toNat? | throw "--port must be an integer in 0..65535"
-    unless port ≤ 65535 do throw "--port must be an integer in 0..65535"
-    parseOptions rest { options with port }
-  | "--migrate" :: rest, options => parseOptions rest { options with migrate := true }
-  | "--migration" :: path :: rest, options =>
-    parseOptions rest { options with migrations := options.migrations ++ [path] }
-  | "--help" :: rest, options => parseOptions rest { options with help := true }
-  | _, _ => .error "unknown option or missing argument; use --help"
+/-- Parses listener settings and selects bundled or caller-supplied migration paths. -/
+def parseOptions (args : List String) : Except String Options := go args {} where
+  go : List String → Options → Except String Options
+    | [], options =>
+      if options.migrate && !options.migrations.isEmpty then
+        .error "use either --migrate or --migration PATH"
+      else .ok options
+    | "--host" :: host :: rest, options => go rest { options with host }
+    | "--port" :: port :: rest, options => do
+      let some port := port.toNat? | throw "--port must be an integer in 0..65535"
+      unless port ≤ 65535 do throw "--port must be an integer in 0..65535"
+      go rest { options with port }
+    | "--migrate" :: rest, options => go rest { options with migrate := true }
+    | "--migration" :: path :: rest, options =>
+      go rest { options with migrations := options.migrations ++ [path] }
+    | "--help" :: rest, options => go rest { options with help := true }
+    | _, _ => .error "unknown option or missing argument; use --help"
 
 private def migrationNames : List String := [
   "0001_schema_and_types.sql", "0002_studies.sql", "0003_enrollments.sql",
@@ -45,7 +47,8 @@ private def runfile (relative : String) : IO String := do
         if ← path.pathExists then return path.toString
   throw (IO.userError "bundled migrations unavailable; use --migration PATH")
 
-private def migrate (raw : Pg.Connection) (paths : List String) : Async Unit := do
+/-- Applies a nonempty list of SAVI migrations and the experiment catalog in one transaction. -/
+def migrate (raw : Pg.Connection) (paths : List String) : Async Unit := do
   if paths.isEmpty then return
   let .ok _ ← raw.exec "BEGIN" | throw (IO.userError "cannot start migration transaction")
   try
@@ -96,7 +99,7 @@ private def serve (options : Options) (databaseUrl apiKey : String) : Async Unit
 
 /-- Runs the API with credentials from the environment and explicit listener options. -/
 def main (args : List String) : IO UInt32 := do
-  let options ← match parseOptions args {} with
+  let options ← match parseOptions args with
     | .ok options => pure options
     | .error message => IO.eprintln message; return 2
   if options.help then
