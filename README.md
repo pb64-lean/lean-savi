@@ -62,10 +62,12 @@ evidence and decisions. [Layer consumer](integration/downstream/LayerApiTest.lea
 Start with the downstream fixture's `MODULE.bazel` and adjust the checkout path.
 Bzlmod resolves overrides in the root module, so copy **all four**
 `archive_override` blocks for `rules_lean`, `lean-pgx`, `pg-lean` and `tls13-lean`
-with their checksums. Keep `lean-pgx` at `a6d8e63a` for Lean 4.31.0. Later
-generator revisions split multi-column key literals across lines in a form
-this Lean parser rejects.
-[Complete downstream MODULE.bazel](integration/downstream/MODULE.bazel)
+with their checksums and patch settings. Bazel resolves archive patches in
+the consumer's root module, so copy the `patches` directory there. The
+`lean-pgx` patch aligns generated fields for composite keys. The
+`rules_lean` patch links Mathlib's `importGraph` dependency with the native
+Lake archive from the toolchain selected for the cache.
+[Downstream module](integration/downstream/MODULE.bazel) · [Bazel patches](patches)
 
 ```starlark
 # MODULE.bazel (alongside the four archive_override blocks)
@@ -73,41 +75,50 @@ bazel_dep(name = "lean-savi", version = "0.1.0")
 local_path_override(module_name = "lean-savi", path = "../lean-savi")
 bazel_dep(name = "rules_lean", version = "0.1.0")
 
-lean = use_extension("@rules_lean//lean:extensions.bzl", "lean", dev_dependency = True)
-lean.local_toolchain(name = "lean4", expected_version = "4.31.0")
-use_repo(lean, "lean4_toolchain")
+lean_dev = use_extension("@rules_lean//lean:extensions.bzl", "lean", dev_dependency = True)
+lean_dev.nix_toolchain(
+    name = "lean4",
+    attr = "lean4_upstream_std",
+    nix_file = "@rules_lean//nix:toolchain.nix",
+    nix_file_deps = [
+        "@rules_lean//nix:default.nix",
+        "@rules_lean//nix:lean-overlay.nix",
+        "@rules_lean//nix:sources.json",
+    ],
+)
+use_repo(lean_dev, "lean4_toolchain")
 register_toolchains("@lean4_toolchain//:all", dev_dependency = True)
 ```
 
 ```text
 # .bazelrc
 common --enable_bzlmod
-common --repo_env=ELAN_TOOLCHAIN=leanprover/lean4:v4.31.0
 common --lockfile_mode=error
 test --test_output=errors
 ```
 
 Generate the consumer lockfile once with `bazel mod graph --lockfile_mode=update`.
 In a Lean target's `deps`, choose `@lean-savi//:core`, `@lean-savi//:spec`,
-`@lean-savi//:theory` or `@lean-savi//:runtime` to build without Nix or
-PostgreSQL. `@lean-savi//:store` and the full facade `@lean-savi//:savi` use Nix
-to provision PostgreSQL during schema and query generation.
+`@lean-savi//:theory` or `@lean-savi//:runtime` for the corresponding layer.
+`@lean-savi//:store` and the full facade `@lean-savi//:savi` also use Nix to
+provision PostgreSQL during schema and query generation.
 
 ### Build and test this checkout
 
-Install elan and Bazel 8.5.0 (or Bazelisk, which reads `.bazelversion`).
-From the repository root, the following checks need no Nix or PostgreSQL.
+Install Nix and Bazel 8.5.0 (or Bazelisk, which reads `.bazelversion`).
+Bazel uses the pinned Nix toolchain for Lean 4.35.0 and the Mathlib v4.35.0
+cache. To check Core, Spec, Theory and Runtime from the repository root, run
 
 ```sh
-elan toolchain install "$(cat lean-toolchain)"
 bazel build //:core //:spec //:theory //:runtime
 bazel test //lean/Savi/Core/... //lean/Savi/Spec/... //lean/Savi/Theory/... \
   //lean/Savi/Runtime/... //lean/Test:core_test //lean/Test:spec_test \
   //lean/Test:core_axioms_test //lean/Test:spec_axioms_test //lean/Test:theory_axioms_test
 ```
 
-Lake builds Core, Spec and Theory. To fetch the Mathlib artifacts used by Theory,
-build the default target, and run the Core and Spec unit tests, use
+For a standalone Lake build, use the Lean release in `lean-toolchain`.
+Fetch the Mathlib artifacts used by Theory, build Core, Spec and Theory,
+and run the Core and Spec unit tests with
 
 ```sh
 lake exe cache get Mathlib.Probability.Martingale.OptionalStopping Mathlib.Probability.Moments.SubGaussian
@@ -116,7 +127,7 @@ lake exe core_test
 lake exe spec_test
 ```
 
-With Nix installed, run `./tools/check.sh` for the authoritative build, root
+Run `./tools/check.sh` for the authoritative build, root
 tests (including PostgreSQL 17 and 18) and external consumer checks. Bazel
 fetches the required Mathlib modules from the official cache at the revision
 in the committed manifest. [Verification script](tools/check.sh) ·
@@ -183,7 +194,9 @@ even when the verdict event is nonmeasurable. [Assurance contract](lean/BUILD.ba
 Layer and facade axiom checks enumerate public theorems, including proof
 fields, and restrict dependencies to `propext`, `Classical.choice` and
 `Quot.sound`. Exact-mode assurance also scans the package's generated
-declarations.
+declarations. The Store, facade and experiments checks enumerate the
+PostgreSQL client's native ASCII CString scanner and its Lean runtime headers
+alongside the TLS dependencies. [Store assurance](lean/Savi/Store/BUILD.bazel)
 
 ## PostgreSQL persistence
 

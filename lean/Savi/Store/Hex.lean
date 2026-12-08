@@ -40,10 +40,10 @@ def decode : List Char → Option (List UInt8)
 theorem value?_digit {d : Nat} (h : d < 16) : value? (digit d) = some d := by
   unfold digit value?
   by_cases hd : d < 10
-  · rw [if_pos hd, Pg.toNat_ofNat_ascii (by omega), if_pos (by omega)]
+  · rw [ite_eq_left hd, Pg.toNat_ofNat_ascii (by omega), ite_eq_left (by omega)]
     congr 1
     omega
-  · rw [if_neg hd, Pg.toNat_ofNat_ascii (by omega), if_neg (by omega), if_pos (by omega)]
+  · rw [ite_eq_right hd, Pg.toNat_ofNat_ascii (by omega), ite_eq_right (by omega), ite_eq_left (by omega)]
     congr 1
     omega
 
@@ -66,7 +66,7 @@ namespace Savi
 /-- The digest with the bytes of a digest is that digest. -/
 theorem Digest.ofByteArray?_bytes (d : Digest) : Digest.ofByteArray? d.bytes = some d := by
   unfold Digest.ofByteArray?
-  rw [dif_pos d.size]
+  rw [dite_eq_left d.size]
 
 /-- The digest as 64 lowercase hexadecimal digits. -/
 def Digest.toHexString (d : Digest) : String :=

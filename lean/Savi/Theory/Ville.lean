@@ -32,13 +32,13 @@ theorem measure_crossing_within_le {μ : Measure Ω} [IsProbabilityMeasure μ]
     hX.stronglyAdapted.adapted.isStoppingTime_hittingBtwn measurableSet_Ici
   have hbdd : ∀ ω, τ ω ≤ (N : ℕ∞) := fun ω => by
     show ((hittingBtwn X (Set.Ici a) 0 N ω : ℕ) : ℕ∞) ≤ (N : ℕ∞)
-    exact ENat.coe_le_coe.mpr (hittingBtwn_le ω)
+    exact ENat.natCast_le_natCast.mpr (hittingBtwn_le ω)
   -- optional stopping for the submartingale `-X`: the stopped value has mean at most `X 0 = 1`
   have hstop : ∫ ω, stoppedValue X τ ω ∂μ ≤ 1 := by
     have h := hX.neg.expected_stoppedValue_mono (isStoppingTime_const F 0) hτ
       (fun ω => by
         show ((0 : ℕ) : ℕ∞) ≤ ((hittingBtwn X (Set.Ici a) 0 N ω : ℕ) : ℕ∞)
-        exact ENat.coe_le_coe.mpr (Nat.zero_le _))
+        exact ENat.natCast_le_natCast.mpr (Nat.zero_le _))
       hbdd
     rw [stoppedValue_const] at h
     have hneg : stoppedValue (-X) τ = -stoppedValue X τ := rfl
@@ -83,7 +83,7 @@ theorem ville {μ : Measure Ω} [IsProbabilityMeasure μ] {F : Filtration ℕ m�
     μ {ω | ∃ n, a ≤ X n ω} ≤ ENNReal.ofReal (1 / a) := by
   have hunion : {ω | ∃ n, a ≤ X n ω} = ⋃ N, {ω | ∃ n ≤ N, a ≤ X n ω} := by
     ext ω
-    simp only [Set.mem_setOf_eq, Set.mem_iUnion]
+    simp only [Set.mem_ofPred_eq, Set.mem_iUnion]
     exact ⟨fun ⟨n, hn⟩ => ⟨n, n, le_rfl, hn⟩, fun ⟨_, n, _, hn⟩ => ⟨n, hn⟩⟩
   have hmono : Monotone fun N => {ω | ∃ n ≤ N, a ≤ X n ω} := by
     intro M N hMN ω ⟨n, hn, h⟩

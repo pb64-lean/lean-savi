@@ -1,0 +1,37 @@
+diff --git a/lean/mathlib_repositories.bzl b/lean/mathlib_repositories.bzl
+--- a/lean/mathlib_repositories.bzl
++++ b/lean/mathlib_repositories.bzl
+@@ -393,2 +393,3 @@
+     build = '''# Generated repository for an exactly pinned Mathlib artifact closure.
++load("@rules_cc//cc:cc_import.bzl", "cc_import")
+ load("@rules_lean//lean:prebuilt.bzl", "lean_prebuilt_lake_library")
+@@ -396,1 +397,7 @@
+ package(default_visibility = ["//visibility:public"])
++
++# importGraph uses the native Lake API from the toolchain that populated the cache.
++cc_import(
++    name = "lake_runtime",
++    static_library = {lake_archive},
++)
+@@ -420,2 +427,3 @@
+     expected_lean_version = {version},
++    deps = [":lake_runtime"],
+ )
+@@ -423,2 +431,3 @@
+         import_roots = json.encode(markers),
++        lake_archive = json.encode(str(repository_ctx.attr.lake.same_package_label("lib/lean/libLake.a"))),
+         marker = _IMPORT_MARKER,
+diff --git a/lean/prebuilt.bzl b/lean/prebuilt.bzl
+--- a/lean/prebuilt.bzl
++++ b/lean/prebuilt.bzl
+@@ -237,2 +237,3 @@
+         lean_headers = toolchain.runtime_headers,
++        deps = ctx.attr.deps,
+         linkopts = ctx.attr.linkopts,
+@@ -309,2 +310,6 @@
+         ),
++        "deps": attr.label_list(
++            providers = [CcInfo],
++            doc = "Native libraries required by the cached modules.",
++        ),
+         "expected_lean_version": attr.string(

@@ -24,38 +24,6 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
 
-      # The Lean release is the one Mathlib's pin names, installed through elan
-      # so that the Mathlib cache extension and the registered toolchain agree.
-      - name: Provision the pinned Lean toolchain
-        run: |
-          set -euo pipefail
-          if ! command -v elan >/dev/null && [ -x /run/current-system/sw/bin/elan ]; then
-            elan_dir=$(dirname "$(readlink -f /run/current-system/sw/bin/elan)")
-            export PATH="$elan_dir:$PATH"
-            echo "$elan_dir" >> "$GITHUB_PATH"
-          fi
-          if ! command -v elan >/dev/null; then
-            echo "::error::Install elan on the self-hosted runner and add it to PATH."
-            exit 1
-          fi
-          export ELAN_HOME="${HOME}/.elan"
-          toolchain=$(cat lean-toolchain)
-          if ! elan toolchain list | grep -Fxq "$toolchain"; then
-            for attempt in 1 2 3; do
-              if elan toolchain install "$toolchain"; then
-                break
-              fi
-              if [ "$attempt" -eq 3 ]; then
-                exit 1
-              fi
-              echo "::warning::Lean download failed; retrying provisioning (attempt $((attempt + 1))/3)"
-              sleep "$((attempt * 5))"
-            done
-          fi
-          elan run "$toolchain" lean --version
-          echo "ELAN_HOME=$ELAN_HOME" >> "$GITHUB_ENV"
-          echo "$ELAN_HOME/bin" >> "$GITHUB_PATH"
-
       - name: bazel test
         run: |
           bazel --max_idle_secs=1800 test //... --lockfile_mode=error \

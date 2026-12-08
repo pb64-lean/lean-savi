@@ -33,9 +33,8 @@ database.
 Restrict the plaintext listener to loopback (`--host 127.0.0.1`, the
 default). For any non-loopback deployment, expose only a TLS-terminating
 reverse proxy that enforces idle connection timeouts and forwards to the
-loopback listener. Lean 4.31.0's `Std.Http.Server` does not enforce an idle
-timeout on newly accepted connections. An unauthenticated client can hold
-one of the 256 connection permits indefinitely without sending a request.
+loopback listener. The application allows up to 256 connections and sets a
+five-second idle timeout while waiting for the first byte of a request.
 
 ## Supported endpoints
 

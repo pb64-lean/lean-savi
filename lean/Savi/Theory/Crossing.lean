@@ -274,7 +274,7 @@ theorem crossingIndex_le_hittingBtwn {s : StudySpec} (h : 0 ≤ s.margin ∧ s.m
     have hend : hittingBtwn (wealth (efactorSeq s (fun _ _ => stake) D))
         (Set.Ici ((s.stakes.components.length : ℝ) / s.alpha)) 0 s.maxAdmitted ω =
         s.maxAdmitted := by
-      simp only [hittingBtwn, if_neg hex]
+      simp only [hittingBtwn, ite_eq_right hex]
     rw [hend]
     exact crossingIndex_le s D ω
 
@@ -366,7 +366,7 @@ theorem crossingIndex_expectation_le {μ : Measure Ω} [IsProbabilityMeasure μ]
     rw [hτ']
     exact hittingBtwn_le ω
   have hbdd : ∀ ω, ((τ' ω : ℕ) : ℕ∞) ≤ (s.maxAdmitted : ℕ∞) := fun ω =>
-    ENat.coe_le_coe.mpr (hτle ω)
+    ENat.natCast_le_natCast.mpr (hτle ω)
   have hcross : ∀ ω, crossingIndex s D ω ≤ τ' ω := fun ω => by
     rw [hτ']
     exact Theory.crossingIndex_le_hittingBtwn h hs.alpha.1 hstake ω
@@ -391,7 +391,7 @@ theorem crossingIndex_expectation_le {μ : Measure Ω} [IsProbabilityMeasure μ]
     have h0 := hsub.expected_stoppedValue_mono (isStoppingTime_const F 0) hτ
       (fun ω => by
         show ((0 : ℕ) : ℕ∞) ≤ ((τ' ω : ℕ) : ℕ∞)
-        exact ENat.coe_le_coe.mpr (Nat.zero_le _))
+        exact ENat.natCast_le_natCast.mpr (Nat.zero_le _))
       hbdd
     rw [stoppedValue_const] at h0
     have hY0 : Y 0 = fun _ => (0 : ℝ) := by

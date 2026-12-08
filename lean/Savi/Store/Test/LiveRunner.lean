@@ -92,7 +92,7 @@ def pgScript (ctx : Ctx) (l : List Nat) : Postgres Rat Unit :=
 def fail (ctx : Ctx) (message : String) : Async Unit := ctx.failures.modify (·.push message)
 
 /-- Records `name` as failed unless `ok`. -/
-def assert (ctx : Ctx) (name : String) (ok : Bool) : Async Unit := unless ok do fail ctx name
+def assertTrue (ctx : Ctx) (name : String) (ok : Bool) : Async Unit := unless ok do fail ctx name
 
 /-- Records `name` as failed unless `actual` equals `expected`. -/
 def assertEq {α : Type} [BEq α] [Repr α] (ctx : Ctx) (name : String) (actual expected : α) :
@@ -178,7 +178,7 @@ def reports (ctx : Ctx) (name : String) (st : Store) (id : StudyId) : Async Unit
     | .ok lean, .ok sql =>
       assertEq ctx s!"{name}: report of the loaded store" lean mem
       assertEq ctx s!"{name}: report of the shipped queries" sql lean
-      assert ctx s!"{name}: every predicate holds" lean.all
+      assertTrue ctx s!"{name}: every predicate holds" lean.all
     | .error e, _ => fail ctx s!"{name}: check failed with {repr e}"
     | _, .error e => fail ctx s!"{name}: checkSql failed with {repr e}"
     match ← (transaction ctx.conn true fun session => load session id).run with
@@ -628,7 +628,7 @@ def uppercaseSection (ctx : Ctx) : Async Unit := do
       pgScript ctx [2 ^ 53 - 1, 2 ^ 53 - 1, 2 ^ 53 - 1]
       Runtime.register Scripts.scoredSpec) | pure ()
   let upper : StudyId := ⟨id.value.toUpper⟩
-  assert ctx "uppercase: the UUID spellings differ" (upper != id)
+  assertTrue ctx "uppercase: the UUID spellings differ" (upper != id)
   let some _ ← pgOnly ctx "uppercase: enroll" (Runtime.enroll upper (Scripts.unit "upper") Scripts.plain)
     | pure ()
   let some view ← pgOnly ctx "uppercase: read" (Runtime.read upper) | pure ()
@@ -697,7 +697,7 @@ def corruptionSection (ctx : Ctx) (scored : Scored) : Async Unit := do
       s!"insert into savi.admissions (study_id, position, unit_id) values ('{id.value}', 0, 'x')"
     corrupted ctx "inputsComplete" id (·.inputsComplete)
     match ← (check ctx.conn id).run with
-    | .ok r => assert ctx "corrupt: inputsComplete: admissionsScored passes" r.admissionsScored
+    | .ok r => assertTrue ctx "corrupt: inputsComplete: admissionsScored passes" r.admissionsScored
     | .error e => fail ctx s!"corrupt: inputsComplete: check failed with {repr e}"
   if let some id ← fresh ctx "evaluationsSound" Scripts.scoredSpec then
     exec ctx "corrupt: evaluationsSound: evaluation"
@@ -712,7 +712,7 @@ def corruptionSection (ctx : Ctx) (scored : Scored) : Async Unit := do
       "insert into savi.evaluation_components (evaluation_id, component, wealth_numerator, wealth_denominator) values ('22222222-2222-4222-8222-222222222222', 0, 1, 1), ('22222222-2222-4222-8222-222222222222', 1, 1, 1)"
     corrupted ctx "evaluationsDecided" id (·.evaluationsDecided)
     match ← (check ctx.conn id).run with
-    | .ok r => assert ctx "corrupt: evaluationsDecided: evaluationsSound passes" r.evaluationsSound
+    | .ok r => assertTrue ctx "corrupt: evaluationsDecided: evaluationsSound passes" r.evaluationsSound
     | .error e => fail ctx s!"corrupt: evaluationsDecided: check failed with {repr e}"
   let digestless : StudyId := ⟨"33333333-3333-4333-8333-333333333333"⟩
   exec ctx "corrupt: specificationDigestsRecorded: study"
@@ -724,7 +724,7 @@ def corruptionSection (ctx : Ctx) (scored : Scored) : Async Unit := do
   corrupted ctx "valuationFixed" valued (·.valuationFixed)
   match ← (check ctx.conn valued).run with
   | .ok r =>
-    assert ctx "corrupt: valuationFixed: specificationDigestsRecorded passes"
+    assertTrue ctx "corrupt: valuationFixed: specificationDigestsRecorded passes"
       r.specificationDigestsRecorded
   | .error e => fail ctx s!"corrupt: valuationFixed: check failed with {repr e}"
   exec ctx "corrupt: evaluationsAbsorbing: evaluation"
@@ -809,7 +809,7 @@ def concurrentBudgetSection (ctx : Ctx) (config : Pg.ConnectConfig) : Async Unit
             waiting := true
             break
         sleep 10
-      assert ctx "concurrent budget: both backends waited for the account lock" waiting
+      assertTrue ctx "concurrent budget: both backends waited for the account lock" waiting
       pure (a, b)).run
     match registrations with
     | .error e => fail ctx s!"concurrent budget: locking failed with {repr e}"
@@ -857,12 +857,12 @@ def ownershipSection (ctx : Ctx) : Async Unit := do
     Postgres Rat Enrollment).run env
   let reportTask ← Async.toIO <| (check ctx.conn id).run
   let sqlTask ← Async.toIO <| (checkSql ctx.conn id).run
-  assert ctx "ownership: refusal waits for the active transaction" (!(← IO.hasFinished refusedTask))
-  assert ctx "ownership: exception waits for the active transaction" (!(← IO.hasFinished exceptionTask))
-  assert ctx "ownership: budget waits for the active transaction" (!(← IO.hasFinished budgetTask))
-  assert ctx "ownership: runtime waits for the active transaction" (!(← IO.hasFinished enrollTask))
-  assert ctx "ownership: check waits for the active transaction" (!(← IO.hasFinished reportTask))
-  assert ctx "ownership: checkSql waits for the active transaction" (!(← IO.hasFinished sqlTask))
+  assertTrue ctx "ownership: refusal waits for the active transaction" (!(← IO.hasFinished refusedTask))
+  assertTrue ctx "ownership: exception waits for the active transaction" (!(← IO.hasFinished exceptionTask))
+  assertTrue ctx "ownership: budget waits for the active transaction" (!(← IO.hasFinished budgetTask))
+  assertTrue ctx "ownership: runtime waits for the active transaction" (!(← IO.hasFinished enrollTask))
+  assertTrue ctx "ownership: check waits for the active transaction" (!(← IO.hasFinished reportTask))
+  assertTrue ctx "ownership: checkSql waits for the active transaction" (!(← IO.hasFinished sqlTask))
   release.resolve ()
   match ← await first with
   | .ok () => pure ()
@@ -870,7 +870,7 @@ def ownershipSection (ctx : Ctx) : Async Unit := do
   match ← await refusedTask with
   | .error e => assertEq ctx "ownership: refusal preserved" e.refused? (some .unknownStudy)
   | .ok () => fail ctx "ownership: refusing transaction succeeded"
-  assert ctx "ownership: exception preserved" (← await exceptionTask)
+  assertTrue ctx "ownership: exception preserved" (← await exceptionTask)
   match ← await budgetTask with
   | .ok () => pure ()
   | .error e => fail ctx s!"ownership: write after cleanup failed with {repr e}"
@@ -884,7 +884,7 @@ def ownershipSection (ctx : Ctx) : Async Unit := do
   | .error e => fail ctx s!"ownership: runtime read failed with {repr e}"
   match ← await reportTask, ← await sqlTask with
   | .ok lean, .ok sql =>
-    assert ctx "ownership: loaded predicates hold" lean.all
+    assertTrue ctx "ownership: loaded predicates hold" lean.all
     assertEq ctx "ownership: shipped queries agree" sql lean
   | .error e, _ => fail ctx s!"ownership: check failed with {repr e}"
   | _, .error e => fail ctx s!"ownership: checkSql failed with {repr e}"
@@ -963,8 +963,8 @@ def numericLimitSection (ctx : Ctx) : Async Unit := do
   | other => fail ctx s!"numeric limit: expected an oversized numerator refusal, got {repr other}"
   match ← (transaction ctx.conn true loadBudgets).run with
   | .ok budgets =>
-    assert ctx "numeric limit: all 32768 groups read back exactly" (budgets.contains largest)
-    assert ctx "numeric limit: oversized account absent" !(budgets.any (·.id == oversized.id))
+    assertTrue ctx "numeric limit: all 32768 groups read back exactly" (budgets.contains largest)
+    assertTrue ctx "numeric limit: oversized account absent" !(budgets.any (·.id == oversized.id))
   | .error e => fail ctx s!"numeric limit: reading budgets failed with {repr e}"
 
 /-- The whole test. -/

@@ -96,18 +96,20 @@ workspace. Run it for changes to module metadata, toolchain ownership, public
 Bazel labels or the `Savi` facade.
 
 When `MODULE.bazel`, a module dependency, the Mathlib pin or the toolchain pin
-changes, refresh and verify the lockfile explicitly:
+changes, run these commands in the root and downstream workspaces to refresh
+and verify both lockfiles.
 
 ```bash
 bazel mod graph --lockfile_mode=update
 bazel mod graph --lockfile_mode=error
 ```
 
-The Lean release is chosen by the Mathlib pin: `lean-toolchain` must equal
-Mathlib's file byte for byte, `expected_version` in `MODULE.bazel` and the
-`ELAN_TOOLCHAIN` line in `.bazelrc` must name the same release. Review
-`MODULE.bazel.lock` with the source change and commit it when it changes. Do
-not commit Bazel output trees, `.lake/`, editor state or generated artifacts.
+The Mathlib pin determines the Lean release. `lean-toolchain` must equal
+Mathlib's file byte for byte. Both Bazel roots register `lean4_upstream_std`
+from `@rules_lean//nix:toolchain.nix`. Select a `rules_lean` revision that
+provides the matching release. Review both `MODULE.bazel.lock` files with
+the source change and commit them when they change. Keep Bazel output
+trees, `.lake/`, editor state and generated artifacts out of commits.
 
 ## Change discipline
 

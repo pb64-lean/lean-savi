@@ -13,47 +13,50 @@ module(
 bazel_dep(name = "rules_lean", version = "0.1.0")
 archive_override(
     module_name = "rules_lean",
-    integrity = "sha256-uOKwWzQTFRRrLlL70Vl/LYGln6g+Kx7in5bGr01GkV8=",
-    strip_prefix = "rules_lean-945812c9b672f4eda9ac9ea87c2129d7a6842ce6",
+    # Expose the selected toolchain's native Lake library alongside the Mathlib cache.
+    patches = ["//patches:rules-lean-mathlib-lake-runtime.patch"],
+    patch_strip = 1,
+    integrity = "sha256-+mvsMahwFY5/WcxE89Gqskio6HCFi1XSWEZonNSISpo=",
+    strip_prefix = "rules_lean-9803f8057d142ca3d652a8ba30f91cc260d05acc",
     urls = [
-        "https://github.com/pb64-lean/rules_lean/archive/945812c9b672f4eda9ac9ea87c2129d7a6842ce6.tar.gz",
+        "https://github.com/pb64-lean/rules_lean/archive/9803f8057d142ca3d652a8ba30f91cc260d05acc.tar.gz",
     ],
 )
 
 # Persistence layer: checked PostgreSQL schema and query generation, the
 # PostgreSQL client beneath it, and the TLS foundation the client requires.
 # Each module's own overrides are ignored in dependency mode, so the root
-# repeats every pin. lean-pgx is pinned at the commit before its generator
-# started breaking array literals across lines inside structure instances,
-# which the registered Lean release does not parse for the multi-column keys
-# of the persistence schema.
+# repeats every pin.
 bazel_dep(name = "lean-pgx", version = "0.1.0")
 archive_override(
     module_name = "lean-pgx",
-    integrity = "sha256-pfR9ZIX2asVxo2F2OqcT5JiliVgbxBOx/bnkfBzRe24=",
-    strip_prefix = "lean-pgx-a6d8e63a8be714554bcace8c11d4231076921531",
+    # Keep fields aligned in generated descriptors for composite keys.
+    patches = ["//patches:lean-pgx-record-layout.patch"],
+    patch_strip = 1,
+    integrity = "sha256-0p2uph0Fxnobm5Oo2ZwuOuqrZdCjcneLqKJHNm2IEBE=",
+    strip_prefix = "lean-pgx-b93776321a6b5c21e8201f9aace786601cf54f48",
     urls = [
-        "https://github.com/pb64-lean/lean-pgx/archive/a6d8e63a8be714554bcace8c11d4231076921531.tar.gz",
+        "https://github.com/pb64-lean/lean-pgx/archive/b93776321a6b5c21e8201f9aace786601cf54f48.tar.gz",
     ],
 )
 
 bazel_dep(name = "pg-lean", version = "0.1.0", repo_name = "pg_lean")
 archive_override(
     module_name = "pg-lean",
-    integrity = "sha256-usjNzPqCsi5NcbQ1LkRvEpgSsm1/jb7oNYwtkr/zd2w=",
-    strip_prefix = "pg-lean-6d1d1043cd82bf64e8dc504892bd4b4a7081ff35",
+    integrity = "sha256-uOY7sHbKe6GWVsdbv2OGQp9rS2BTvQaW3qzsBxBW1kc=",
+    strip_prefix = "pg-lean-1fb600232f358251f1261ea315fbcbb9db533086",
     urls = [
-        "https://github.com/pb64-lean/pg-lean/archive/6d1d1043cd82bf64e8dc504892bd4b4a7081ff35.tar.gz",
+        "https://github.com/pb64-lean/pg-lean/archive/1fb600232f358251f1261ea315fbcbb9db533086.tar.gz",
     ],
 )
 
 bazel_dep(name = "tls13-lean", version = "0.1.0", repo_name = "tls13_lean")
 archive_override(
     module_name = "tls13-lean",
-    integrity = "sha256-vgargdfA7hhiIIaXP14okda2Zo4nFRLus1nPVTfRvsc=",
-    strip_prefix = "tls13-lean-0c61f21f3f0e46aa8789cd10f4e03871d1c002db",
+    integrity = "sha256-nDcnQ6pBtxPVM3OBnR0D76YA1uIoQozdz+IuwItGXzk=",
+    strip_prefix = "tls13-lean-0afdbe38f53e5ad3c8906aaf59eb9ff47e1337c0",
     urls = [
-        "https://github.com/pb64-lean/tls13-lean/archive/0c61f21f3f0e46aa8789cd10f4e03871d1c002db.tar.gz",
+        "https://github.com/pb64-lean/tls13-lean/archive/0afdbe38f53e5ad3c8906aaf59eb9ff47e1337c0.tar.gz",
     ],
 )
 
@@ -75,20 +78,22 @@ lean.mathlib(
 use_repo(lean, "mathlib")
 
 # Lean toolchain for lean-savi's own builds and tests only. The release is the
-# one Mathlib's pin names, resolved from the developer's elan installation.
+# one Mathlib's pin names, provided by the rules_lean Nix expression.
 # Consumers register their own toolchain of the same version.
 lean_dev = use_extension(
     "@rules_lean//lean:extensions.bzl",
     "lean",
     dev_dependency = True,
 )
-lean_dev.local_toolchain(
+lean_dev.nix_toolchain(
     name = "lean4",
-    expected_version = "4.31.0",
+    attr = "lean4_upstream_std",
+    nix_file = "@rules_lean//nix:toolchain.nix",
+    nix_file_deps = [
+        "@rules_lean//nix:default.nix",
+        "@rules_lean//nix:lean-overlay.nix",
+        "@rules_lean//nix:sources.json",
+    ],
 )
 use_repo(lean_dev, "lean4_toolchain")
-
-register_toolchains(
-    "@lean4_toolchain//:all",
-    dev_dependency = True,
-)
+register_toolchains("@lean4_toolchain//:all", dev_dependency = True)

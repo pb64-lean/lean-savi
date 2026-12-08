@@ -123,7 +123,7 @@ theorem ipwScore_observedScore_eq (bound : ℚ) (A : ℕ → Ω → Arm) (Yc Yb 
     (ipwScore bound (A n ω) p (observedScore A Yc Yb n ω) : ℝ) =
       ((clip bound (Yc n ω) / p : ℚ) : ℝ) * candidateIndicator A n ω -
         ((clip bound (Yb n ω) / (1 - p) : ℚ) : ℝ) * (1 - candidateIndicator A n ω) := by
-  simp only [candidateIndicator, Set.indicator_apply, Set.mem_setOf_eq, Pi.one_apply,
+  simp only [candidateIndicator, Set.indicator_apply, Set.mem_ofPred_eq, Pi.one_apply,
     observedScore]
   cases h : A n ω with
   | candidate => simp [ipwScore]

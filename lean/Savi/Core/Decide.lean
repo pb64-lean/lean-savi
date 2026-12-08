@@ -39,7 +39,7 @@ theorem decide_rejectNull_iff (minAdmitted maxAdmitted : Nat) (alpha : Rat) (n :
       (minAdmitted ≤ n ∧ 1 / alpha ≤ e) ∧ ∀ x ∈ v, x.holds = true := by
   unfold Savi.decide
   by_cases hwin : minAdmitted ≤ n ∧ 1 / alpha ≤ e
-  · rw [if_pos hwin]
+  · rw [ite_eq_left hwin]
     cases hf : v.filter (fun x => !x.holds) with
     | nil =>
       rw [List.filter_eq_nil_iff] at hf
@@ -59,7 +59,7 @@ theorem decide_rejectNull_iff (minAdmitted maxAdmitted : Nat) (alpha : Rat) (n :
       · intro ⟨_, hall⟩
         have := hall y hy.1
         simp [this] at hy
-  · rw [if_neg hwin]
+  · rw [ite_eq_right hwin]
     constructor
     · intro habs
       split at habs <;> exact absurd habs (by simp)
@@ -89,13 +89,13 @@ theorem decide_exhausted_iff (minAdmitted maxAdmitted : Nat) (alpha : Rat) (n : 
       ¬ (minAdmitted ≤ n ∧ 1 / alpha ≤ e) ∧ maxAdmitted ≤ n := by
   unfold Savi.decide
   by_cases hwin : minAdmitted ≤ n ∧ 1 / alpha ≤ e
-  · rw [if_pos hwin]
+  · rw [ite_eq_left hwin]
     cases hf : v.filter (fun x => !x.holds) <;> simp [hwin]
-  · rw [if_neg hwin]
+  · rw [ite_eq_right hwin]
     by_cases hmax : maxAdmitted ≤ n
-    · rw [if_pos hmax]
+    · rw [ite_eq_left hmax]
       simp [hwin, hmax]
-    · rw [if_neg hmax]
+    · rw [ite_eq_right hmax]
       simp [hwin, hmax]
 
 /-- The decision is `continue` exactly when it is not the case that the
@@ -107,13 +107,13 @@ theorem decide_continue_iff (minAdmitted maxAdmitted : Nat) (alpha : Rat) (n : N
       ¬ (minAdmitted ≤ n ∧ 1 / alpha ≤ e) ∧ n < maxAdmitted := by
   unfold Savi.decide
   by_cases hwin : minAdmitted ≤ n ∧ 1 / alpha ≤ e
-  · rw [if_pos hwin]
+  · rw [ite_eq_left hwin]
     cases hf : v.filter (fun x => !x.holds) <;> simp [hwin]
-  · rw [if_neg hwin]
+  · rw [ite_eq_right hwin]
     by_cases hmax : maxAdmitted ≤ n
-    · rw [if_pos hmax]
+    · rw [ite_eq_left hmax]
       simp [hwin, hmax]
-    · rw [if_neg hmax]
+    · rw [ite_eq_right hmax]
       simp [hwin, Nat.lt_of_not_le hmax]
 
 /-- The decision is `vetoed failing` exactly when the prefix length has
@@ -126,7 +126,7 @@ theorem decide_vetoed_iff (minAdmitted maxAdmitted : Nat) (alpha : Rat) (n : Nat
         failing = (v.filter (fun x => !x.holds)).map Verdict.name := by
   unfold Savi.decide
   by_cases hwin : minAdmitted ≤ n ∧ 1 / alpha ≤ e
-  · rw [if_pos hwin]
+  · rw [ite_eq_left hwin]
     cases hf : v.filter (fun x => !x.holds) with
     | nil => simp [hwin]
     | cons y ys =>
@@ -137,7 +137,7 @@ theorem decide_vetoed_iff (minAdmitted maxAdmitted : Nat) (alpha : Rat) (n : Nat
         exact ⟨by rw [← this]; simp, this.symm⟩
       · intro ⟨_, h⟩
         rw [h]
-  · rw [if_neg hwin]
+  · rw [ite_eq_right hwin]
     split <;> simp [hwin]
 
 end Savi

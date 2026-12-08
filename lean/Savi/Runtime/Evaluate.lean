@@ -185,7 +185,7 @@ theorem evaluateWith_eq_foldFrom (c : Cache) (s : StudySpec) (rules : List (List
     evaluateWith c s rules pre =
       foldFrom s rules c.components (pre.take c.prefixLength) (pre.drop c.prefixLength) := by
   unfold evaluateWith
-  rw [if_pos ⟨hl, hd, hn⟩]
+  rw [ite_eq_left ⟨hl, hd, hn⟩]
 
 /-- A cache entry whose length is at most the prefix length, whose digest is
 the digest of the prefix of that length, and whose components are the
@@ -197,7 +197,7 @@ theorem evaluateWith_eq_of_sound (c : Cache) (s : StudySpec) (rules : List (List
     (hc : c.components = s.evaluate rules (pre.take c.prefixLength)) :
     evaluateWith c s rules pre = s.evaluate rules pre := by
   unfold evaluateWith
-  rw [if_pos ⟨hl, hd, by rw [hc, StudySpec.length_evaluate]⟩, hc, foldFrom_evaluate,
+  rw [ite_eq_left ⟨hl, hd, by rw [hc, StudySpec.length_evaluate]⟩, hc, foldFrom_evaluate,
     List.take_append_drop]
 
 /-- A cache entry whose length and digest are those of the prefix, with one
@@ -237,7 +237,7 @@ theorem continueFrom_eq_foldFrom (s : StudySpec) (rules : List (List Input → R
     (hd : e.prefixDigest = digest pre) (hn : e.components.length = rules.length) :
     continueFrom s rules e pre rest = foldFrom s rules e.components pre rest := by
   unfold continueFrom
-  rw [if_pos ⟨hl, hd, hn⟩]
+  rw [ite_eq_left ⟨hl, hd, hn⟩]
 
 /-- A stored evaluation whose length and digest are those of the drained
 prefix, with one component per rule, is continued: `continueFrom` gives its

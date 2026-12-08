@@ -18,7 +18,6 @@ namespace Savi
 theorem sha256_size (b : ByteArray) : (Pg.Crypto.sha256 b).size = 32 := by
   unfold Pg.Crypto.sha256
   simp only [Id.run, bind, pure]
-  split
   simp only [List.forIn_cons, List.forIn_nil, bind, pure, ByteArray.size_push, ByteArray.size_empty]
 
 /-- The SHA-256 digest of a byte string. -/

@@ -53,12 +53,12 @@ private theorem mem_append_singleton {α : Type} {l : List α} {x y : α} :
 /-- The rows of a study after appending a row of another study. -/
 private theorem rowsOf_append_ne {α : Type} (rows : List (StudyId × α)) (r : StudyId × α)
     {id : StudyId} (h : r.1 ≠ id) : Store.rowsOf (rows ++ [r]) id = Store.rowsOf rows id := by
-  rw [Store.rowsOf_append, if_neg h, List.append_nil]
+  rw [Store.rowsOf_append, ite_eq_right h, List.append_nil]
 
 /-- The rows of a study after appending a row of that study. -/
 private theorem rowsOf_append_eq {α : Type} (rows : List (StudyId × α)) (r : StudyId × α)
     {id : StudyId} (h : r.1 = id) : Store.rowsOf (rows ++ [r]) id = Store.rowsOf rows id ++ [r.2] := by
-  rw [Store.rowsOf_append, if_pos h]
+  rw [Store.rowsOf_append, ite_eq_left h]
 
 /-- Clipping is idempotent. -/
 private theorem clip_clip (bound x : Rat) : clip bound (clip bound x) = clip bound x := by
@@ -73,11 +73,11 @@ private theorem scores_append (st : Store) (id : StudyId) (r : Score) (id' : Stu
   rw [Store.rowsOf_append, List.filter_append]
   congr 1
   by_cases h1 : id = id'
-  · rw [if_pos h1, List.filter_cons, List.filter_nil]
+  · rw [ite_eq_left h1, List.filter_cons, List.filter_nil]
     by_cases h2 : r.unit = u
-    · rw [if_pos (decide_eq_true h2), if_pos ⟨h1, h2⟩]
-    · rw [if_neg (by simp [h2]), if_neg (fun h => h2 h.2)]
-  · rw [if_neg h1, List.filter_nil, if_neg (fun h => h1 h.1)]
+    · rw [ite_eq_left (decide_eq_true h2), ite_eq_left ⟨h1, h2⟩]
+    · rw [ite_eq_right (by simp [h2]), ite_eq_right (fun h => h2 h.2)]
+  · rw [ite_eq_right h1, List.filter_nil, ite_eq_right (fun h => h1 h.1)]
 
 /-- The study row an evaluation makes terminal keeps its identity. -/
 private theorem markTerminal_id (id : StudyId) (evalId : EvaluationId) (a : Study) :
@@ -668,7 +668,7 @@ private theorem step_enroll {Outcome : Type} {host : Host Outcome} {id : StudyId
             · obtain ⟨e', he', h1⟩ := hst.exclusionsEnrolled id' x hx
               exact ⟨e', by rw [hE id']; exact List.mem_append_left _ he', h1⟩
             · refine ⟨e, ?_, hunit⟩
-              rw [hE id', if_pos heq]
+              rw [hE id', ite_eq_left heq]
               exact List.mem_append_right _ List.mem_cons_self
           · rw [List.append_nil] at hx
             obtain ⟨e', he', h1⟩ := hst.exclusionsEnrolled id' x hx
@@ -1317,14 +1317,14 @@ private theorem step_evaluate {Outcome : Type} {host : Host Outcome} {id : Study
     intro id' e1 he1 e2 he2 hl
     by_cases hid : id = id'
     · subst hid
-      rw [if_pos rfl] at he1 he2
+      rw [ite_eq_left rfl] at he1 he2
       rcases mem_append_singleton.mp he1 with h1l | rfl <;>
         rcases mem_append_singleton.mp he2 with h2l | rfl
       · exact hst.evaluationsDistinct id e1 h1l e2 h2l hl
       · exact absurd (hl.trans hlen) (hfresh e1 h1l)
       · exact absurd (hl.symm.trans hlen) (hfresh e2 h2l)
       · rfl
-    · rw [if_neg hid, List.append_nil] at he1 he2
+    · rw [ite_eq_right hid, List.append_nil] at he1 he2
       exact hst.evaluationsDistinct id' e1 he1 e2 he2 hl
   have hnewPrefix : ev.prefixLength ≤ (inputs st s).length ∧
       ev.prefixDigest = digest ((inputs st s).take ev.prefixLength) := by
@@ -1396,22 +1396,22 @@ private theorem step_evaluate {Outcome : Type} {host : Host Outcome} {id : Study
           rw [hst'] at hs'
           rw [hV s'.id] at he'
           by_cases hid : id = s'.id
-          · rw [if_pos hid] at he'
+          · rw [ite_eq_left hid] at he'
             rcases mem_append_singleton.mp he' with hl | rfl
             · exact hst.evaluationsPrefix s' hs' e' hl
             · rw [hunique s' hs' hid.symm]
               exact hnewPrefix
-          · rw [if_neg hid, List.append_nil] at he'
+          · rw [ite_eq_right hid, List.append_nil] at he'
             exact hst.evaluationsPrefix s' hs' e' he'
         evaluationsEvidence := by
           intro id' e' he'
           rw [hV id'] at he'
           by_cases hid : id = id'
-          · rw [if_pos hid] at he'
+          · rw [ite_eq_left hid] at he'
             rcases mem_append_singleton.mp he' with hl | rfl
             · exact hst.evaluationsEvidence id' e' hl
             · exact hevi
-          · rw [if_neg hid, List.append_nil] at he'
+          · rw [ite_eq_right hid, List.append_nil] at he'
             exact hst.evaluationsEvidence id' e' he'
         evaluationsComponents := by
           intro s' hs' exponents hex e' he'
@@ -1419,37 +1419,37 @@ private theorem step_evaluate {Outcome : Type} {host : Host Outcome} {id : Study
           rw [hst'] at hs'
           rw [hV s'.id] at he'
           by_cases hid : id = s'.id
-          · rw [if_pos hid] at he'
+          · rw [ite_eq_left hid] at he'
             rcases mem_append_singleton.mp he' with hl | rfl
             · exact hst.evaluationsComponents s' hs' exponents hex e' hl
             · have hss : s' = s := hunique s' hs' hid.symm
               subst hss
               rw [hlen, List.take_length]
               exact hcomps exponents hex
-          · rw [if_neg hid, List.append_nil] at he'
+          · rw [ite_eq_right hid, List.append_nil] at he'
             exact hst.evaluationsComponents s' hs' exponents hex e' he'
         evaluationsRuntime := by
           intro id' e' he'
           rw [hV id'] at he'
           by_cases hid : id = id'
-          · rw [if_pos hid] at he'
+          · rw [ite_eq_left hid] at he'
             rcases mem_append_singleton.mp he' with hl | rfl
             · exact hst.evaluationsRuntime id' e' hl
             · exact hrt
-          · rw [if_neg hid, List.append_nil] at he'
+          · rw [ite_eq_right hid, List.append_nil] at he'
             exact hst.evaluationsRuntime id' e' he'
         active := by
           intro s' hs' hnone' e' he'
           rw [hst'] at hs'
           rw [hV s'.id] at he'
           by_cases hid : id = s'.id
-          · rw [if_pos hid] at he'
+          · rw [ite_eq_left hid] at he'
             rcases mem_append_singleton.mp he' with hl | rfl
             · exact hst.active s' hs' hnone' e' hl
             · have hss : s' = s := hunique s' hs' hid.symm
               subst hss
               exact hcont hnone'
-          · rw [if_neg hid, List.append_nil] at he'
+          · rw [ite_eq_right hid, List.append_nil] at he'
             exact hst.active s' hs' hnone' e' he'
         terminal := by
           intro s' hs' tid htid
@@ -1458,18 +1458,18 @@ private theorem step_evaluate {Outcome : Type} {host : Host Outcome} {id : Study
           · have hss : s' = s := hunique s' hs' hid.symm
             subst hss
             obtain ⟨t, ht, h1, h2, hall, hevdec⟩ := hdecTerm tid htid
-            refine ⟨t, by rw [hV, if_pos hid]; exact List.mem_append_left _ ht, h1, h2, ?_⟩
+            refine ⟨t, by rw [hV, ite_eq_left hid]; exact List.mem_append_left _ ht, h1, h2, ?_⟩
             intro e' he'
-            rw [hV, if_pos hid] at he'
+            rw [hV, ite_eq_left hid] at he'
             rcases mem_append_singleton.mp he' with hl | rfl
             · exact hall e' hl
             · obtain ⟨hle, _⟩ := hst.evaluationsPrefix s' hsmem t ht
               rw [hlen]
               exact ⟨fun hlt => absurd hlt (Nat.not_lt.mpr hle), fun _ => hevdec⟩
           · obtain ⟨t, ht, h1, h2, hall⟩ := hst.terminal s' hs' tid htid
-            refine ⟨t, by rw [hV, if_neg hid, List.append_nil]; exact ht, h1, h2, ?_⟩
+            refine ⟨t, by rw [hV, ite_eq_right hid, List.append_nil]; exact ht, h1, h2, ?_⟩
             intro e' he'
-            rw [hV, if_neg hid, List.append_nil] at he'
+            rw [hV, ite_eq_right hid, List.append_nil] at he'
             exact hall e' he'
         evaluationsVerdicts := by
           intro a ha
@@ -1482,7 +1482,7 @@ private theorem step_evaluate {Outcome : Type} {host : Host Outcome} {id : Study
           have hold := hst.evaluationsDecided a ha
           rw [hV]
           by_cases hid : id = a.id
-          · rw [if_pos hid]
+          · rw [ite_eq_left hid]
             have has : a = s := hunique a ha hid.symm
             subst a
             cases hptr : s.terminalEvaluation with
@@ -1502,7 +1502,7 @@ private theorem step_evaluate {Outcome : Type} {host : Host Outcome} {id : Study
               · have htlen := (hst.evaluationsPrefix s hsmem t ht).1
                 have htne := hfresh t (hsid ▸ ht)
                 omega
-          · rw [if_neg hid, List.append_nil]
+          · rw [ite_eq_right hid, List.append_nil]
             exact hold
         budgetsDistinct := by rw [hst']; exact hst.budgetsDistinct
         budgetsNonneg := by rw [hst']; exact hst.budgetsNonneg
@@ -1527,9 +1527,9 @@ private theorem step_evaluate {Outcome : Type} {host : Host Outcome} {id : Study
       intro a
       rw [hst']
       by_cases hid : a.id = id
-      · rw [if_pos hid]
+      · rw [ite_eq_left hid]
         rfl
-      · rw [if_neg hid]
+      · rw [ite_eq_right hid]
         rfl
     exact
       { studiesDistinct := by
@@ -1557,9 +1557,9 @@ private theorem step_evaluate {Outcome : Type} {host : Host Outcome} {id : Study
           intro s'' hs''
           obtain ⟨a, ha, rfl⟩ := (hmem s'').mp hs''
           by_cases hid : a.id = id
-          · rw [if_pos hid]
+          · rw [ite_eq_left hid]
             exact ⟨fun _ => rfl, fun _ => rfl⟩
-          · rw [if_neg hid]
+          · rw [ite_eq_right hid]
             exact hst.statusTerminal a ha
         enrollmentsRegistered := by
           intro id' e' he'
@@ -1619,22 +1619,22 @@ private theorem step_evaluate {Outcome : Type} {host : Host Outcome} {id : Study
           rw [markTerminal_id] at he'
           rw [hV a.id] at he'
           by_cases hid : id = a.id
-          · rw [if_pos hid] at he'
+          · rw [ite_eq_left hid] at he'
             rcases mem_append_singleton.mp he' with hl | rfl
             · exact hst.evaluationsPrefix a ha e' hl
             · rw [hunique a ha hid.symm]
               exact hnewPrefix
-          · rw [if_neg hid, List.append_nil] at he'
+          · rw [ite_eq_right hid, List.append_nil] at he'
             exact hst.evaluationsPrefix a ha e' he'
         evaluationsEvidence := by
           intro id' e' he'
           rw [hV id'] at he'
           by_cases hid : id = id'
-          · rw [if_pos hid] at he'
+          · rw [ite_eq_left hid] at he'
             rcases mem_append_singleton.mp he' with hl | rfl
             · exact hst.evaluationsEvidence id' e' hl
             · exact hevi
-          · rw [if_neg hid, List.append_nil] at he'
+          · rw [ite_eq_right hid, List.append_nil] at he'
             exact hst.evaluationsEvidence id' e' he'
         evaluationsComponents := by
           intro s'' hs'' exponents hex e' he'
@@ -1644,50 +1644,50 @@ private theorem step_evaluate {Outcome : Type} {host : Host Outcome} {id : Study
           rw [markTerminal_specification] at hex ⊢
           rw [hV a.id] at he'
           by_cases hid : id = a.id
-          · rw [if_pos hid] at he'
+          · rw [ite_eq_left hid] at he'
             rcases mem_append_singleton.mp he' with hl | rfl
             · exact hst.evaluationsComponents a ha exponents hex e' hl
             · have has : a = s := hunique a ha hid.symm
               subst has
               rw [hlen, List.take_length]
               exact hcomps exponents hex
-          · rw [if_neg hid, List.append_nil] at he'
+          · rw [ite_eq_right hid, List.append_nil] at he'
             exact hst.evaluationsComponents a ha exponents hex e' he'
         evaluationsRuntime := by
           intro id' e' he'
           rw [hV id'] at he'
           by_cases hid : id = id'
-          · rw [if_pos hid] at he'
+          · rw [ite_eq_left hid] at he'
             rcases mem_append_singleton.mp he' with hl | rfl
             · exact hst.evaluationsRuntime id' e' hl
             · exact hrt
-          · rw [if_neg hid, List.append_nil] at he'
+          · rw [ite_eq_right hid, List.append_nil] at he'
             exact hst.evaluationsRuntime id' e' he'
         active := by
           intro s'' hs'' hnone' e' he'
           obtain ⟨a, ha, rfl⟩ := (hmem s'').mp hs''
           by_cases hid : a.id = id
-          · rw [if_pos hid] at hnone'
+          · rw [ite_eq_left hid] at hnone'
             cases hnone'
-          · rw [if_neg hid] at hnone' he'
-            rw [hV a.id, if_neg (fun h => hid h.symm), List.append_nil] at he'
+          · rw [ite_eq_right hid] at hnone' he'
+            rw [hV a.id, ite_eq_right (fun h => hid h.symm), List.append_nil] at he'
             exact hst.active a ha hnone' e' he'
         terminal := by
           intro s'' hs'' tid htid
           obtain ⟨a, ha, rfl⟩ := (hmem s'').mp hs''
           by_cases hid : a.id = id
-          · rw [if_pos hid] at htid ⊢
+          · rw [ite_eq_left hid] at htid ⊢
             have htid' : tid = evalId := (Option.some.inj htid).symm
             subst htid'
             have has : a = s := hunique a ha hid
             subst has
             refine ⟨ev, ?_, hevid, hB.2, ?_⟩
             · show ev ∈ st'.evaluations a.id
-              rw [hV, if_pos hid.symm]
+              rw [hV, ite_eq_left hid.symm]
               exact List.mem_append_right _ List.mem_cons_self
             · intro e' he'
               have he'' : e' ∈ st'.evaluations a.id := he'
-              rw [hV, if_pos hid.symm] at he''
+              rw [hV, ite_eq_left hid.symm] at he''
               rcases mem_append_singleton.mp he'' with hl | rfl
               · have hc := hst.active a hsmem hB.1 e' hl
                 obtain ⟨hle, _⟩ := hst.evaluationsPrefix a hsmem e' hl
@@ -1696,12 +1696,12 @@ private theorem step_evaluate {Outcome : Type} {host : Host Outcome} {id : Study
                   exact Nat.lt_of_le_of_ne hle (hfresh e' (hid ▸ hl))
                 exact ⟨fun _ => hc, fun hge => absurd hge (Nat.not_le.mpr hlt)⟩
               · exact ⟨fun hlt => absurd hlt (Nat.lt_irrefl _), fun _ => rfl⟩
-          · rw [if_neg hid] at htid ⊢
+          · rw [ite_eq_right hid] at htid ⊢
             obtain ⟨t, ht, h1, h2, hall⟩ := hst.terminal a ha tid htid
             have hne : id ≠ a.id := fun h => hid h.symm
-            refine ⟨t, by rw [hV, if_neg hne, List.append_nil]; exact ht, h1, h2, ?_⟩
+            refine ⟨t, by rw [hV, ite_eq_right hne, List.append_nil]; exact ht, h1, h2, ?_⟩
             intro e' he'
-            rw [hV, if_neg hne, List.append_nil] at he'
+            rw [hV, ite_eq_right hne, List.append_nil] at he'
             exact hall e' he'
         evaluationsVerdicts := by
           intro s' hs' e he
@@ -1713,13 +1713,13 @@ private theorem step_evaluate {Outcome : Type} {host : Host Outcome} {id : Study
           intro s' hs'
           obtain ⟨a, ha, rfl⟩ := (hmem _).mp hs'
           by_cases hid : a.id = id
-          · rw [if_pos hid]
+          · rw [ite_eq_left hid]
             have has : a = s := hunique a ha hid
             subst a
             change ∃ t ∈ st'.evaluations s.id, t.id = evalId ∧ t.decision ≠ .continue ∧
               ∀ r ∈ st'.evaluations s.id, r.prefixLength ≤ t.prefixLength →
                 r.decision = s.specification.decide r.prefixLength r.evidence r.verdicts
-            rw [hV, if_pos hid.symm]
+            rw [hV, ite_eq_left hid.symm]
             refine ⟨ev, List.mem_append_right _ List.mem_cons_self, hevid, hB.2, ?_⟩
             have hold := hst.evaluationsDecided s hsmem
             rw [hB.1] at hold
@@ -1727,7 +1727,7 @@ private theorem step_evaluate {Outcome : Type} {host : Host Outcome} {id : Study
             rcases mem_append_singleton.mp hr with hr | rfl
             · exact hold r hr
             · exact hdecActive hB.1
-          · rw [if_neg hid, hV, if_neg (Ne.symm hid), List.append_nil]
+          · rw [ite_eq_right hid, hV, ite_eq_right (Ne.symm hid), List.append_nil]
             exact hst.evaluationsDecided a ha
         budgetsDistinct := by rw [hst']; exact hst.budgetsDistinct
         budgetsNonneg := by rw [hst']; exact hst.budgetsNonneg
@@ -1826,7 +1826,7 @@ theorem terminal_set_once {Outcome : Type} {host : Host Outcome} {st st' : Store
         have hnone := hB.1
         rw [hss, ht] at hnone
         cases hnone
-      · rw [if_neg hid]
+      · rw [ite_eq_right hid]
         exact ht
 
 /-- Every enrollment row of the store before an operation is an enrollment

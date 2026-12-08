@@ -1,0 +1,11 @@
+--- a/lean/Pgx/Codegen/Emit.lean
++++ b/lean/Pgx/Codegen/Emit.lean
+@@ -146,4 +146,6 @@
+ private def recordExpr (body : String) : String :=
+-  "{ " ++ body ++ " }"
++  -- Start multiline records at the same field indentation as array continuations.
++  let opening := if body.contains '\n' then "{\n    " else "{ "
++  opening ++ body ++ " }"
+-
++
+ private def optionExpr (value : Option String) : String :=

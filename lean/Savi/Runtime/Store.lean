@@ -417,7 +417,7 @@ theorem insertByPosition_eq_append (a : Admission) (l : List Admission)
   | cons b t ih =>
     unfold insertByPosition
     have hb : ¬ a.position < b.position := Nat.not_lt.mpr (h b List.mem_cons_self)
-    rw [if_neg hb, ih fun x hx => h x (List.mem_cons_of_mem b hx)]
+    rw [ite_eq_right hb, ih fun x hx => h x (List.mem_cons_of_mem b hx)]
     rfl
 
 /-- Folding insertion by position over admissions keeps the accumulated

@@ -614,7 +614,7 @@ theorem assignmentExogenous_not_predictable {μ : Measure Ω} [IsProbabilityMeas
       have h' : ((P n ω : ℚ) : ℝ) ≤ ((1 - f : ℚ) : ℝ) := by exact_mod_cast (hfloor ω).2
       push_cast at h'
       exact h'
-    simp only [candidateIndicator, Set.indicator_apply, Set.mem_setOf_eq, Pi.one_apply] at hω
+    simp only [candidateIndicator, Set.indicator_apply, Set.mem_ofPred_eq, Pi.one_apply] at hω
     split_ifs at hω <;> linarith
   rw [ae_iff] at hae
   simp at hae
@@ -833,7 +833,7 @@ evidence under its rules (`StudySpec.evidenceWith_const`). -/
 theorem rejectionSet_eq_rejectionSetWith (s : StudySpec) (X : ℕ → Ω → Input)
     (V : ℕ → Ω → List Verdict) : rejectionSet s X V = rejectionSetWith s s.stakes.rules X V := by
   ext ω
-  simp only [rejectionSet, rejectionSetWith, Set.mem_setOf_eq, StudySpec.evidenceWith_const]
+  simp only [rejectionSet, rejectionSetWith, Set.mem_ofPred_eq, StudySpec.evidenceWith_const]
 
 /-- The number of false rejections under the constant grids of the studies
 is the number under the constant rules of every grid. -/

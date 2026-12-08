@@ -59,6 +59,11 @@ namespace Savi.Theory
 
 variable {Ω : Type*} {mΩ : MeasurableSpace Ω}
 
+private theorem measurable_armOf {m : MeasurableSpace Ω} {P : Ω → ℚ} {T : Ω → Ticket}
+    (hP : Measurable[m] P) (hT : Measurable[m] T) : Measurable[m] fun ω => armOf (P ω) (T ω) :=
+  (Measurable.of_discrete (f := fun p : ℚ × Ticket => armOf p.1 p.2)).comp
+    (f := fun ω => (P ω, T ω)) (hP.prodMk hT)
+
 /-- An arm of unit `n + 1` determined by propensity `P n` and a ticket `T n`
 measurable at time `n` is incompatible with `AssignmentExogenous` under a
 positive floor on the propensity, on a probability measure with both arms'
@@ -73,8 +78,7 @@ theorem assignmentExogenous_not_of_ticket_predictable {μ : Measure Ω} [IsProba
     (hT : Measurable[F n] (T n)) (hA : A (n + 1) = fun ω => armOf (P n ω) (T n ω)) : False := by
   refine assignmentExogenous_not_predictable hex hc hb hf hfloor ?_
   rw [hA]
-  exact (Measurable.of_discrete (f := fun p : ℚ × Ticket => armOf p.1 p.2)).comp
-    ((hex.propensity_measurable n).prodMk hT)
+  exact measurable_armOf (hex.propensity_measurable n) hT
 
 /-- The count `k` of a propensity `k / 2^53` on the ticket grid is
 `⌊p · 2^53⌋₊`. -/
@@ -199,8 +203,7 @@ theorem AssignmentExogenous_of_uniformTickets {μ : Measure Ω} [IsProbabilityMe
   · have hP' : Measurable[F (n + 1)] (P n) := (hP n).mono (F.mono (Nat.le_succ n)) le_rfl
     have : A (n + 1) = fun ω => armOf (P n ω) (T n ω) := funext (hA n)
     rw [this]
-    exact (Measurable.of_discrete (f := fun p : ℚ × Ticket => armOf p.1 p.2)).comp
-      (hP'.prodMk (hTF n))
+    exact measurable_armOf hP' (hTF n)
   · have hFG : F n ≤ pastAndScores F Yc Yb n := le_pastAndScores F Yc Yb n
     have hKspec : ∀ ω, ⌊P n ω * 2 ^ 53⌋₊ ≤ Ticket.space ∧
         P n ω = (⌊P n ω * 2 ^ 53⌋₊ : ℚ) / 2 ^ 53 := fun ω => by

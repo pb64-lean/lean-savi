@@ -167,7 +167,10 @@ lean_assurance_test(
     expected_implemented_by = {},
     expected_extern_declarations = {},
     expected_native_targets = [
+        "@pg-lean+//Pg/Protocol:cstring_ascii",
+        "@pg-lean+//Pg/Protocol:cstring_runtime_headers",
         "@rules_lean++lean+mathlib//:Mathlib",
+        "@rules_lean++lean+mathlib//:lake_runtime",
         "@tls13-lean++_repo_rules+hacl//:hacl",
         "@tls13-lean+//HaclStar:hacl_shim",
         "@tls13-lean+//HaclStar:lean_runtime_headers",

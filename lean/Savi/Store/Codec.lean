@@ -42,9 +42,9 @@ private theorem natOfGroups_aux (n : Nat) (suffix : List UInt16) :
   | _ n ih =>
     by_cases h : n = 0
     · subst n
-      rw [groupsAux, if_pos rfl]
+      rw [groupsAux, ite_eq_left rfl]
       rfl
-    · rw [groupsAux, if_neg h, ih (n / 10000) (Nat.div_lt_self (by omega) (by decide)),
+    · rw [groupsAux, ite_eq_right h, ih (n / 10000) (Nat.div_lt_self (by omega) (by decide)),
         List.foldl_cons, UInt16.toNat_ofNat_of_lt' (by show n % 10000 < 65536; omega)]
       congr 1
       omega
@@ -99,7 +99,7 @@ theorem intOfNumeric_mk (n : Nat) (neg : Bool) :
       some (if neg then -(n : Int) else (n : Int)) := by
   have hk : ((groups n).length : Int) - 1 + 1 = (groups n).length := by omega
   have hneg : ¬ (((groups n).length : Int) < 0) := by omega
-  simp only [intOfNumeric, hk, hneg, if_false, if_true, Int.toNat_natCast, List.drop_length,
+  simp only [intOfNumeric, hk, hneg, ite_false, ite_true, Int.toNat_natCast, List.drop_length,
     List.take_length, List.all_nil, Nat.sub_self, Nat.pow_zero, Nat.mul_one, natOfGroups_groups]
 
 /-- The numeric value of a natural number denotes that number. -/
@@ -136,7 +136,7 @@ def ratOfPair (num den : Pg.PgNumeric) : Option Rat :=
 theorem ratOfPair_ratToPair (q : Rat) : ratOfPair (ratToPair q).1 (ratToPair q).2 = some q := by
   simp only [ratToPair, ratOfPair, intOfNumeric_numericOfInt, intOfNumeric_numericOfNat]
   have hpos : (0 : Int) < (q.den : Int) := by have := q.den_pos; omega
-  rw [if_pos hpos, Int.toNat_natCast, Rat.mkRat_self]
+  rw [ite_eq_left hpos, Int.toNat_natCast, Rat.mkRat_self]
 
 /-! ### Fixed-width integers -/
 
@@ -149,7 +149,7 @@ def natOfInt64? (i : Int64) : Option Nat := if 0 ≤ i.toInt then some i.toInt.t
 /-- The `Int64` of a natural number below `2^63` reads back as that number. -/
 theorem natOfInt64?_ofNat {n : Nat} (h : n < 2 ^ 63) : natOfInt64? (Int64.ofNat n) = some n := by
   unfold natOfInt64?
-  rw [Int64.toInt_ofNat_of_lt h, if_pos (by omega), Int.toNat_natCast]
+  rw [Int64.toInt_ofNat_of_lt h, ite_eq_left (by omega), Int.toNat_natCast]
 
 /-- A natural number below `2^31` as an `Int32`; `none` beyond. -/
 def int32OfNat? (n : Nat) : Option Int32 := if n < 2 ^ 31 then some (Int32.ofNat n) else none
@@ -160,7 +160,7 @@ def natOfInt32? (i : Int32) : Option Nat := if 0 ≤ i.toInt then some i.toInt.t
 /-- The `Int32` of a natural number below `2^31` reads back as that number. -/
 theorem natOfInt32?_ofNat {n : Nat} (h : n < 2 ^ 31) : natOfInt32? (Int32.ofNat n) = some n := by
   unfold natOfInt32?
-  rw [Int32.toInt_ofNat_of_lt h, if_pos (by omega), Int.toNat_natCast]
+  rw [Int32.toInt_ofNat_of_lt h, ite_eq_left (by omega), Int.toNat_natCast]
 
 end Savi.Store.Codec
 

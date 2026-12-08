@@ -35,7 +35,7 @@ theorem int?_int (i : Int) : int? (int i) = some i := by
   unfold int
   split
   · rename_i h
-    rw [int?, if_pos rfl, Pg.natOfDigitsFull_natDigits, Option.map_some, Int.ofNat_eq_natCast]
+    rw [int?, ite_eq_left rfl, Pg.natOfDigitsFull_natDigits, Option.map_some, Int.ofNat_eq_natCast]
     congr 1
     omega
   · rename_i h
@@ -47,7 +47,7 @@ theorem int?_int (i : Int) : int? (int i) = some i := by
         have hdigit := Pg.isAsciiDigit_of_mem_natDigits i.natAbs c (hd ▸ List.mem_cons_self)
         rw [hc] at hdigit
         exact absurd hdigit (by decide)
-      rw [int?, if_neg hc, ← hd, Pg.natOfDigitsFull_natDigits, Option.map_some, Int.ofNat_eq_natCast]
+      rw [int?, ite_eq_right hc, ← hd, Pg.natOfDigitsFull_natDigits, Option.map_some, Int.ofNat_eq_natCast]
       congr 1
       omega
 

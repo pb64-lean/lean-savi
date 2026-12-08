@@ -143,7 +143,7 @@ theorem measurableSet_crossingSet {μ : Measure Ω} {F : Filtration ℕ mΩ} {s 
       EFactorNull μ F (efactorSeqOf s (fun _ _ => stake) X)) :
     MeasurableSet (crossingSet s X) := by
   unfold crossingSet
-  rw [Set.setOf_exists]
+  rw [Set.ofPred_exists]
   exact MeasurableSet.iUnion fun n => measurableSet_le measurable_const
     ((evidenceProcessOf_measurable hnull n).mono (F.le n) le_rfl)
 
@@ -199,7 +199,7 @@ theorem measurableSet_crossingSetWith {μ : Measure Ω} {F : Filtration ℕ mΩ}
       EFactorNull μ F (efactorSeqOf s (fun i ω => rule (prefixOf X i ω)) X)) :
     MeasurableSet (crossingSetWith s rules X) := by
   unfold crossingSetWith
-  rw [Set.setOf_exists]
+  rw [Set.ofPred_exists]
   exact MeasurableSet.iUnion fun n => measurableSet_le measurable_const
     ((evidenceProcessWith_measurable hnull n).mono (F.le n) le_rfl)
 
@@ -258,7 +258,7 @@ theorem measure_mean_crossing_le {μ : Measure Ω} [IsProbabilityMeasure μ] {F 
       simp [mixture, hne]
     have hempty : {ω | ∃ n, s.threshold ≤ mixture components W n ω} = ∅ := by
       ext ω
-      simp only [Set.mem_setOf_eq, Set.mem_empty_iff_false, iff_false, not_exists, not_le]
+      simp only [Set.mem_ofPred_eq, Set.mem_empty_iff_false, iff_false, not_exists, not_le]
       intro n
       rw [hzero n ω]
       exact hthr
@@ -578,9 +578,9 @@ theorem falseEventCount_measurable {studies : List StudySpec}
   unfold falseEventCount
   refine Finset.measurable_sum _ fun i _ => measurable_const.indicator ?_
   by_cases h : NullHolds i
-  · simp only [h, Set.setOf_true, Set.univ_inter]
+  · simp only [h, Set.ofPred_true, Set.univ_inter]
     exact hS i h
-  · simp only [h, Set.setOf_false, Set.empty_inter]
+  · simp only [h, Set.ofPred_false, Set.empty_inter]
     exact MeasurableSet.empty
 
 /-- The number of studies whose null holds and whose event `R i` occurs, a
@@ -622,9 +622,9 @@ theorem lintegral_falseEventCount_le {μ : Measure Ω} [IsProbabilityMeasure μ]
   -- per study, the outcomes on which its null holds and its event occurs
   let T : Fin studies.length → Set Ω := fun i => {_ω | NullHolds i} ∩ S i
   have hT_true : ∀ i, NullHolds i → T i = S i := fun i h => by
-    simp only [T, h, Set.setOf_true, Set.univ_inter]
+    simp only [T, h, Set.ofPred_true, Set.univ_inter]
   have hT_false : ∀ i, ¬ NullHolds i → T i = ∅ := fun i h => by
-    simp only [T, h, Set.setOf_false, Set.empty_inter]
+    simp only [T, h, Set.ofPred_false, Set.empty_inter]
   have hTmeas : ∀ i, MeasurableSet (T i) := fun i => by
     by_cases h : NullHolds i
     · rw [hT_true i h]
@@ -893,11 +893,11 @@ theorem integral_falseRejectionCount_le {μ : Measure Ω} [IsProbabilityMeasure 
     by_cases h : NullHolds i
     · have : {_ω | NullHolds i} ∩ rejectionSet (studies.get i) (X i) (V i) =
           rejectionSet (studies.get i) (X i) (V i) := by
-        simp only [h, Set.setOf_true, Set.univ_inter]
+        simp only [h, Set.ofPred_true, Set.univ_inter]
       rw [this]
       exact measurableSet_rejectionSet (hnull i h) (hV i)
     · have : {_ω | NullHolds i} ∩ rejectionSet (studies.get i) (X i) (V i) = ∅ := by
-        simp only [h, Set.setOf_false, Set.empty_inter]
+        simp only [h, Set.ofPred_false, Set.empty_inter]
       rw [this]
       exact MeasurableSet.empty
   have hnonneg : (0 : Ω → ℝ) ≤ᵐ[μ] falseRejectionCount studies NullHolds X V :=
@@ -954,11 +954,11 @@ theorem integral_falseRejectionCountWith_le {μ : Measure Ω} [IsProbabilityMeas
     by_cases h : NullHolds i
     · have : {_ω | NullHolds i} ∩ rejectionSetWith (studies.get i) (rules i) (X i) (V i) =
           rejectionSetWith (studies.get i) (rules i) (X i) (V i) := by
-        simp only [h, Set.setOf_true, Set.univ_inter]
+        simp only [h, Set.ofPred_true, Set.univ_inter]
       rw [this]
       exact measurableSet_rejectionSetWith (hnull i h) (hV i)
     · have : {_ω | NullHolds i} ∩ rejectionSetWith (studies.get i) (rules i) (X i) (V i) = ∅ := by
-        simp only [h, Set.setOf_false, Set.empty_inter]
+        simp only [h, Set.ofPred_false, Set.empty_inter]
       rw [this]
       exact MeasurableSet.empty
   have hnonneg : (0 : Ω → ℝ) ≤ᵐ[μ] falseRejectionCountWith studies rules NullHolds X V :=

@@ -81,7 +81,7 @@ theorem decodeRat_encodeRat (q : Rat) : decodeRat (encodeRat q) = .ok q := by
   unfold decodeRat
   rw [hnum, hden]
   simp only [Decimal.parse?_string, String.toList_ofList, Decimal.nat?_natDigits]
-  rw [if_pos q.den_pos, Rat.mkRat_self]
+  rw [ite_eq_left q.den_pos, Rat.mkRat_self]
 
 /-- A digest as 64 lowercase hexadecimal digits. -/
 def encodeDigest (d : Digest) : Json := .str d.toHexString

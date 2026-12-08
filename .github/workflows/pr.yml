@@ -15,23 +15,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install elan and the pinned Lean toolchain
-        working-directory: ${{ runner.temp }}
-        run: |
-          set -euo pipefail
-          export ELAN_HOME="$HOME/.elan"
-          curl --fail --location --silent --show-error --retry 3 \
-            --output elan.tar.gz \
-            https://github.com/leanprover/elan/releases/download/v4.2.3/elan-x86_64-unknown-linux-gnu.tar.gz
-          echo 'df0b2b3a439961ffcbb3985214365ffe40f49bc871df04dff268c7d8e21ca8b2  elan.tar.gz' | sha256sum --check
-          tar -xzf elan.tar.gz
-          ./elan-init -y --no-modify-path --default-toolchain none
-          export PATH="$ELAN_HOME/bin:$PATH"
-          toolchain=$(cat "$GITHUB_WORKSPACE/lean-toolchain")
-          elan toolchain install "$toolchain"
-          elan run "$toolchain" lean --version
-          echo "ELAN_HOME=$ELAN_HOME" >> "$GITHUB_ENV"
-          echo "$ELAN_HOME/bin" >> "$GITHUB_PATH"
+      - name: Install Nix
+        uses: cachix/install-nix-action@630ae543ea3a38a9a4166f03376c02c50f408342
 
       - name: Build and test Core, Spec, Theory and Runtime
         run: |

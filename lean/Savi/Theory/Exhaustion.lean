@@ -202,12 +202,12 @@ theorem measureReal_sum_sub_ge_le [StandardBorelSpace Ω] {μ : Measure Ω} [IsP
     | succ i => rw [centeredIncrement_succ]; exact ((hg i).mono (F.mono (Nat.le_succ i))).sub (hL i)
   have h0 : HasSubgaussianMGF (centeredIncrement g L 0)
       (if (0 : ℕ) = 0 then (0 : NNReal) else κ) μ := by
-    rw [if_pos rfl, centeredIncrement_zero]
+    rw [ite_eq_left rfl, centeredIncrement_zero]
     exact HasSubgaussianMGF.fun_zero
   have hsubG : ∀ i < (N + 1) - 1, HasCondSubgaussianMGF (F i) (F.le i)
       (centeredIncrement g L (i + 1)) (if i + 1 = 0 then (0 : NNReal) else κ) μ := by
     intro i _
-    rw [if_neg (Nat.add_one_ne_zero i), centeredIncrement_succ, hκ]
+    rw [ite_eq_right (Nat.add_one_ne_zero i), centeredIncrement_succ, hκ]
     exact hasCondSubgaussianMGF_sub_of_mem_Icc (F.le i) ((hL i).mono (F.le _)).measurable (hLab i)
       (hg i) (hgab i) (hgL i)
   have hazuma := measure_sum_ge_le_of_hasCondSubgaussianMGF
@@ -215,11 +215,11 @@ theorem measureReal_sum_sub_ge_le [StandardBorelSpace Ω] {μ : Measure Ω} [IsP
   have hset : {ω | ε ≤ ∑ i ∈ Finset.range (N + 1), centeredIncrement g L i ω} =
       {ω | ε ≤ ∑ i ∈ Finset.range N, (g i ω - L i ω)} := by
     ext ω
-    simp only [Set.mem_setOf_eq, sum_centeredIncrement]
+    simp only [Set.mem_ofPred_eq, sum_centeredIncrement]
   have hpar : ((∑ i ∈ Finset.range (N + 1),
       (if i = 0 then (0 : NNReal) else κ) : NNReal) : ℝ) = N * ((b - a) / 2) ^ 2 := by
     rw [Finset.sum_range_succ']
-    simp only [Nat.add_one_ne_zero, if_false, if_true, Finset.sum_const, Finset.card_range,
+    simp only [Nat.add_one_ne_zero, ite_false, ite_true, Finset.sum_const, Finset.card_range,
       add_zero, hκ]
     push_cast
     rw [nsmul_eq_mul, Real.norm_eq_abs, div_pow, div_pow, sq_abs]
