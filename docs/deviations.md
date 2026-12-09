@@ -295,11 +295,15 @@ linked declarations give the precise statements. See the
 23. **The application is a restricted adapter, with its own tested contract.**
     `//apps/experiments:server` serves immutable, two-arm studies with fixed
     allocation, a constant stake grid, and one finalized scalar outcome per
-    unit. Its catalog, HTTP protocol adapter, retry behavior, and scheduler
-    do not add mathematical theorems to the library's inventory. The
-    application uses the existing pure transitions within PostgreSQL
-    transactions; its catalog SQL is fixed and parameterized, not generated
-    by the library's checked-query pipeline. The application rejects scores
+    unit. The application’s order-independence theorem compares successful batch
+    histories from the same invariant, already drained store, with a fixed
+    roster and no exclusions. A previously scored unit may be waiting behind
+    a gap. Both histories deliver the same set of units with consistent
+    per-unit values. Physical score-row order, generated UUIDs and request
+    counters may differ. The theorem covers the pure recording, scheduling
+    and evaluation transitions used inside the endpoint. The HTTP adapter
+    and PostgreSQL transaction and persistence behavior are tested. The
+    catalog uses fixed parameterized SQL. The application rejects scores
     outside the bound so distinct submitted values cannot collapse to the
     same clipped score on a retry. It admits only the contiguous completed
     enrollment prefix and evaluates each newly admitted unit. Missing

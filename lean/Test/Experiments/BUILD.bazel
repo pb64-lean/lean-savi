@@ -11,6 +11,17 @@ lean_test(
     deps = ["//apps/experiments:server_runtime"],
 )
 
+lean_test(
+    name = "axioms_test",
+    size = "small",
+    srcs = ["Axioms.lean"],
+    strip_module_prefix = "lean",
+    deps = [
+        "//apps/experiments:order_independence",
+        "//lean/Test:axiom_check",
+    ],
+)
+
 lean_binary(
     name = "live_runner",
     testonly = True,

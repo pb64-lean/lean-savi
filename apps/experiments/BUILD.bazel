@@ -4,9 +4,17 @@ package(default_visibility = ["//visibility:private"])
 
 lean_library(
     name = "engine",
-    srcs = ["Model.lean", "Sql.lean", "Engine.lean"],
+    srcs = ["Model.lean", "Sql.lean", "Outcomes.lean", "Drain.lean", "Engine.lean"],
     strip_module_prefix = "apps",
     deps = ["//lean/Savi/Store:store"],
+)
+
+lean_library(
+    name = "order_independence",
+    srcs = ["Batching.lean", "Results.lean", "OrderIndependence.lean"],
+    strip_module_prefix = "apps",
+    visibility = ["//:__pkg__", "//lean/Test/Experiments:__pkg__"],
+    deps = [":engine"],
 )
 
 lean_library(
@@ -70,7 +78,7 @@ lean_library(
     testonly = True,
     srcs = [":entrypoint_audit_source"],
     strip_module_prefix = "apps",
-    deps = [":server", "@rules_lean//lean/assurance"],
+    deps = [":server", ":order_independence", "@rules_lean//lean/assurance"],
 )
 
 lean_assurance_test(
@@ -81,8 +89,30 @@ lean_assurance_test(
     unaudited_module_prefixes = [
         "Savi", "Pg", "Pgx", "SaviDb", "Tls", "TLS13", "HaclStar",
     ],
-    principal_theorems = [],
-    principal_theorem_types = {},
+    principal_theorems = [
+        "Experiments.recordEvents_invariant",
+        "Experiments.recordEvents_spec",
+        "Experiments.recordEvents_order_independent",
+        "Experiments.recordEvents_valid",
+        "Experiments.drainPlan_longestPrefix",
+        "Experiments.drainPlan_ordered",
+        "Experiments.runDrainPlan_effect",
+        "Experiments.results_eq_of_evaluated_prefixes",
+        "Experiments.batchRun_effect",
+        "Experiments.outcome_order_independent",
+    ],
+    principal_theorem_types = {
+        "Experiments.recordEvents_invariant": "∀ (c : Experiments.Catalog) (s : Savi.Study) (events : List Experiments.Event) (st next : Savi.Store) (duplicates : Nat), st.study c.id = Option.some s → st.Invariant → Experiments.recordEvents c s events st = Except.ok (next, duplicates) → next.Invariant",
+        "Experiments.recordEvents_spec": "∀ (c : Experiments.Catalog) (s : Savi.Study) (values : Savi.UnitId → Rat) (events : List Experiments.Event) (st next : Savi.Store) (duplicates : Nat), st.study c.id = Option.some s → (∀ (e : Experiments.Event), e ∈ events → e.value = values e.unit) → Experiments.recordEvents c s events st = Except.ok (next, duplicates) → {st with scoreRows := next.scoreRows} = next ∧ ∀ (id : Savi.StudyId) (u : Savi.UnitId), next.scores id u = if st.scores id u = [] ∧ c.id = id ∧ u ∈ List.map Experiments.Event.unit events then [{ unit := u, arm := Option.none, value := values u, clipped := Bool.false }] else st.scores id u",
+        "Experiments.recordEvents_order_independent": "∀ (c : Experiments.Catalog) (s : Savi.Study) (values : Savi.UnitId → Rat) (xs ys : List Experiments.Event) (st left right : Savi.Store) (nx ny : Nat), st.study c.id = Option.some s → (∀ (e : Experiments.Event), e ∈ xs → e.value = values e.unit) → (∀ (e : Experiments.Event), e ∈ ys → e.value = values e.unit) → (∀ (u : Savi.UnitId), u ∈ List.map Experiments.Event.unit xs ↔ u ∈ List.map Experiments.Event.unit ys) → Experiments.recordEvents c s xs st = Except.ok (left, nx) → Experiments.recordEvents c s ys st = Except.ok (right, ny) → Experiments.RecordEquivalent left right",
+        "Experiments.recordEvents_valid": "∀ (c : Experiments.Catalog) (s : Savi.Study) (values : Savi.UnitId → Rat) (events : List Experiments.Event) (st : Savi.Store), st.study c.id = Option.some s → (∀ (e : Experiments.Event), e ∈ events → e.value = values e.unit) → (∀ (e : Experiments.Event), e ∈ events → (Experiments.recordEvents c s [e] st).isOk = Bool.true) → ∃ result, Experiments.recordEvents c s events st = Except.ok result",
+        "Experiments.drainPlan_longestPrefix": "∀ (id : Savi.StudyId) (st : Savi.Store), Experiments.drainPlan id st <+: Experiments.pendingEnrollments id st ∧ (∀ (e : Savi.Enrollment), e ∈ Experiments.drainPlan id st → (!(st.scores id e.unit).isEmpty) = Bool.true) ∧ ∀ (xs : List Savi.Enrollment), xs <+: Experiments.pendingEnrollments id st → (∀ (e : Savi.Enrollment), e ∈ xs → (!(st.scores id e.unit).isEmpty) = Bool.true) → xs <+: Experiments.drainPlan id st",
+        "Experiments.drainPlan_ordered": "∀ (id : Savi.StudyId) (st : Savi.Store), List.Pairwise (fun (a b : Savi.Enrollment) => a.ordinal ≤ b.ordinal) (Experiments.drainPlan id st)",
+        "Experiments.runDrainPlan_effect": "∀ {id : Savi.StudyId} (draw : Savi.Enrollment → Savi.EvaluationId) (plan : List Savi.Enrollment) {st after : Savi.Store}, st.Invariant → st.exclusions id = [] → (Experiments.runDrainPlan (m := Id) id draw st plan).run = Except.ok after → after.Invariant ∧ after.enrollmentRows = st.enrollmentRows ∧ after.scoreRows = st.scoreRows ∧ after.exclusionRows = st.exclusionRows ∧ Option.map Savi.Study.specification (after.study id) = Option.map Savi.Study.specification (st.study id) ∧ after.admissions id = st.admissions id ++ Experiments.plannedAdmissions (st.admissions id).length plan ∧ List.map Savi.Evaluation.prefixLength (after.evaluations id) = List.map Savi.Evaluation.prefixLength (st.evaluations id) ++ List.range' ((st.admissions id).length + 1) plan.length",
+        "Experiments.results_eq_of_evaluated_prefixes": "∀ {a b : Savi.Store}, a.Invariant → b.Invariant → ∀ {s t : Savi.Study}, s ∈ a.studies → t ∈ b.studies → s.specification = t.specification → ∀ {grid : List Nat}, s.specification.stakes = Savi.StakePolicy.constantGrid grid → s.specification.conditions = [] → Savi.inputs a s = Savi.inputs b t → List.map Savi.Evaluation.prefixLength (a.evaluations s.id) = List.map Savi.Evaluation.prefixLength (b.evaluations t.id) → ∀ {u v : Savi.EvaluationId} {x y : Savi.Evaluation}, Savi.Store.resume Experiments.host s.id u a = Except.ok x → Savi.Store.resume Experiments.host t.id v b = Except.ok y → x.evidence = y.evidence ∧ x.decision = y.decision ∧ Experiments.stoppingResult a s = Experiments.stoppingResult b t",
+        "Experiments.batchRun_effect": "∀ {c : Experiments.Catalog} {values : Savi.UnitId → Rat} {initial : Savi.Store} {batches : List (List Experiments.Event)} {final : Savi.Store}, initial.Invariant → initial.exclusions c.id = [] → Experiments.drainPlan c.id initial = [] → Experiments.BatchRun c values initial batches final → Experiments.BatchEffect c values initial batches final",
+        "Experiments.outcome_order_independent": "∀ {c : Experiments.Catalog} {values : Savi.UnitId → Rat} {initial a b : Savi.Store} {left right : List (List Experiments.Event)} {s : Savi.Study}, initial.Invariant → initial.exclusions c.id = [] → Experiments.drainPlan c.id initial = [] → initial.study c.id = Option.some s → ∀ {grid : List Nat}, s.specification.stakes = Savi.StakePolicy.constantGrid grid → s.specification.conditions = [] → Experiments.BatchRun c values initial left a → Experiments.BatchRun c values initial right b → (∀ (u : Savi.UnitId), u ∈ List.map Experiments.Event.unit left.flatten ↔ u ∈ List.map Experiments.Event.unit right.flatten) → ∀ {uid vid : Savi.EvaluationId} {x y : Savi.Evaluation}, Savi.Store.resume Experiments.host c.id uid a = Except.ok x → Savi.Store.resume Experiments.host c.id vid b = Except.ok y → a.admissions c.id = b.admissions c.id ∧ x.components = y.components ∧ x.evidence = y.evidence ∧ x.decision = y.decision ∧ (a.study c.id).bind (Experiments.stoppingResult a) = (b.study c.id).bind (Experiments.stoppingResult b)",
+    },
     allowed_axioms = ["propext", "Classical.choice", "Quot.sound"],
     expected_unsafe_constants = [],
     expected_partial_definitions = [],
@@ -96,6 +126,6 @@ lean_assurance_test(
         "@tls13-lean+//HaclStar:hacl_shim",
         "@tls13-lean+//HaclStar:lean_runtime_headers",
     ],
-    deps = [":server_runtime"],
+    deps = [":server_runtime", ":order_independence"],
     data = [":entrypoint_audit"],
 )

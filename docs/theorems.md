@@ -1,8 +1,9 @@
 # Theorem inventory
 
 The five library layers export 440 public theorems, including the proof fields
-of structures. Each name below appears once in its layer’s exact-mode assurance
-and axiom checks and in the facade axiom check. A proof may use `propext`,
+of structures. Each library theorem appears in its layer’s exact-mode assurance
+and axiom checks and in the facade axiom check. The experiments application
+checks ten additional theorems. A proof may use `propext`,
 `Classical.choice` and `Quot.sound`. See the [principal theorems](../README.md#principal-theorems)
 for a shorter guide and [qualifications and modeling assumptions](deviations.md)
 for the limits of these statements.
@@ -161,3 +162,18 @@ for the limits of these statements.
 | `Savi.Store.Json.encodeAllocation_ne_null`, `Savi.Store.Json.encodeAccountId_ne_null`, `Savi.Store.Json.keys_distinct`, `Savi.Store.Json.fields_keys`, `Savi.Store.Json.getObjVal?_encodeStudySpec`, `Savi.Store.Json.field_decodes` | The encodings that stand in for an optional value are never `null`. The thirteen keys of the specification's fields are distinct, and looking up a field of an encoded specification finds and decodes its value. |
 | `Savi.Store.Json.decodeStudySpec_encodeStudySpec` | The JSON encoding of a specification decodes to it. |
 | `Savi.Store.terminalMarks_self`, `Savi.Store.appended_self` | An unchanged store satisfies the relations for appending rows and marking studies terminal. |
+
+## Experiments application
+
+The application checks the following ten theorems in its own exact-mode assurance and axiom inventories. [Principal theorem](../apps/experiments/OrderIndependence.lean) · [Application assurance](../apps/experiments/BUILD.bazel)
+
+| Theorem | Statement |
+| --- | --- |
+| `Experiments.recordEvents_valid` | Individually accepted events with consistent per-unit values can be recorded together in one batch. |
+| `Experiments.recordEvents_invariant`, `Experiments.recordEvents_spec` | Successful recording preserves the store invariant. Previously unscored delivered units acquire a single finalized value. Other scores and non-score relations are preserved. |
+| `Experiments.recordEvents_order_independent` | Consistent batches delivering the same units agree on each unit’s score rows and on the other relations, regardless of ordering or multiplicity. |
+| `Experiments.drainPlan_longestPrefix`, `Experiments.drainPlan_ordered` | The scheduler selects the longest scored prefix of pending enrollments in nondecreasing enrollment order. |
+| `Experiments.runDrainPlan_effect` | On an invariant study without exclusions, successful execution appends the planned units at consecutive positions and evaluates the prefix after each admission. |
+| `Experiments.batchRun_effect` | From a drained starting state, any successful sequence of batches extends admissions through exactly the longest newly completed prefix. Its final per-unit scores and evaluated prefix lengths are determined by the submitted units. |
+| `Experiments.results_eq_of_evaluated_prefixes` | Two invariant stores for the same constant-grid specification without verdict conditions agree on resumed evidence, decision and stopping prefix when their accepted inputs and evaluated prefix lengths agree. |
+| `Experiments.outcome_order_independent` | Successful histories delivering the same units and consistent values over a fixed roster agree on positioned admissions, wealth components, exact evidence, decision and stopping prefix, including across different batch boundaries and evaluation UUIDs. |

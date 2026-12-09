@@ -50,6 +50,7 @@ lean_lsp_server(
     name = "lean_lsp",
     testonly = True,
     deps = [
+        "//apps/experiments:order_independence",
         "//apps/experiments:server_runtime",
         "//lean:savi",
         "//lean/Savi/Core:core",

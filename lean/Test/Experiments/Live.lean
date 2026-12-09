@@ -180,6 +180,26 @@ private def create (address : Std.Net.SocketAddress) (name : String) (maximum : 
   let response ← expect address "POST" "/console/v1/experiments" (createBody name maximum) 201
   text (response.getObjValD "data") "id"
 
+/-- Repeat the lifecycle fixture's assignments, delivering all outcomes in one
+reversed batch with a duplicate. Database and evaluation identities are fresh. -/
+private def reorderedResults (address : Std.Net.SocketAddress) (tickets : Tickets)
+    (expected : Json) : Async Unit := do
+  let name := "reordered"
+  let id ← create address name
+  let mut batch := []
+  for i in [:16] do
+    let unit := s!"u{i}"
+    discard <| assigned address tickets name unit (i != 1 && i < 12)
+    let score := if i == 1 || i == 3 then "0" else "1"
+    batch := event name unit score :: batch
+  discard <| expect address "POST" "/v1/log_event" (events (event name "u2" "2/2" :: batch)) 200
+  let actual ← results address id
+  for field in ["admitted", "pending", "prefixDigest", "components", "evidence", "decision"] do
+    check (actual.getObjValD field == expected.getObjValD field) s!"reordered result: {field}"
+  for field in ["prefixLength", "evidence", "decision"] do
+    check ((actual.getObjValD "terminalEvaluation").getObjValD field ==
+      (expected.getObjValD "terminalEvaluation").getObjValD field) s!"reordered stop: {field}"
+
 private def lifecycle (address : Std.Net.SocketAddress) (tickets : Tickets) : Async (String × Json × Json × String) := do
   let decimalCreated ← expectRaw address "POST" "/console/v1/experiments" decimalSource 201
   let decimalId ← text (decimalCreated.getObjValD "data") "id"
@@ -270,6 +290,7 @@ private def lifecycle (address : Std.Net.SocketAddress) (tickets : Tickets) : As
   check ((← text (← results address exhaustedId) "decision") == "exhausted")
     "limit without evidence reports exhausted"
   discard <| expect address "POST" "/v1/get_config" (assignmentBody "exhausted" "late") 409
+  reorderedResults address tickets terminal
   pure (id, first, terminal, decimalId)
 
 private def concurrent (left right : Std.Net.SocketAddress) : Async Unit := do

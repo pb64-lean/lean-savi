@@ -177,10 +177,19 @@ Preserving enrollment order prevents network arrival order from choosing
 the evidence sequence; it does not by itself establish those assumptions
 or make selective missing outcomes valid.
 
-The app reuses the pure SAVI transitions and PostgreSQL transaction
-ownership. The app's HTTP adapter, catalog SQL, and admission scheduler are
-tested application code, not additional formal theorems. The catalog's
-fixed SQL uses bound parameters under the same connection ownership as
+For a fixed roster, `Experiments.outcome_order_independent` proves that
+reordering, splitting, or repeating consistent finalized outcomes yields the
+same positioned admissions, wealth components, exact evidence, decision and
+first stopping prefix. For example, if the second enrollee reports first,
+reporting the first enrollee later releases both in enrollment order. Both
+prefixes are evaluated even when the two outcomes arrive in one request.
+The theorem compares successful calls from a common invariant, drained store.
+Evaluation UUIDs and per-request duplicate counts may differ.
+[Theorem](OrderIndependence.lean)
+
+The server uses the proved recording and admission operations inside its
+PostgreSQL transaction. Live tests cover the HTTP and database behavior.
+The catalog's fixed SQL uses bound parameters under the same connection ownership as
 SAVI. Keep database writes within the application; arbitrary changes can
 invalidate the runtime invariant. The library's other limits remain in
 [`docs/deviations.md`](../../docs/deviations.md).

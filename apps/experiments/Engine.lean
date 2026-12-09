@@ -1,4 +1,5 @@
-import experiments.Model
+import experiments.Drain
+import experiments.Outcomes
 import experiments.Sql
 import Savi.Store.Check
 
@@ -165,16 +166,9 @@ def getConfig (backend : Backend) (name : String) (unit : UnitId) : Async Reply 
     pure (ok (assignmentJson c e))
 
 private def drain (backend : Backend) (c : Catalog) (st : Store) : Savi.Store.DbM Store := do
-  let mut current := st
-  let enrollments := (st.enrollments c.id).mergeSort fun a b => a.ordinal ≤ b.ordinal
-  for enrollment in enrollments do
-    if current.admitted c.id enrollment.unit then continue
-    if (current.scores c.id enrollment.unit).isEmpty then break
-    let (_, admitted) ← transition (current.admit host c.id enrollment.unit)
-    let evalId : EvaluationId := ⟨← identity backend⟩
-    let (_, evaluated) ← transition (admitted.evaluate host c.id [] evalId)
-    current := evaluated
-  pure current
+  let result ← (runDrainPlan (m := Savi.Store.DbM) c.id
+    (fun _ => do return ⟨← identity backend⟩) st (drainPlan c.id st)).run
+  transition result
 
 def logEvents (backend : Backend) (events : List Event) : Async Reply := run <|
   Savi.Store.transaction backend.conn false fun session => do
@@ -183,22 +177,11 @@ def logEvents (backend : Backend) (events : List Event) : Async Reply := run <|
       return failure 404 "not_found" "experiment not found"
     let before ← lockedStore session c.id
     let some s := before.study c.id | return failure 404 "not_found" "experiment not found"
-    let mut after := before
-    let mut duplicates := 0
-    for event in events do
-      if event.configName ≠ c.name || event.metricName ≠ c.metricName then
-        return failure 400 "metric_mismatch" "every event must name the registered experiment and metric"
-      if event.value.abs > s.specification.bound then
-        return failure 400 "outcome_out_of_bounds" "finalized outcome exceeds the registered score bound"
-      if (after.enrollment c.id event.unit).isNone then
-        return failure 409 "not_enrolled" "obtain an assignment before recording an outcome"
-      match (after.scores c.id event.unit).head? with
-      | some previous =>
-        if previous.value ≠ event.value then
-          return failure 409 "outcome_conflict" "the unit already has a different finalized outcome"
-        duplicates := duplicates + 1
-      | none => after ← transition (after.score host c.id event.unit none event.value)
-    after ← drain backend c after
+    let (scored, duplicates) ← match recordEvents c s events before with
+      | .ok result => pure result
+      | .error (.invalid reply) => return reply
+      | .error (.refused err) => throw (Savi.Store.Error.refused err)
+    let after ← drain backend c scored
     let evalId : EvaluationId := ⟨← identity backend⟩
     let evaluation ← transition (after.resume host c.id evalId)
     Savi.Store.write session (Savi.Store.appended before after)

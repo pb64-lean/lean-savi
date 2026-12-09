@@ -161,7 +161,7 @@ with idle timeouts for external access. [Application guide](apps/experiments/REA
 
 ## Principal Theorems
 
-**[Complete inventory of 440 public theorems](docs/theorems.md)**
+**[Complete theorem inventory for the library and experiments application](docs/theorems.md)**
 
 The facade's exact-mode assurance check names the following 38 declarations.
 Names in the table are relative to `Savi`. On a probability space, both
@@ -190,6 +190,12 @@ even when the verdict event is nonmeasurable. [Assurance contract](lean/BUILD.ba
 | `Store.Invariant.propensitiesRecorded` | Under the invariant, each recorded propensity lies strictly between zero and one. It equals the rounded fixed propensity for a fixed allocation and respects the floor on both arms for an adaptive allocation. |
 | `Store.Invariant.evaluationsVerdicts`, `Store.Invariant.evaluationsDecided`, `rejectNull_has_deciding_evaluation` | Every evaluation records the complete verdict set. The decision function governs evaluations through the terminal prefix. Each stored rejection has a deciding evaluation with matching verdicts in that study. |
 | `enrollmentsDense_preserved`, `admissionsScored_preserved`, `valuationFixed_preserved` | Successful store transitions preserve dense enrollments, scored admissions (for the study found by its ID) and the recorded valuation digest. |
+
+The experiments application has its own assurance target.
+
+| Application theorem | Guarantee |
+| --- | --- |
+| `Experiments.outcome_order_independent` | For a fixed enrollment history, successful deliveries of the same finalized outcomes in any order or batch grouping, including repeats, produce the same positioned admissions, component wealths, exact evidence, decision and first stopping prefix. [Statement](apps/experiments/OrderIndependence.lean) |
 
 Layer and facade axiom checks enumerate public theorems, including proof
 fields, and restrict dependencies to `propext`, `Classical.choice` and

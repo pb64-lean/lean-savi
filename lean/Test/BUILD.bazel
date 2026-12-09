@@ -64,6 +64,7 @@ lean_library(
     strip_module_prefix = "lean",
     visibility = [
         "//:__pkg__",
+        "//lean/Test/Experiments:__pkg__",
         "//lean/Savi/Runtime:__pkg__",
         "//lean/Savi/Store:__pkg__",
     ],
