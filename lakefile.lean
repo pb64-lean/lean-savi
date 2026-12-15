@@ -2,8 +2,8 @@ import Lake
 open Lake DSL
 
 /-!
-Lake builds Core, Spec, Theory and their tests. Bazel builds every layer,
-including Runtime's pg-lean dependency and Store's generated database library.
+Lake builds Core, Spec, Theory and their tests. It shares the PostgreSQL and
+TLS pins with Bazel, which builds every layer and generates Store's database library.
 -/
 
 package «lean-savi» where
@@ -15,6 +15,15 @@ package «lean-savi» where
 
 require mathlib from git
   "https://github.com/leanprover-community/mathlib4" @ "v4.35.0"
+
+require «lean-pgx» from git
+  "https://github.com/pb64-lean/lean-pgx.git" @ "bf812bacbcb9e41b43a7a6cff3ce836f076ec613"
+
+require «pg-lean» from git
+  "https://github.com/pb64-lean/pg-lean.git" @ "dc138425b62265be0d54bbb117c569268622e065"
+
+require «tls13-lean» from git
+  "https://github.com/pb64-lean/tls13-lean.git" @ "54dc3e80ea8b26ccafc7cfdb2f4f293f95299c55"
 
 @[default_target]
 lean_lib Savi.Core where

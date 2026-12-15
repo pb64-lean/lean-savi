@@ -30,33 +30,30 @@ archive_override(
 bazel_dep(name = "lean-pgx", version = "0.1.0")
 archive_override(
     module_name = "lean-pgx",
-    # Keep fields aligned in generated descriptors for composite keys.
-    patches = ["//patches:lean-pgx-record-layout.patch"],
-    patch_strip = 1,
-    integrity = "sha256-0p2uph0Fxnobm5Oo2ZwuOuqrZdCjcneLqKJHNm2IEBE=",
-    strip_prefix = "lean-pgx-b93776321a6b5c21e8201f9aace786601cf54f48",
+    integrity = "sha256-YgA7zVF0WFepbDEbFIqIexmtkV3weZjkzlLjXkKHu1I=",
+    strip_prefix = "lean-pgx-bf812bacbcb9e41b43a7a6cff3ce836f076ec613",
     urls = [
-        "https://github.com/pb64-lean/lean-pgx/archive/b93776321a6b5c21e8201f9aace786601cf54f48.tar.gz",
+        "https://github.com/pb64-lean/lean-pgx/archive/bf812bacbcb9e41b43a7a6cff3ce836f076ec613.tar.gz",
     ],
 )
 
 bazel_dep(name = "pg-lean", version = "0.1.0", repo_name = "pg_lean")
 archive_override(
     module_name = "pg-lean",
-    integrity = "sha256-uOY7sHbKe6GWVsdbv2OGQp9rS2BTvQaW3qzsBxBW1kc=",
-    strip_prefix = "pg-lean-1fb600232f358251f1261ea315fbcbb9db533086",
+    integrity = "sha256-WdqP/B+mnc0QE+L/VjoLFELPGFBZZVbokjfbsAt/WJ0=",
+    strip_prefix = "pg-lean-dc138425b62265be0d54bbb117c569268622e065",
     urls = [
-        "https://github.com/pb64-lean/pg-lean/archive/1fb600232f358251f1261ea315fbcbb9db533086.tar.gz",
+        "https://github.com/pb64-lean/pg-lean/archive/dc138425b62265be0d54bbb117c569268622e065.tar.gz",
     ],
 )
 
 bazel_dep(name = "tls13-lean", version = "0.1.0", repo_name = "tls13_lean")
 archive_override(
     module_name = "tls13-lean",
-    integrity = "sha256-nDcnQ6pBtxPVM3OBnR0D76YA1uIoQozdz+IuwItGXzk=",
-    strip_prefix = "tls13-lean-0afdbe38f53e5ad3c8906aaf59eb9ff47e1337c0",
+    integrity = "sha256-zU7ZdcRKnd26J44qRSjyOKH4x+ksB2beKKK/hxHmDZg=",
+    strip_prefix = "tls13-lean-54dc3e80ea8b26ccafc7cfdb2f4f293f95299c55",
     urls = [
-        "https://github.com/pb64-lean/tls13-lean/archive/0afdbe38f53e5ad3c8906aaf59eb9ff47e1337c0.tar.gz",
+        "https://github.com/pb64-lean/tls13-lean/archive/54dc3e80ea8b26ccafc7cfdb2f4f293f95299c55.tar.gz",
     ],
 )
 

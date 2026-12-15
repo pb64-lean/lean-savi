@@ -62,9 +62,8 @@ evidence and decisions. [Layer consumer](integration/downstream/LayerApiTest.lea
 Start with the downstream fixture's `MODULE.bazel` and adjust the checkout path.
 Bzlmod resolves overrides in the root module, so copy **all four**
 `archive_override` blocks for `rules_lean`, `lean-pgx`, `pg-lean` and `tls13-lean`
-with their checksums and patch settings. Bazel resolves archive patches in
-the consumer's root module, so copy the `patches` directory there. The
-`lean-pgx` patch aligns generated fields for composite keys. The
+with their checksums and the `rules_lean` patch settings. Bazel resolves archive
+patches in the consumer's root module, so copy the `patches` directory there. The
 `rules_lean` patch links Mathlib's `importGraph` dependency with the native
 Lake archive from the toolchain selected for the cache.
 [Downstream module](integration/downstream/MODULE.bazel) · [Bazel patches](patches)
@@ -117,6 +116,11 @@ bazel test //lean/Savi/Core/... //lean/Savi/Spec/... //lean/Savi/Theory/... \
 ```
 
 For a standalone Lake build, use the Lean release in `lean-toolchain`.
+Lake pins `lean-pgx`, `pg-lean` and `tls13-lean` to the same revisions as Bazel.
+Lake links the test executables with the native library from `tls13-lean`.
+Building it on Linux or macOS requires Bash, a C compiler, `ar`, `tar`,
+`patch`, `curl` and either `sha256sum` or `shasum`.
+
 Fetch the Mathlib artifacts used by Theory, build Core, Spec and Theory,
 and run the Core and Spec unit tests with
 
@@ -202,7 +206,8 @@ fields, and restrict dependencies to `propext`, `Classical.choice` and
 `Quot.sound`. Exact-mode assurance also scans the package's generated
 declarations. The Store, facade and experiments checks enumerate the
 PostgreSQL client's native ASCII CString scanner and its Lean runtime headers
-alongside the TLS dependencies. [Store assurance](lean/Savi/Store/BUILD.bazel)
+alongside the TLS libraries from BearSSL, Fiat Cryptography, HACL* and
+mlkem-native. [Store assurance](lean/Savi/Store/BUILD.bazel)
 
 ## PostgreSQL persistence
 

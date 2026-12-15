@@ -1,4 +1,3 @@
 exports_files([
-    "lean-pgx-record-layout.patch",
     "rules-lean-mathlib-lake-runtime.patch",
 ])
