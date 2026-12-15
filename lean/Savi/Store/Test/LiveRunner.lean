@@ -31,7 +31,7 @@ structure Options where
   migrations : Array String
 
 /-- The usage line. -/
-def usage : String := "usage: live_runner --url URL --migration PATH [--migration PATH ...]"
+def usage : String := "usage: live_runner --url URL|- --migration PATH [--migration PATH ...]"
 
 /-- Parses the migration arguments. -/
 def parseMigrations (url : String) (paths : Array String) : List String → Except String Options
@@ -365,6 +365,66 @@ def refusalSections (ctx : Ctx) : Async Unit := do
   refused ctx Scripts.host st (some twin) ⟨"duplicate study",
     fun _ _ _ script => do script [2 ^ 52 + 1, 2 ^ 52 + 2, 2 ^ 52 + 3]; let _ ← Runtime.register Scripts.scoredSpec,
     .duplicateStudy⟩
+  refused ctx Scripts.host st (some twin) ⟨"duplicate study before missing account",
+    fun _ _ _ script => do
+      script [2 ^ 52 + 1, 2 ^ 52 + 2, 2 ^ 52 + 3]
+      let _ ← Runtime.register Scripts.budgetSpec,
+    .duplicateStudy⟩
+
+/-- A repeated draw can be ignored on a cache hit, but cannot name a
+rebuilt or newly stored evaluation, even in a different study. -/
+def evaluationIdentitySection (ctx : Ctx) : Async Unit := do
+  let tickets := [2 ^ 52, 17, 18]
+  let setup (m : Type → Type) [Monad m] [Runtime m] (script : List Nat → m Unit) :
+      m (StudyId × StudyId × Evaluation × Evaluation) := do
+    let id ← Runtime.register Scripts.scoredSpec
+    let other ← Runtime.register Scripts.scoredSpec
+    script tickets
+    let stored ← Runtime.evaluate id Scripts.holds
+    script tickets
+    let hit ← Runtime.resume id
+    let _ ← Scripts.admitScored id "u1" 2
+    pure (id, other, stored, hit)
+  let some ((id, other, stored, hit), st) ← both ctx "evaluation identities" Scripts.host
+      (Store.initial []) (setup Mem memScript) (setup (Postgres Rat) (pgScript ctx)) | pure ()
+  assertEq ctx "repeated tickets: cache hit" hit stored
+  assertEq ctx "repeated tickets: stored evidence" stored.evidence 1
+  for study in [id, other] do
+    refused ctx Scripts.host st (some study) ⟨s!"duplicate identity at resume of {study.value}",
+      fun _ _ _ script => do script tickets; let _ ← Runtime.resume study,
+      .duplicateEvaluation⟩
+    refused ctx Scripts.host st (some study) ⟨s!"duplicate identity at evaluation of {study.value}",
+      fun _ _ _ script => do script tickets; let _ ← Runtime.evaluate study Scripts.holds,
+      .duplicateEvaluation⟩
+  let some (rebuilt, _) ← both ctx "fresh tickets: rebuild" Scripts.host st
+      (Runtime.resume id) (Runtime.resume id) | pure ()
+  assertEq ctx "fresh tickets: rebuilt evidence" rebuilt.evidence (7 / 4)
+  assertTrue ctx "fresh tickets: distinct identity" (rebuilt.id != stored.id)
+  let some (otherStored, st) ← both ctx "other study: evaluate" Scripts.host st
+      (Runtime.evaluate other Scripts.holds) (Runtime.evaluate other Scripts.holds) | pure ()
+  let some (otherHit, _) ← both ctx "other study: resume" Scripts.host st
+      (do memScript tickets; Runtime.resume other)
+      (do pgScript ctx tickets; Runtime.resume other) | pure ()
+  assertEq ctx "cache hit ignores an identity from another study" otherHit otherStored
+  refused ctx Scripts.host st (some other) ⟨"duplicate identity before duplicate prefix",
+    fun _ _ _ script => do script tickets; let _ ← Runtime.evaluate other Scripts.holds,
+    .duplicateEvaluation⟩
+
+/-- Only nonnegative bounds can be created through the managed connection. -/
+def budgetBoundsSection (ctx : Ctx) : Async Unit := do
+  let negative : ErrorBudget := ⟨⟨"negative-bound"⟩, -1 / 2⟩
+  let zero : ErrorBudget := ⟨⟨"zero-bound"⟩, 0⟩
+  match ← (createBudget ctx.conn negative).run with
+  | .error (.corrupt "error_budgets" "bound" "negative") => pure ()
+  | other => fail ctx s!"budget: expected a negative bound refusal, got {repr other}"
+  match ← (createBudget ctx.conn zero).run with
+  | .ok () => pure ()
+  | .error e => fail ctx s!"budget: creating a zero bound failed with {repr e}"
+  match ← (transaction ctx.conn true loadBudgets).run with
+  | .ok budgets =>
+    assertTrue ctx "budget: negative account absent" !(budgets.any (·.id == negative.id))
+    assertTrue ctx "budget: zero bound stored" (budgets.contains zero)
+  | .error e => fail ctx s!"budget: reading bounds failed with {repr e}"
 
 /-- The error budget: the account is created, two studies charge it and a
 third is refused. -/
@@ -969,9 +1029,12 @@ def numericLimitSection (ctx : Ctx) : Async Unit := do
 
 /-- The whole test. -/
 def run (options : Options) : Async UInt32 := do
-  let config ← match Pg.ConnectConfig.parseUri options.url with
+  let url ← if options.url == "-" then do
+    pure (← (← IO.getStdin).getLine).trimAsciiEnd.toString
+  else pure options.url
+  let config ← match Pg.ConnectConfig.parseUri url with
     | .ok c => pure c
-    | .error e => throw (IO.userError s!"invalid PostgreSQL URL: {e}")
+    | .error _ => throw (IO.userError "invalid PostgreSQL URL")
   let failures ← IO.mkRef (#[] : Array String)
   let tickets ← IO.mkRef (([] : List Nat), 1)
   let ctx ← connect config options.migrations tickets failures
@@ -987,6 +1050,8 @@ def run (options : Options) : Async UInt32 := do
   designSections ctx
   conditionsSection ctx
   refusalSections ctx
+  evaluationIdentitySection ctx
+  budgetBoundsSection ctx
   budgetSection ctx
   let direct ← directSection ctx
   ctx.conn.close

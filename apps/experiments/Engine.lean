@@ -183,7 +183,7 @@ def logEvents (backend : Backend) (events : List Event) : Async Reply := run <|
       | .error (.refused err) => throw (Savi.Store.Error.refused err)
     let after ← drain backend c scored
     let evalId : EvaluationId := ⟨← identity backend⟩
-    let evaluation ← transition (after.resume host c.id evalId)
+    let evaluation ← Store.resumeLoaded session host c.id evalId after
     Savi.Store.write session (Savi.Store.appended before after)
     pure (ok (Json.mkObj [("success", .bool true), ("data", Json.mkObj
       [("received", naturalJson events.length), ("duplicates", naturalJson duplicates),
@@ -204,7 +204,7 @@ def results (backend : Backend) (id : String) (metric : String) : Async Reply :=
     let st ← Savi.Store.load session c.id
     let some s := st.study c.id | return failure 404 "not_found" "experiment not found"
     let evalId : EvaluationId := ⟨← identity backend⟩
-    let e ← transition (st.resume host c.id evalId)
+    let e ← Store.resumeLoaded session host c.id evalId st
     pure (ok (Json.mkObj [("data", evaluationJson c s st e)]))
 
 private def parseQuery (query : List (String × String)) : Except String String := do

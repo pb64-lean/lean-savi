@@ -199,7 +199,8 @@ def scoredTests : Check Unit := do
     checkEq "scored: first prefix digest" e1.prefixDigest (digest [.scored 2])
     checkEq "scored: resume equals the stored evaluation" resumed1 e1
     checkEq "scored: resume after an admission continues" resumed2.components [3, 15 / 8]
-    checkEq "scored: resume after an admission is not stored" resumed2.prefixLength 2
+    checkEq "scored: resume after an admission has the new prefix length" resumed2.prefixLength 2
+    checkEq "scored: resume after an admission is not stored" (st.evaluation resumed2.id) none
     checkEq "scored: resume after an admission decides nothing" resumed2.decision .continue
     checkEq "scored: resume after an admission keeps the verdicts" resumed2.verdicts holds
     checkEq "scored: second components" e2.components [3, 15 / 8]
@@ -485,6 +486,10 @@ def refusalTests : Check Unit := do
   checkEq "refusal: invalid specification"
     (failure (runWith host fresh (Runtime.register { scoredSpec with alpha := 1 })))
     (some (.invalidSpecification "alpha must lie strictly between 0 and 1"))
+  checkEq "refusal: invalid specification before unknown account"
+    (failure (runWith host fresh
+      (Runtime.register { scoredSpec with alpha := 1, budgetAccount := some ⟨"missing"⟩ })))
+    (some (.invalidSpecification "alpha must lie strictly between 0 and 1"))
   checkEq "refusal: score digest mismatch"
     (failure (runWith host fresh (Runtime.register { scoredSpec with scoreDigest := digest1 })))
     (some .scoreDigestMismatch)
@@ -632,6 +637,31 @@ def resumeTests : Check Unit := do
     checkEq "resume: rebuilt decision" r1.decision .continue
     checkEq "resume: nothing stored" st.evaluationRows.length 0
     checkPredicates "resume" st
+
+/-- Repeating an evaluation's tickets leaves a cache hit intact. A rebuild
+refuses the stored identity even in a study with no evaluations. -/
+def resumeIdentityTests : Check Unit := do
+  let tickets := [1, 2, 3]
+  let program : Run (StudyId × StudyId × Evaluation × Evaluation) := do
+    let id ← Runtime.register scoredSpec
+    let other ← Runtime.register scoredSpec
+    script tickets
+    let stored ← Runtime.evaluate id holds
+    script tickets
+    let hit ← Runtime.resume id
+    let _ ← admitScored id "u1" 2
+    pure (id, other, stored, hit)
+  match runWith host (Store.initial []) program with
+  | .error e => check s!"resume: repeated tickets failed with {repr e}" false
+  | .ok ((id, other, stored, hit), st) =>
+    checkEq "resume: repeated tickets on a cache hit" hit stored
+    let repeatId (study : StudyId) : Run Evaluation := do
+      script tickets
+      Runtime.resume study
+    checkEq "resume: repeated tickets after an admission"
+      (failure (runWith host st (repeatId id))) (some .duplicateEvaluation)
+    checkEq "resume: repeated tickets across studies"
+      (failure (runWith host st (repeatId other))) (some .duplicateEvaluation)
 
 /-- One hand-built store per run-checkable predicate on which the predicate
 is `false`, a fixture for each query, and one on which `evaluationsDecided`
@@ -822,6 +852,7 @@ def tests : Check Unit := do
   digestTests
   cacheTests
   resumeTests
+  resumeIdentityTests
   negativeTests
 
 def main : IO UInt32 := do

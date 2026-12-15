@@ -189,13 +189,19 @@ linked declarations give the precise statements. See the
 
 15. **Resumption does not make a fresh decision.** `resume` returns the
     latest stored evaluation if its length and digest match the current
-    prefix. Otherwise it rebuilds an evaluation, using the latest verdicts
-    if available and returning the terminal decision or `continue`. The
-    rebuilt row is not stored. See [Runtime/Ops.lean](../lean/Savi/Runtime/Ops.lean).
+    prefix. A hit ignores the drawn identity. Otherwise `resume` rebuilds
+    an evaluation, using the latest verdicts if available and returning
+    the terminal decision or `continue`. It refuses `duplicateEvaluation`
+    if the drawn identity already names a stored evaluation in any study
+    (`Store.resume_identity`). PostgreSQL checks this in the same snapshot
+    with [select_evaluation_id.sql](../sql/queries/select_evaluation_id.sql).
+    A rebuild neither stores a row nor reserves its identity for future
+    draws. See [Runtime/Ops.lean](../lean/Savi/Runtime/Ops.lean).
 
 16. **The store invariant is stronger than the shipped checks.**
     `Store.Invariant.initial` requires distinct budget identities and
-    nonnegative bounds; `Store.Invariant.step` preserves the invariant
+    nonnegative bounds. `createBudget` accepts zero and rejects negative
+    bounds before insertion. `Store.Invariant.step` preserves the invariant
     across successful pure transitions. Loading rows or passing all
     seventeen checks does not establish it. For example, the report does
     not check that total charges stay within an account's bound, that each
@@ -224,11 +230,16 @@ linked declarations give the precise statements. See the
 
 18. **Persistence reuses the pure transitions.** The PostgreSQL runtime
     loads rows, runs `Savi.Runtime.Ops` and writes the appended rows and
-    terminal update. The transition theorems apply to those Lean values
-    under their stated hypotheses; they do not prove that arbitrary
-    database contents satisfy `Store.Invariant` or formally verify the
-    database transaction. The loader rejects malformed representations
+    terminal update. Registration leaves a missing account out of the
+    loaded store. The pure transition checks the specification, the host
+    and the study identity before it can return `unknownAccount`.
+    The transition theorems apply to those Lean values under their stated
+    hypotheses. They do not prove that arbitrary database contents satisfy
+    `Store.Invariant` or formally verify the database transaction.
+    The loader rejects malformed representations
     and invalid specifications but does not check the full invariant.
+    Before digest verification, the decoder requires exactly one of
+    `constantGrid` and `predictable` in the `stakes` object.
     See [Store/Load.lean](../lean/Savi/Store/Load.lean),
     [Store/Write.lean](../lean/Savi/Store/Write.lean) and
     [Store/Postgres.lean](../lean/Savi/Store/Postgres.lean).
@@ -315,8 +326,9 @@ linked declarations give the precise statements. See the
     reduced numerators at 64 digits. Exact wealth can still reach the
     PostgreSQL `NUMERIC` digit limit in longer studies. Each server uses
     one database connection. Its health endpoint probes only the listener.
-    The plaintext listener is restricted to loopback. External access
-    requires a TLS-terminating reverse proxy with idle timeouts.
+    The plaintext listener defaults to `127.0.0.1`. The `--host` option
+    accepts any IPv4 address. Keep the listener on loopback and route
+    external access through a TLS-terminating reverse proxy with idle timeouts.
     The result reports SAVI evidence and decisions, not Statsig's p-values,
     confidence intervals, or likelihood ratios. A terminal decision is
     retained while outstanding outcomes may continue to update evidence;

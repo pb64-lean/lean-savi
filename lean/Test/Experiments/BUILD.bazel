@@ -39,4 +39,5 @@ pg_live_test(
     timeout = "moderate",
     database = "//lean/Savi/Store:savi_db",
     runner = ":live_runner",
+    url_stdin = True,
 )

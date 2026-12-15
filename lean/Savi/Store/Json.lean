@@ -196,17 +196,16 @@ def encodeStakePolicy : StakePolicy → Json
   | .predictable name d =>
     Json.mkObj [("predictable", Json.mkObj [("name", .str name), ("digest", encodeDigest d)])]
 
-/-- A stake policy from its encoding. -/
+/-- A stake policy from an object containing exactly one of the policy keys. -/
 def decodeStakePolicy (j : Json) : Except String StakePolicy :=
-  match j.getObjVal? "constantGrid" with
-  | .ok g => (decodeList decodeNat g).map .constantGrid
-  | .error _ =>
-    match j.getObjVal? "predictable" with
-    | .ok p =>
-      match p.getObjVal? "name", p.getObjVal? "digest" with
-      | .ok (.str name), .ok d => (decodeDigest d).map (.predictable name)
-      | _, _ => .error "a predictable stake policy was expected with its name and digest"
-    | .error _ => .error "a stake policy was expected"
+  match j.getObjVal? "constantGrid", j.getObjVal? "predictable" with
+  | .ok g, .error _ => (decodeList decodeNat g).map .constantGrid
+  | .error _, .ok p =>
+    match p.getObjVal? "name", p.getObjVal? "digest" with
+    | .ok (.str name), .ok d => (decodeDigest d).map (.predictable name)
+    | _, _ => .error "a predictable stake policy was expected with its name and digest"
+  | .ok _, .ok _ => .error "a stake policy cannot be both constantGrid and predictable"
+  | .error _, .error _ => .error "a stake policy was expected"
 
 /-- The encoding of a stake policy decodes to it. -/
 theorem decodeStakePolicy_encodeStakePolicy (p : StakePolicy) :
@@ -216,8 +215,11 @@ theorem decodeStakePolicy_encodeStakePolicy (p : StakePolicy) :
     have hg : (encodeStakePolicy (.constantGrid exponents)).getObjVal? "constantGrid" =
         .ok (encodeList encodeNat exponents) :=
       getObjVal?_mkObj (by decide : (["constantGrid"] : List String).Pairwise (· ≠ ·)) (by simp)
+    have hp : (encodeStakePolicy (.constantGrid exponents)).getObjVal? "predictable" =
+        .error s!"property not found: {"predictable"}" :=
+      getObjVal?_mkObj_absent (by simp)
     unfold decodeStakePolicy
-    simp only [hg, decodeList_encodeList decodeNat_encodeNat, Except.map]
+    simp only [hg, hp, decodeList_encodeList decodeNat_encodeNat, Except.map]
   | predictable name d =>
     have hg : (encodeStakePolicy (.predictable name d)).getObjVal? "constantGrid" =
         .error s!"property not found: {"constantGrid"}" :=

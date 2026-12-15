@@ -330,11 +330,11 @@ private structure Options where
 private def parseMigrations (url : String) (paths : Array String) : List String → Except String Options
   | [] => .ok { url, migrations := paths }
   | "--migration" :: path :: rest => parseMigrations url (paths.push path) rest
-  | _ => .error "usage: experiments_live --url URL [--migration PATH ...]"
+  | _ => .error "usage: experiments_live --url URL|- [--migration PATH ...]"
 
 private def options : List String → Except String Options
   | "--url" :: url :: rest => parseMigrations url #[] rest
-  | _ => .error "usage: experiments_live --url URL [--migration PATH ...]"
+  | _ => .error "usage: experiments_live --url URL|- [--migration PATH ...]"
 
 private def install (options : Options) : Async Unit := do
   let paths := options.migrations.toList
@@ -406,7 +406,10 @@ def main (args : List String) : IO UInt32 := do
   | .error error => IO.eprintln error; pure 2
   | .ok options =>
     try
-      (Test.Experiments.Live.run options).block
+      let url ← if options.url == "-" then do
+        pure (← (← IO.getStdin).getLine).trimAsciiEnd.toString
+      else pure options.url
+      (Test.Experiments.Live.run { options with url }).block
       pure 0
     catch error =>
       IO.eprintln s!"FAIL: {error}"

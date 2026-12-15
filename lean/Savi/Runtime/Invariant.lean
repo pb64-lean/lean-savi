@@ -436,12 +436,12 @@ theorem resume_components_eq {Outcome : Type} {host : Host Outcome} {st : Store}
     · rename_i hmatch
       cases h
       rw [hc, hmatch.1, List.take_length]
-    · cases h
+    · split at h <;> cases h
       split
       · rw [Host.wealthFrom_eq hr]
         exact evaluateWith_eq_of_sound _ _ _ _ h1 h2 hc
       · rw [Host.wealthFrom_eq hr]
-  · cases h
+  · split at h <;> cases h
     rw [Host.wealthFrom_eq hr]
 
 /-- A store with the invariant passes `enrollmentsDense` for every study. -/

@@ -104,33 +104,60 @@ def transaction {α : Type} (conn : Conn) (readOnly : Bool)
           | .transaction _ _ => pure (.error (.transaction "rollback" e))
           | _ => pure (.error err)
 
+/-- Loads the study in a snapshot for reads or under its row lock for writes. -/
+private def withStudy {Outcome α : Type} (id : StudyId) (readOnly : Bool)
+    (f : Session → Host Outcome → StudyId → Store → DbM α) : Postgres Outcome α := do
+  let env ← MonadReader.read
+  transaction env.conn readOnly fun conn => do
+    unless readOnly do
+      unless (← DbM.query (LockStudy.run conn { id := id.value })).isSome do
+        throw (.refused .unknownStudy)
+    let st ← load conn id
+    let some s := st.studies.head? | throw (.refused .unknownStudy)
+    f conn env.host s.id st
+
 /-- Locks the study row, loads the study, runs the transition and writes
 what it appended, in one transaction. The transition receives the stored
 study identity in PostgreSQL's canonical UUID spelling. -/
 def studyOp {Outcome α : Type} (id : StudyId)
-    (f : Host Outcome → StudyId → Store → Except Savi.Error (α × Store)) : Postgres Outcome α := do
-  let env ← MonadReader.read
-  transaction env.conn false fun conn => do
-    unless (← DbM.query (LockStudy.run conn { id := id.value })).isSome do
-      throw (.refused .unknownStudy)
-    let st ← load conn id
-    let some s := st.studies.head? | throw (.refused .unknownStudy)
-    match f env.host s.id st with
-    | .error e => throw (.refused e)
-    | .ok (a, st') =>
-      write conn (appended st st')
-      pure a
+    (f : Host Outcome → StudyId → Store → Except Savi.Error (α × Store)) : Postgres Outcome α :=
+  withStudy id false fun conn host id st => do
+    let (a, st') ← DbM.ofExcept ((f host id st).mapError .refused)
+    write conn (appended st st')
+    pure a
 
 /-- Loads the study in a read-only snapshot and runs a read on it. -/
 def studyRead {Outcome α : Type} (id : StudyId)
-    (f : Host Outcome → StudyId → Store → Except Savi.Error α) : Postgres Outcome α := do
-  let env ← MonadReader.read
-  transaction env.conn true fun conn => do
-    let st ← load conn id
-    let some s := st.studies.head? | throw (.refused .unknownStudy)
-    match f env.host s.id st with
-    | .error e => throw (.refused e)
-    | .ok a => pure a
+    (f : Host Outcome → StudyId → Store → Except Savi.Error α) : Postgres Outcome α :=
+  withStudy id true fun _ host id st => DbM.ofExcept ((f host id st).mapError .refused)
+
+/-- A study load omits the evaluation identities owned by other studies. -/
+private def checkEvaluationId (conn : Session) (id : EvaluationId) : DbM Unit := do
+  if (← DbM.query (SelectEvaluationId.run conn { id := id.value })).isSome then
+    throw (.refused .duplicateEvaluation)
+
+/-- Resumes a loaded study in the same transaction. Only a rebuilt evaluation
+needs a fresh identity across the database. A cache hit uses its stored identity. -/
+def resumeLoaded {Outcome : Type} (conn : Session) (host : Host Outcome) (id : StudyId)
+    (evalId : EvaluationId) (st : Store) : DbM Evaluation := do
+  let e ← DbM.ofExcept ((st.resume host id evalId).mapError .refused)
+  if (st.evaluation e.id).isNone then checkEvaluationId conn e.id
+  pure e
+
+/-- Supply the rows registration can inspect, leaving the order of all
+refusals to `Store.register`. An existing study precludes a charge. A
+missing account contributes no rows and cannot be charged without a lock. -/
+private def loadRegistration (conn : Session) (id : StudyId) (account : Option AccountId) :
+    DbM Store := do
+  let locked ← match account with
+    | none => pure none
+    | some a => do
+      let row ← DbM.query (LockBudget.run conn { id := a.value })
+      pure (row.map fun _ => a)
+  if let some row ← DbM.query (SelectStudy.run conn { id := id.value }) then
+    let study ← DbM.ofExcept (studyOfRow row)
+    return { Store.initial [] with studies := [study] }
+  loadAccount conn locked
 
 /-- An identity from three tickets, as the in-memory runtime draws it. -/
 def identity {Outcome : Type} : Postgres Outcome String := do
@@ -157,12 +184,7 @@ instance {Outcome : Type} : Runtime (Postgres Outcome) where
     let id : StudyId := ⟨← identity⟩
     let env ← MonadReader.read
     transaction env.conn false fun conn => do
-      if let some account := spec.budgetAccount then
-        unless (← DbM.query (LockBudget.run conn { id := account.value })).isSome do
-          throw (.refused .unknownAccount)
-      if (← DbM.query (LockStudy.run conn { id := id.value })).isSome then
-        throw (.refused .duplicateStudy)
-      let st ← loadAccount conn spec.budgetAccount
+      let st ← loadRegistration conn id spec.budgetAccount
       match st.register env.host id spec with
       | .error e => throw (.refused e)
       | .ok st' =>
@@ -176,10 +198,20 @@ instance {Outcome : Type} : Runtime (Postgres Outcome) where
   admit id unit := studyOp id fun host id st => st.admit host id unit
   evaluate id verdicts := do
     let evalId : EvaluationId := ⟨← identity⟩
-    studyOp id fun host id st => st.evaluate host id (sortVerdicts verdicts) evalId
+    withStudy id false fun conn host id st => do
+      match st.evaluate host id (sortVerdicts verdicts) evalId with
+      | .error .alreadyEvaluated =>
+        -- The identity check precedes the prefix check in the pure transition.
+        checkEvaluationId conn evalId
+        throw (.refused .alreadyEvaluated)
+      | .error e => throw (.refused e)
+      | .ok (e, st') =>
+        -- The insert checks global uniqueness atomically with the write.
+        write conn (appended st st')
+        pure e
   resume id := do
     let evalId : EvaluationId := ⟨← identity⟩
-    studyRead id fun host id st => st.resume host id evalId
+    withStudy id true fun conn host id st => resumeLoaded conn host id evalId st
   read id := studyRead id fun _ id st => Store.read id st
 
 /-- The parameters of `insert_error_budget.sql` for an account. -/
@@ -187,9 +219,10 @@ def budgetParams (b : ErrorBudget) : InsertErrorBudget.Params :=
   let (num, den) := Codec.ratToPair b.bound
   { id := b.id.value, boundNumerator := num, boundDenominator := den }
 
-/-- Creates an error budget account, which exists before any operation. -/
+/-- Creates an error budget account with a nonnegative bound. -/
 def createBudget (conn : Conn) (b : ErrorBudget) : DbM Unit :=
   conn.withSession fun session => do
+    if b.bound < 0 then throw (.corrupt "error_budgets" "bound" "negative")
     let params := budgetParams b
     DbM.ofExcept (checkNumericPair "error_budgets" "bound" params.boundNumerator params.boundDenominator)
     let _ ← DbM.query (InsertErrorBudget.run session params)

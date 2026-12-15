@@ -369,14 +369,14 @@ def evaluate (host : Host Outcome) (id : StudyId) (verdicts : List Verdict)
             .ok (row, st₁.markTerminal id evalId)
           else .ok (row, st₁)
 
-/-- Resumes a study without changing the store: the latest stored evaluation
-when its length and digest are those of the current accepted prefix;
-otherwise an evaluation of the current accepted prefix rebuilt by replay,
-with the given identity, its components continued from the latest stored
-evaluation by `StudySpec.wealthFrom` or rebuilt from scratch, the latest
-verdicts, and the terminal decision when the study is terminal and `continue`
-otherwise. A rebuilt evaluation is not stored, so its identity names no
-stored row: it decides nothing without the host's verdicts. -/
+/-- Resumes a study without changing the store. When the latest stored
+evaluation matches the length and digest of the current accepted prefix,
+it is returned and the given identity is ignored. Otherwise the identity
+must name no stored evaluation in any study. The rebuilt evaluation uses
+that identity, the components continued by `StudySpec.wealthFrom` or rebuilt
+from scratch, the latest verdicts, and the terminal decision when the study
+is terminal and `continue` otherwise. It is not stored and decides nothing
+without the host's verdicts. -/
 def resume (host : Host Outcome) (id : StudyId) (evalId : EvaluationId) (st : Store) :
     Except Error Evaluation :=
   match st.study id with
@@ -387,22 +387,48 @@ def resume (host : Host Outcome) (id : StudyId) (evalId : EvaluationId) (st : St
     | some rules =>
       let pre := inputs st s
       let prefixDigest := digest pre
-      let terminal : Decision :=
-        match s.terminalEvaluation.bind st.evaluation with
-        | some t => t.decision
-        | none => .continue
+      let rebuild (cache : Option Evaluation) (verdicts : List Verdict) : Except Error Evaluation :=
+        if (st.evaluation evalId).isSome then .error .duplicateEvaluation
+        else
+          let terminal : Decision :=
+            match s.terminalEvaluation.bind st.evaluation with
+            | some t => t.decision
+            | none => .continue
+          let components := s.specification.wealthFrom rules cache pre
+          .ok ⟨evalId, pre.length, prefixDigest, components, evidenceOf components, verdicts,
+            terminal, runtimeDigest⟩
       match st.latestEvaluation id with
       | some l =>
         if l.prefixLength = pre.length ∧ l.prefixDigest = prefixDigest then .ok l
-        else
-          let cache := if l.prefixLength < pre.length then some l else none
-          let components := s.specification.wealthFrom rules cache pre
-          .ok ⟨evalId, pre.length, prefixDigest, components, evidenceOf components, l.verdicts,
-            terminal, runtimeDigest⟩
-      | none =>
-        let components := s.specification.wealthFrom rules none pre
-        .ok ⟨evalId, pre.length, prefixDigest, components, evidenceOf components, [], terminal,
-          runtimeDigest⟩
+        else rebuild (if l.prefixLength < pre.length then some l else none) l.verdicts
+      | none => rebuild none []
+
+/-- A successful resumption returns the latest stored evaluation with the
+current prefix length and digest, or uses the supplied identity, which
+names no stored evaluation in any study. -/
+theorem resume_identity {host : Host Outcome} {st : Store} {id : StudyId} {s : Study}
+    {evalId : EvaluationId} {e : Evaluation} (hs : st.study id = some s)
+    (h : st.resume host id evalId = .ok e) :
+    (st.latestEvaluation id = some e ∧ e.prefixLength = (inputs st s).length ∧
+      e.prefixDigest = digest (inputs st s)) ∨
+    (e.id = evalId ∧ st.evaluation evalId = none) := by
+  unfold resume at h
+  rw [hs] at h
+  dsimp only at h
+  split at h
+  · cases h
+  split at h
+  rename_i l hl
+  split at h
+  · rename_i hmatch
+    cases h
+    exact Or.inl ⟨hl, hmatch⟩
+  all_goals
+    split at h
+    · cases h
+    rename_i hfresh
+    cases h
+    exact Or.inr ⟨rfl, Option.not_isSome_iff_eq_none.mp hfresh⟩
 
 /-- Reads a study: its row with its enrollments, scores, admissions,
 exclusions and evaluations. -/

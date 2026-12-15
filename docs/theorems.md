@@ -1,6 +1,6 @@
 # Theorem inventory
 
-The five library layers export 440 public theorems, including the proof fields
+The five library layers export 441 public theorems, including the proof fields
 of structures. Each library theorem appears in its layer’s exact-mode assurance
 and axiom checks and in the facade axiom check. The experiments application
 checks ten additional theorems. A proof may use `propext`,
@@ -116,6 +116,7 @@ for the limits of these statements.
 | `Savi.prefixWealth_eq_evaluate` | Under the invariant and a constant grid, the components read through the latest stored evaluation are the full fold. |
 | `Savi.resume_eq` | A stored evaluation matching the drained prefix by length and digest with one component per rule is continued from its components over the rest, whatever they are, and when they are the full fold of the drained prefix the result is the full fold of the whole prefix. The second part alone holds on both branches, so the key hypotheses bind the first. |
 | `Savi.resume_components_eq` | Under the invariant and a constant grid, the components `Store.resume` returns are the full fold on each of its branches. |
+| `Savi.Store.resume_identity` | For a registered study, a successful `resume` returns the latest stored evaluation with the current accepted prefix’s length and digest, or an evaluation with the supplied identity and no stored row under that identity in any study. |
 | `Savi.Store.mem_rowsOf`, `Savi.Store.rowsOf_append`, `Savi.Store.study_eq_some`, `Savi.Store.study_eq_none`, `Savi.Store.enrollment_eq_some`, `Savi.Store.enrollment_eq_none`, `Savi.Store.mem_scores`, `Savi.Store.latestEvaluation_mem`, `Savi.Store.excluded_eq_none`, `Savi.Store.excluded_eq_some`, `Savi.Store.admitted_eq_false`, `Savi.Store.evaluation_eq_some`, `Savi.Store.evaluation_eq_none`, `Savi.Store.budget_eq_some`, `Savi.Store.charged_append` | What the store accessors find and how they change when a row is appended. |
 | `Savi.find?_append_singleton_of_isSome`, `Savi.inputOf_append`, `Savi.scoresComplete_of_inputOf`, `Savi.scoresComplete_append`, `Savi.eq_of_nodup_map`, `Savi.find?_eq_some_of_nodup_map`, `Savi.length_filterMap_of_isSome` | The list facts beneath the accessors. |
 | `Savi.Store.Invariant.studiesDistinct`, `Savi.Store.Invariant.studiesValid`, `Savi.Store.Invariant.specificationDigests`, `Savi.Store.Invariant.scoreDigests`, `Savi.Store.Invariant.statusTerminal` | Study rows have distinct identities, valid specifications and matching specification and score digests. Terminal status agrees with the presence of a terminal evaluation. |

@@ -17,13 +17,13 @@ require mathlib from git
   "https://github.com/leanprover-community/mathlib4" @ "v4.35.0"
 
 require «lean-pgx» from git
-  "https://github.com/pb64-lean/lean-pgx.git" @ "bf812bacbcb9e41b43a7a6cff3ce836f076ec613"
+  "https://github.com/pb64-lean/lean-pgx.git" @ "763b7142fe4bec3ec52661e4fc8107f0894be1a2"
 
 require «pg-lean» from git
-  "https://github.com/pb64-lean/pg-lean.git" @ "dc138425b62265be0d54bbb117c569268622e065"
+  "https://github.com/pb64-lean/pg-lean.git" @ "06dbb73bb184d9da506976208fe52c8a08280035"
 
 require «tls13-lean» from git
-  "https://github.com/pb64-lean/tls13-lean.git" @ "54dc3e80ea8b26ccafc7cfdb2f4f293f95299c55"
+  "https://github.com/pb64-lean/tls13-lean.git" @ "a7077f0071de8abedc724d968f60d0c770a4b227"
 
 @[default_target]
 lean_lib Savi.Core where

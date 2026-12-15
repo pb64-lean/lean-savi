@@ -166,6 +166,15 @@ def jsonTests : Check Unit := do
     ((Json.decodeDigest (.str (repeated 64 'z'))).toOption.isNone)
   let ambiguous := Lean.Json.mkObj [("fixed", Json.encodeRat (1 / 2)), ("adaptive", Json.encodeRat (1 / 4))]
   check "json: ambiguous allocation refused" (Json.decodeAllocation ambiguous).toOption.isNone
+  let both := (Json.encodeStakePolicy Scripts.predictableSpec.stakes).setObjVal!
+    "constantGrid" (Json.encodeList Json.encodeNat [0, 1])
+  let spec := (Json.encodeStudySpec Scripts.scoredSpec).setObjVal! "stakes" both
+  check "json: ambiguous stake policy refused by the loader"
+    (match specificationOf spec.compress with
+     | .error (.corrupt "studies" "specification" _) => true
+     | _ => false)
+  check "json: missing stake policy tag refused"
+    (Json.decodeStakePolicy (Lean.Json.mkObj [])).toOption.isNone
   check "json: missing field refused"
     ((Json.specOfText? "{\"design\": \"scored\"}").toOption.isNone)
   check "json: unknown design refused" ((Json.decodeDesign (.str "other")).toOption.isNone)

@@ -195,7 +195,10 @@ def write (conn : Session) (a : Appended) : DbM Unit := do
     let _ ← DbM.query (InsertExclusion.run conn (exclusionParams id x))
   for (id, e) in a.evaluations do
     let params ← DbM.ofExcept (evaluationParams id e)
-    let _ ← DbM.query (InsertEvaluation.run conn params)
+    -- Another study can claim the same identity even while this study is locked.
+    let result ← DbM.query (InsertEvaluation.run conn params)
+    if result.tag == "INSERT 0 0" then throw (.refused .duplicateEvaluation)
+    unless result.tag == "INSERT 0 1" do throw (.writeRefused "insert_evaluation")
     for (index, wealth) in (List.range e.components.length).zip e.components do
       let params ← DbM.ofExcept (componentParams e index wealth)
       let _ ← DbM.query (InsertEvaluationComponent.run conn params)

@@ -118,11 +118,11 @@ private theorem resume_observation {st : Store} (inv : st.Invariant) {s : Study}
           obtain ⟨t, tm, ti, _, history⟩ := inv.terminal s hs tid ht
           simp only [Option.bind_some, ← ti, lookup_evaluation inv tm, Option.map_some, Option.getD_some]
           exact (history _ hm).2 (matched.1 ▸ (inv.evaluationsPrefix s hs t tm).1)
-      · cases run
+      · split at run <;> cases run
         refine ⟨rfl, ?_⟩
         unfold stoppingResult
         cases s.terminalEvaluation.bind st.evaluation <;> rfl
-    · cases run
+    · split at run <;> cases run
       refine ⟨rfl, ?_⟩
       unfold stoppingResult
       cases s.terminalEvaluation.bind st.evaluation <;> rfl

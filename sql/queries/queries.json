@@ -69,6 +69,17 @@
       }
     ]
   },
+  "select_evaluation_id.sql": {
+    "leanName": "SelectEvaluationId",
+    "cardinality": "zeroOrOne",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "id",
+        "nullable": false
+      }
+    ]
+  },
   "select_evaluation_components.sql": {
     "leanName": "SelectEvaluationComponents",
     "cardinality": "many",

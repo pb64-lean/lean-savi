@@ -14,11 +14,13 @@ its evidence and decisions come from the library's runtime operations.
 ## Run
 
 Provision a PostgreSQL database and set the connection URI and an API key in
-the environment. The same key authenticates experiment administration,
-assignment, outcomes, and results. Keep it on trusted servers.
+the environment. Include the PostgreSQL username in the URI. This example
+uses `experiments` for both the username and the database name. The same
+API key authenticates experiment administration, assignment, outcomes, and
+results. Keep it on trusted servers.
 
 ```sh
-export SAVI_DATABASE_URL='postgresql://localhost/experiments'
+export SAVI_DATABASE_URL='postgresql://experiments@localhost/experiments'
 export SAVI_API_KEY='<choose-a-secret>'
 bazel run //apps/experiments:server -- --migrate --host 127.0.0.1 --port 8080
 ```
@@ -30,11 +32,12 @@ explicitly. Migration mode installs the separate `savi_experiments`
 catalog in the same transaction. Plain startup only attaches an existing
 database.
 
-Restrict the plaintext listener to loopback (`--host 127.0.0.1`, the
-default). For any non-loopback deployment, expose only a TLS-terminating
-reverse proxy that enforces idle connection timeouts and forwards to the
-loopback listener. The application allows up to 256 connections and sets a
-five-second idle timeout while waiting for the first byte of a request.
+The `--host` option accepts any IPv4 address. Keep the plaintext listener
+on loopback (the default is `127.0.0.1`). For external access, expose only
+a TLS-terminating reverse proxy that enforces idle connection timeouts and
+forwards to the loopback listener. The application allows up to 256
+connections and sets a five-second idle timeout while waiting for the
+first byte of a request.
 
 ## Supported endpoints
 

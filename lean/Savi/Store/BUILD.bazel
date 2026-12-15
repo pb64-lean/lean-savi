@@ -44,6 +44,7 @@ pg_query_set(
         "//sql:queries/select_budgets.sql",
         "//sql:queries/select_enrollments.sql",
         "//sql:queries/select_evaluation_components.sql",
+        "//sql:queries/select_evaluation_id.sql",
         "//sql:queries/select_evaluations.sql",
         "//sql:queries/select_exclusions.sql",
         "//sql:queries/select_scores.sql",
@@ -154,6 +155,7 @@ pg_live_test(
     timeout = "short",
     database = ":savi_db",
     runner = ":live_runner",
+    url_stdin = True,
 )
 
 # The same runner on the other supported PostgreSQL major.
@@ -163,6 +165,7 @@ pg_live_test(
     database = ":savi_db",
     major = 17,
     runner = ":live_runner",
+    url_stdin = True,
 )
 
 # The generated contract compared across the supported PostgreSQL majors.
