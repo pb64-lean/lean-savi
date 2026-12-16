@@ -16,10 +16,10 @@ archive_override(
     # Expose the selected toolchain's native Lake library alongside the Mathlib cache.
     patches = ["//patches:rules-lean-mathlib-lake-runtime.patch"],
     patch_strip = 1,
-    integrity = "sha256-+mvsMahwFY5/WcxE89Gqskio6HCFi1XSWEZonNSISpo=",
-    strip_prefix = "rules_lean-9803f8057d142ca3d652a8ba30f91cc260d05acc",
+    integrity = "sha256-QtyGzj4As3n0g/tis/RC1UeEKh9fmNVnYxISRIls9+E=",
+    strip_prefix = "rules_lean-1113dfd84f3931edfe359710dc3bd3f4749d6307",
     urls = [
-        "https://github.com/pb64-lean/rules_lean/archive/9803f8057d142ca3d652a8ba30f91cc260d05acc.tar.gz",
+        "https://github.com/pb64-lean/rules_lean/archive/1113dfd84f3931edfe359710dc3bd3f4749d6307.tar.gz",
     ],
 )
 
@@ -40,20 +40,20 @@ archive_override(
 bazel_dep(name = "pg-lean", version = "0.1.0", repo_name = "pg_lean")
 archive_override(
     module_name = "pg-lean",
-    integrity = "sha256-PioOvvt4jK1QQ2dmMEgH8kjEwdt7lb5BxKusPZ8b3zw=",
-    strip_prefix = "pg-lean-06dbb73bb184d9da506976208fe52c8a08280035",
+    integrity = "sha256-GgAppBZZUly21y0UwkGAKpx+8chWKeJIfrM/nilaHt0=",
+    strip_prefix = "pg-lean-0e64ec3b5a895ffcde83530d8e22da10317aaeef",
     urls = [
-        "https://github.com/pb64-lean/pg-lean/archive/06dbb73bb184d9da506976208fe52c8a08280035.tar.gz",
+        "https://github.com/pb64-lean/pg-lean/archive/0e64ec3b5a895ffcde83530d8e22da10317aaeef.tar.gz",
     ],
 )
 
 bazel_dep(name = "tls13-lean", version = "0.1.0", repo_name = "tls13_lean")
 archive_override(
     module_name = "tls13-lean",
-    integrity = "sha256-g7EMNbspnznr77/k3XJrqVmmg6bvSht25ezMvBUwCZs=",
-    strip_prefix = "tls13-lean-a7077f0071de8abedc724d968f60d0c770a4b227",
+    integrity = "sha256-jWFaMc2SIsA/He6vezl9RIdiDr+XqG9FcnDx/SDYYI0=",
+    strip_prefix = "tls13-lean-025ec49c68e3a6ef5f1745d3e3e52258b44a54c7",
     urls = [
-        "https://github.com/pb64-lean/tls13-lean/archive/a7077f0071de8abedc724d968f60d0c770a4b227.tar.gz",
+        "https://github.com/pb64-lean/tls13-lean/archive/025ec49c68e3a6ef5f1745d3e3e52258b44a54c7.tar.gz",
     ],
 )
 
@@ -84,11 +84,14 @@ lean_dev = use_extension(
 )
 lean_dev.nix_toolchain(
     name = "lean4",
-    attr = "lean4_upstream_std",
+    attr = "lean4_upstream_std_http",
     nix_file = "@rules_lean//nix:toolchain.nix",
     nix_file_deps = [
         "@rules_lean//nix:default.nix",
         "@rules_lean//nix:lean-overlay.nix",
+        "@rules_lean//nix:patches/0001-http-duplex.patch",
+        "@rules_lean//nix:patches/0002-http-upgrade.patch",
+        "@rules_lean//nix:patches/0003-signal-selector.patch",
         "@rules_lean//nix:sources.json",
     ],
 )

@@ -146,21 +146,6 @@ private theorem position_lt_of_dense {st : Store} (hst : st.Invariant) {id : Stu
   rw [hst.admissionsDense id] at hmem
   exact List.mem_range.mp hmem
 
-/-- The stored evaluation row found by the identity of a stored evaluation is
-that evaluation. -/
-private theorem evaluation_of_mem {st : Store} (hst : st.Invariant) {id : StudyId}
-    {e : Evaluation} (he : (id, e) ∈ st.evaluationRows) : st.evaluation e.id = some e := by
-  have hsome : (st.evaluationRows.find? fun r => Decidable.decide (r.2.id = e.id)).isSome = true :=
-    List.find?_isSome.mpr ⟨(id, e), he, by simp⟩
-  unfold Store.evaluation
-  cases hfind : st.evaluationRows.find? fun r => Decidable.decide (r.2.id = e.id) with
-  | none => rw [hfind] at hsome; cases hsome
-  | some r =>
-    have hmem := List.mem_of_find?_eq_some hfind
-    have hid : r.2.id = e.id := by simpa using List.find?_some hfind
-    obtain ⟨_, heq⟩ := hst.evaluationIdsDistinct r.1 r.2 id e hmem he hid
-    rw [Option.map_some, heq]
-
 /-- The per-unit inputs of a study are unchanged when its admissions are,
 the enrollment found for every admitted unit is, and the input of every
 admitted unit from its enrollment and score rows is. -/
@@ -241,13 +226,7 @@ private theorem step_register {Outcome : Type} {host : Host Outcome} {id : Study
   have hnewmem : Study.registered id spec ∈ st.studies ++ [Study.registered id spec] :=
     (hmem _).mpr (Or.inr rfl)
   exact
-    { studiesDistinct := by
-        intro s hs s' hs' hid
-        rcases (hmem s).mp hs with hs | rfl <;> rcases (hmem s').mp hs' with hs' | rfl
-        · exact hst.studiesDistinct s hs s' hs' hid
-        · exact absurd hid (hnew s hs)
-        · exact absurd hid.symm (hnew s' hs')
-        · rfl
+    { studiesDistinct := nodup_map_append_singleton hst.studiesDistinct hnew
       studiesValid := by
         intro s hs
         rcases (hmem s).mp hs with hs | rfl
@@ -383,25 +362,13 @@ private theorem step_register {Outcome : Type} {host : Host Outcome} {id : Study
           · rw [List.mem_singleton.mp hcr]
             exact ⟨Study.registered id spec, hnewmem, rfl, haccount, rfl⟩
       chargesDistinct := by
-        intro c hc c' hc' hcs
-        rcases List.mem_append.mp hc with hcl | hcr <;>
-          rcases List.mem_append.mp hc' with hcl' | hcr'
-        · exact hst.chargesDistinct c hcl c' hcl' hcs
-        · exfalso
-          rcases hcharges with rfl | ⟨account, b, _, _, _, rfl⟩
-          · cases hcr'
-          · rw [List.mem_singleton.mp hcr'] at hcs
-            obtain ⟨s, hs, hid, _, _⟩ := hst.chargesRegistered c hcl
-            exact hnew s hs (hid.trans hcs)
-        · exfalso
-          rcases hcharges with rfl | ⟨account, b, _, _, _, rfl⟩
-          · cases hcr
-          · rw [List.mem_singleton.mp hcr] at hcs
-            obtain ⟨s, hs, hid, _, _⟩ := hst.chargesRegistered c' hcl'
-            exact hnew s hs (hid.trans hcs.symm)
-        · rcases hcharges with rfl | ⟨account, b, _, _, _, rfl⟩
-          · cases hcr
-          · rw [List.mem_singleton.mp hcr, List.mem_singleton.mp hcr']
+        rcases hcharges with rfl | ⟨account, b, _, _, _, rfl⟩
+        · rw [List.append_nil]
+          exact hst.chargesDistinct
+        · refine nodup_map_append_singleton hst.chargesDistinct ?_
+          intro c hc heq
+          obtain ⟨s, hs, hid, _, _⟩ := hst.chargesRegistered c hc
+          exact hnew s hs (hid.trans heq)
       chargesAccounts := by
         intro c hc
         rcases List.mem_append.mp hc with hcl | hcr
@@ -526,7 +493,7 @@ private theorem step_enroll {Outcome : Type} {host : Host Outcome} {id : StudyId
       rw [hst']
       rfl
   have hunique : ∀ s' ∈ st.studies, s'.id = id → s' = s := fun s' hs' hid =>
-    hst.studiesDistinct s' hs' s hsmem (hid.trans hsid.symm)
+    eq_of_nodup_map hst.studiesDistinct hs' hsmem (hid.trans hsid.symm)
   exact
     { studiesDistinct := by rw [hst']; exact hst.studiesDistinct
       studiesValid := by rw [hst']; exact hst.studiesValid
@@ -798,7 +765,7 @@ private theorem step_score {Outcome : Type} {host : Host Outcome} {id : StudyId}
     rw [hst']
     exact scores_append st id r id' u
   have hunique : ∀ s' ∈ st.studies, s'.id = id → s' = s := fun s' hs' hid =>
-    hst.studiesDistinct s' hs' s hsmem (hid.trans hsid.symm)
+    eq_of_nodup_map hst.studiesDistinct hs' hsmem (hid.trans hsid.symm)
   have hinputs : ∀ s' ∈ st.studies, inputs st' s' = inputs st s' := by
     intro s' hs'
     refine inputs_congr (by rw [hst']; rfl) (by intro a _; rw [hst']; rfl) ?_
@@ -1054,7 +1021,7 @@ private theorem step_admit_admission {id : StudyId} {unit : UnitId} {st st' : St
   have hnotexcl := Store.excluded_eq_none.mp hexcl
   have hnotadm := Store.admitted_eq_false.mp hadm
   have hunique : ∀ s' ∈ st.studies, s'.id = id → s' = s := fun s' hs' hid =>
-    hst.studiesDistinct s' hs' s hsmem (hid.trans hsid.symm)
+    eq_of_nodup_map hst.studiesDistinct hs' hsmem (hid.trans hsid.symm)
   have hA : ∀ id', st'.admissions id' =
       st.admissions id' ++ (if id = id' then [⟨(st.admissions id).length, unit⟩] else []) := by
     intro id'
@@ -1259,7 +1226,7 @@ private theorem step_evaluate {Outcome : Type} {host : Host Outcome} {id : Study
   obtain ⟨s, rules, hs, hrules, hmatched, hnone, hfresh, hev, hcase⟩ := evaluate_ok h
   obtain ⟨hsmem, hsid⟩ := Store.study_eq_some hs
   have hunique : ∀ s' ∈ st.studies, s'.id = id → s' = s := fun s' hs' hid =>
-    hst.studiesDistinct s' hs' s hsmem (hid.trans hsid.symm)
+    eq_of_nodup_map hst.studiesDistinct hs' hsmem (hid.trans hsid.symm)
   have hnoid := Store.evaluation_eq_none.mp hnone
   have hevid : ev.id = evalId := by rw [hev]
   have hlen : ev.prefixLength = (inputs st s).length := by rw [hev]
@@ -1297,35 +1264,21 @@ private theorem step_evaluate {Outcome : Type} {host : Host Outcome} {id : Study
     refine ⟨t, ht, htid', hne, hall, ?_⟩
     rw [hdec]
     unfold Store.decisionOf
-    rw [htid, Option.bind_some, ← htid', evaluation_of_mem hst ((Store.mem_rowsOf _ _ _).mp ht)]
-  have hidsDistinct : ∀ id1 e1 id2 e2, (id1, e1) ∈ st.evaluationRows ++ [(id, ev)] →
-      (id2, e2) ∈ st.evaluationRows ++ [(id, ev)] → e1.id = e2.id → id1 = id2 ∧ e1 = e2 := by
-    intro id1 e1 id2 e2 h1 h2 hid
-    rcases mem_append_singleton.mp h1 with h1l | h1r <;>
-      rcases mem_append_singleton.mp h2 with h2l | h2r
-    · exact hst.evaluationIdsDistinct id1 e1 id2 e2 h1l h2l hid
-    · obtain ⟨rfl, rfl⟩ := Prod.mk.inj h2r
-      exact absurd (hid.trans hevid) (hnoid id1 e1 h1l)
-    · obtain ⟨rfl, rfl⟩ := Prod.mk.inj h1r
-      exact absurd (hid.symm.trans hevid) (hnoid id2 e2 h2l)
-    · obtain ⟨rfl, rfl⟩ := Prod.mk.inj h1r
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj h2r
-      exact ⟨rfl, rfl⟩
-  have hdistinct : ∀ id', ∀ e1 ∈ st.evaluations id' ++ (if id = id' then [ev] else []),
-      ∀ e2 ∈ st.evaluations id' ++ (if id = id' then [ev] else []),
-        e1.prefixLength = e2.prefixLength → e1 = e2 := by
-    intro id' e1 he1 e2 he2 hl
-    by_cases hid : id = id'
-    · subst hid
-      rw [ite_eq_left rfl] at he1 he2
-      rcases mem_append_singleton.mp he1 with h1l | rfl <;>
-        rcases mem_append_singleton.mp he2 with h2l | rfl
-      · exact hst.evaluationsDistinct id e1 h1l e2 h2l hl
-      · exact absurd (hl.trans hlen) (hfresh e1 h1l)
-      · exact absurd (hl.symm.trans hlen) (hfresh e2 h2l)
-      · rfl
-    · rw [ite_eq_right hid, List.append_nil] at he1 he2
-      exact hst.evaluationsDistinct id' e1 he1 e2 he2 hl
+    rw [htid, Option.bind_some, ← htid', hst.evaluation_of_mem ht]
+  have hidsDistinct : ((st.evaluationRows ++ [(id, ev)]).map fun r => r.2.id).Nodup := by
+    refine nodup_map_append_singleton hst.evaluationIdsDistinct ?_
+    intro r hr heq
+    exact hnoid r.1 r.2 hr (heq.trans hevid)
+  have hdistinct : ∀ id', ((st.evaluations id' ++ (if id = id' then [ev] else [])).map
+      Evaluation.prefixLength).Nodup := by
+    intro id'
+    split
+    · rename_i hid
+      subst id'
+      exact nodup_map_append_singleton (hst.evaluationsDistinct id) fun e he heq =>
+        hfresh e he (heq.trans hlen)
+    · rw [List.append_nil]
+      exact hst.evaluationsDistinct id'
   have hnewPrefix : ev.prefixLength ≤ (inputs st s).length ∧
       ev.prefixDigest = digest ((inputs st s).take ev.prefixLength) := by
     rw [hlen, List.take_length]
@@ -1533,11 +1486,8 @@ private theorem step_evaluate {Outcome : Type} {host : Host Outcome} {id : Study
         rfl
     exact
       { studiesDistinct := by
-          intro s1 h1 s2 h2 hid
-          obtain ⟨a, ha, rfl⟩ := (hmem s1).mp h1
-          obtain ⟨b, hb, rfl⟩ := (hmem s2).mp h2
-          rw [markTerminal_id, markTerminal_id] at hid
-          rw [hst.studiesDistinct a ha b hb hid]
+          simp only [hst', Store.markTerminal, List.map_map, Function.comp_def, markTerminal_id]
+          exact hst.studiesDistinct
         studiesValid := by
           intro s'' hs''
           obtain ⟨a, ha, rfl⟩ := (hmem s'').mp hs''

@@ -38,16 +38,6 @@ private theorem firstStop_unique {ns : List Nat} {f : Nat → Decision}
         · intro h; exact ha.2.2.1 (ha.2.1 ▸ hb.2.2.2 _ ha.1 h)
       exact congrArg some (Prod.ext hn (ha.2.1.symm.trans ((congrArg f hn).trans hb.2.1)))
 
-private theorem lookup_evaluation {st : Store} (inv : st.Invariant)
-    {id : StudyId} {e : Evaluation} (he : e ∈ st.evaluations id) :
-    st.evaluation e.id = some e := by
-  have row := (Store.mem_rowsOf _ _ _).mp he
-  cases h : st.evaluation e.id with
-  | none => exact False.elim ((Store.evaluation_eq_none.mp h) id e row rfl)
-  | some other =>
-    obtain ⟨sid, hm, hi⟩ := Store.evaluation_eq_some h
-    rw [(inv.evaluationIdsDistinct _ _ _ _ hm row hi).2]
-
 private theorem stored_decision_rule {st : Store} (inv : st.Invariant) {s : Study}
     (hs : s ∈ st.studies) {grid : List Nat} (hg : s.specification.stakes = .constantGrid grid)
     (hc : s.specification.conditions = []) {e : Evaluation} (he : e ∈ st.evaluations s.id) :
@@ -80,10 +70,11 @@ private theorem firstStop_store {st : Store} (inv : st.Invariant) {s : Study}
     rw [ht] at decided
     obtain ⟨t, tm, ti, noncont, through⟩ := decided
     obtain ⟨t', tm', ti', _, history⟩ := inv.terminal s hs tid ht
-    have eq := (inv.evaluationIdsDistinct _ _ _ _ ((Store.mem_rowsOf _ _ _).mp tm')
-      ((Store.mem_rowsOf _ _ _).mp tm) (ti'.trans ti.symm)).2
+    have eq : t' = t := by
+      apply Option.some.inj
+      rw [← inv.evaluation_of_mem tm', ← inv.evaluation_of_mem tm, ti', ti]
     subst t'
-    simp only [Option.bind_some, ← ti, lookup_evaluation inv tm, Option.map_some, FirstStop]
+    simp only [Option.bind_some, ← ti, inv.evaluation_of_mem tm, Option.map_some, FirstStop]
     refine ⟨List.mem_map.mpr ⟨t, tm, rfl⟩, ?_, noncont, ?_⟩
     · exact (stored_decision_rule inv hs hg hc tm).symm.trans ((through t tm (Nat.le_refl _)).symm)
     · intro k hk hlt
@@ -116,7 +107,7 @@ private theorem resume_observation {st : Store} (inv : st.Invariant) {s : Study}
         | none => exact inv.active s hs ht _ hm
         | some tid =>
           obtain ⟨t, tm, ti, _, history⟩ := inv.terminal s hs tid ht
-          simp only [Option.bind_some, ← ti, lookup_evaluation inv tm, Option.map_some, Option.getD_some]
+          simp only [Option.bind_some, ← ti, inv.evaluation_of_mem tm, Option.map_some, Option.getD_some]
           exact (history _ hm).2 (matched.1 ▸ (inv.evaluationsPrefix s hs t tm).1)
       · split at run <;> cases run
         refine ⟨rfl, ?_⟩

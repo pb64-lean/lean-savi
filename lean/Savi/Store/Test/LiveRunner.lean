@@ -564,6 +564,29 @@ def databaseSection (ctx : Ctx) (scored : Scored) : Async Unit := do
   | .ok result => assertEq ctx "database: mark_terminal a second time" result.tag "UPDATE 0"
   | .error e => fail ctx s!"database: mark_terminal failed with {repr e}"
 
+/-- Keep a deciding evaluation's study active so the same terminal update
+can be attempted with and without a change in the JSONB number's scale. -/
+def specificationScaleSection (ctx : Ctx) : Async Unit := do
+  let spec := { Scripts.scoredSpec with minAdmitted := 1, maxAdmitted := 1 }
+  let some (id, e) ← pgOnly ctx "specification scale: deciding evaluation" (do
+      let id ← Runtime.register spec
+      let _ ← Scripts.admitScored id "u1" 0
+      let eid : EvaluationId := ⟨← identity⟩
+      studyOp id fun host id st => do
+        let (e, next) ← st.evaluate host id Scripts.holds eid
+        pure ((id, e), { next with studies := st.studies })) | return
+  assertEq ctx "specification scale: decision" e.decision .exhausted
+  let terminal := s!"status = 'terminal', terminal_evaluation = '{e.id.value}'"
+  expectSqlState ctx "specification scale: changing minAdmitted from 1 to 1.0"
+    s!"update savi.studies set {terminal}, \
+       specification = jsonb_set(specification, array['minAdmitted'], '1.0'::jsonb) \
+       where id = '{id.value}'" "23000"
+  exec ctx "specification scale: unchanged specification"
+    s!"update savi.studies set {terminal} where id = '{id.value}'"
+  let some view ← pgOnly ctx "specification scale: reload" (Runtime.read id) | return
+  assertEq ctx "specification scale: readable specification" view.study.specification spec
+  assertEq ctx "specification scale: terminal evaluation" view.study.terminalEvaluation (some e.id)
+
 /-- A study registered through PostgreSQL only, for corruption. -/
 def fresh (ctx : Ctx) (name : String) (spec : StudySpec) : Async (Option StudyId) :=
   pgOnly ctx s!"corrupt: {name}: registration" (Runtime.register spec)
@@ -837,24 +860,19 @@ def connect (config : Pg.ConnectConfig) (migrations : Array String) (tickets : I
   | .ok conn => pure ⟨conn, tickets, failures⟩
   | .error e => throw (IO.userError s!"attach: {repr e}")
 
-/-- Two registrations compete for an account with room for one charge.
-A third connection holds the account row until both registering backends
-are waiting for locks, so both would already have taken their snapshots
-under their session default of repeatable read. -/
-def concurrentBudgetSection (ctx : Ctx) (config : Pg.ConnectConfig) : Async Unit := do
-  let account : AccountId := ⟨"concurrent"⟩
-  let spec := { Scripts.budgetSpec with budgetAccount := some account }
-  match ← (createBudget ctx.conn ⟨account, spec.alpha⟩).run with
-  | .error e => fail ctx s!"concurrent budget: create failed with {repr e}"; return
-  | .ok () => pure ()
-  let first ← connect config #[] (← IO.mkRef ([], 2 ^ 40)) ctx.failures
-  let second ← connect config #[] (← IO.mkRef ([], 2 ^ 41)) ctx.failures
+/-- Hold a lock until both registering backends are waiting for it, then
+check for one success and one refusal and return the successful identity. -/
+private def concurrentRegistrations (ctx : Ctx) (config : Pg.ConnectConfig) (name : String)
+    (spec : StudySpec) (firstSeed secondSeed : Nat) (expected : Savi.Error)
+    (lock : Session → DbM Unit) : Async (Option StudyId) := do
+  let first ← connect config #[] (← IO.mkRef ([], firstSeed)) ctx.failures
+  let second ← connect config #[] (← IO.mkRef ([], secondSeed)) ctx.failures
   try
     for writer in [first, second] do
-      exec writer "concurrent budget: session defaults"
-        "set default_transaction_isolation = 'repeatable read'; set application_name = 'savi-budget-test'"
+      exec writer s!"{name}: session defaults"
+        "set default_transaction_isolation = 'repeatable read'; set application_name = 'savi-registration-test'"
     let registrations ← (transaction ctx.conn false fun monitor => do
-      let _ ← DbM.query (LockBudget.run monitor { id := account.value })
+      lock monitor
       let register := (Runtime.register spec : Postgres Rat StudyId)
       let a ← Async.toIO (register.run (first.env Scripts.host))
       let b ← Async.toIO (register.run (second.env Scripts.host))
@@ -863,29 +881,58 @@ def concurrentBudgetSection (ctx : Ctx) (config : Pg.ConnectConfig) : Async Unit
         match ← monitor.raw.exec
             "select 1 where 2 = (select count(distinct l.pid) from pg_locks l \
              join pg_stat_activity a on a.pid = l.pid where not l.granted \
-             and a.datname = current_database() and a.application_name = 'savi-budget-test')" with
+             and a.datname = current_database() and a.application_name = 'savi-registration-test')" with
         | .error e => throw (.transaction "observe locks" e)
         | .ok tags => if tags == #["SELECT 1"] then
             waiting := true
             break
         sleep 10
-      assertTrue ctx "concurrent budget: both backends waited for the account lock" waiting
+      assertTrue ctx s!"{name}: both backends waited for the lock" waiting
       pure (a, b)).run
     match registrations with
-    | .error e => fail ctx s!"concurrent budget: locking failed with {repr e}"
+    | .error e => fail ctx s!"{name}: locking failed with {repr e}"; return none
     | .ok (a, b) =>
       match ← await a, ← await b with
-      | .ok id, .error (.refused .budgetExceeded) | .error (.refused .budgetExceeded), .ok id =>
-        match ← (transaction ctx.conn true fun session => loadAccount session (some account)).run with
-        | .ok st =>
-          assertEq ctx "concurrent budget: only the successful study was charged"
-            (st.errorBudgetCharges.map (·.study)) [id]
-          assertEq ctx "concurrent budget: exact spend" (st.charged account) spec.alpha
-        | .error e => fail ctx s!"concurrent budget: load failed with {repr e}"
-      | x, y => fail ctx s!"concurrent budget: expected one registration and one refusal, got {repr x}, {repr y}"
+      | .ok id, .error (.refused e) | .error (.refused e), .ok id =>
+        assertEq ctx s!"{name}: refusal" e expected
+        return some id
+      | x, y =>
+        fail ctx s!"{name}: expected one registration and one refusal, got {repr x}, {repr y}"
+        return none
   finally
     first.conn.close
     second.conn.close
+
+/-- Two registrations compete for an account with room for one charge.
+At the account lock both would already have taken their snapshots under
+their session default of repeatable read. -/
+def concurrentBudgetSection (ctx : Ctx) (config : Pg.ConnectConfig) : Async Unit := do
+  let account : AccountId := ⟨"concurrent"⟩
+  let spec := { Scripts.budgetSpec with budgetAccount := some account }
+  match ← (createBudget ctx.conn ⟨account, spec.alpha⟩).run with
+  | .error e => fail ctx s!"concurrent budget: create failed with {repr e}"; return
+  | .ok () => pure ()
+  let some id ← concurrentRegistrations ctx config "concurrent budget" spec (2 ^ 40) (2 ^ 41)
+      .budgetExceeded (fun monitor => do
+        let _ ← DbM.query (LockBudget.run monitor { id := account.value })) | return
+  match ← (transaction ctx.conn true fun session => loadAccount session (some account)).run with
+  | .ok st =>
+    assertEq ctx "concurrent budget: only the successful study was charged"
+      (st.errorBudgetCharges.map (·.study)) [id]
+    assertEq ctx "concurrent budget: exact spend" (st.charged account) spec.alpha
+  | .error e => fail ctx s!"concurrent budget: load failed with {repr e}"
+
+/-- Identical ticket streams draw the same study identity. A SHARE lock
+permits both lookups to see no row and blocks both inserts. -/
+def concurrentStudySection (ctx : Ctx) (config : Pg.ConnectConfig) : Async Unit := do
+  let seed := 2 ^ 42
+  let some id ← concurrentRegistrations ctx config "concurrent study" Scripts.scoredSpec seed seed
+      .duplicateStudy (fun monitor => do
+        match ← monitor.raw.exec "lock table savi.studies in share mode" with
+        | .error e => throw (.transaction "lock studies" e)
+        | .ok _ => pure ()) | return
+  let some view ← pgOnly ctx "concurrent study: reload" (Runtime.read id) | return
+  assertEq ctx "concurrent study: stored specification" view.study.specification Scripts.scoredSpec
 
 /-- Overlapping operations share ownership from begin through cleanup.
 The first writer pauses after its insert; converting each competitor to a
@@ -1039,12 +1086,14 @@ def run (options : Options) : Async UInt32 := do
   let tickets ← IO.mkRef (([] : List Nat), 1)
   let ctx ← connect config options.migrations tickets failures
   concurrentBudgetSection ctx config
+  concurrentStudySection ctx config
   ownershipSection ctx
   commitFailureSection ctx
   largeLimitsSection ctx
   uppercaseSection ctx
   decisionAuditSection ctx
   fixedGridAuditSection ctx
+  specificationScaleSection ctx
   vetoNamesAuditSection ctx
   let scored ← scoredSection ctx
   designSections ctx

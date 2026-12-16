@@ -105,7 +105,7 @@ bazel mod graph --lockfile_mode=error
 ```
 
 The Mathlib pin determines the Lean release. `lean-toolchain` must equal
-Mathlib's file byte for byte. Both Bazel roots register `lean4_upstream_std`
+Mathlib's file byte for byte. Both Bazel roots register `lean4_upstream_std_http`
 from `@rules_lean//nix:toolchain.nix`. Select a `rules_lean` revision that
 provides the matching release. Review both `MODULE.bazel.lock` files with
 the source change and commit them when they change. Keep Bazel output

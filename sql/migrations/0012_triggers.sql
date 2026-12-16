@@ -128,7 +128,7 @@ create trigger error_budget_charges_append_only before update on savi.error_budg
 -- terminal evaluation (`specification_immutable`, `terminal_set_once`,
 -- `Store.Invariant.statusTerminal`, `evaluation_binds_spec`,
 -- `terminal_absorbing`).
-create function savi.studies_forward_once() returns trigger
+create or replace function savi.studies_forward_once() returns trigger
 language plpgsql as $$
 begin
   if tg_op = 'INSERT' then
@@ -139,7 +139,8 @@ begin
     return new;
   end if;
   if new.id <> old.id
-     or new.specification <> old.specification
+     -- JSONB equates 1 with 1.0, but the natural-number decoder distinguishes them.
+     or new.specification::text collate "C" is distinct from old.specification::text
      or new.specification_digest <> old.specification_digest
      or new.score_digest <> old.score_digest
      or new.registered_at <> old.registered_at then

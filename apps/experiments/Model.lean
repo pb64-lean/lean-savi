@@ -11,11 +11,15 @@ open Savi
 structure Reply where
   status : Nat
   json : Json
+  allow : Option String := none
 
 def failure (status : Nat) (code message : String) : Reply :=
-  ⟨status, Json.mkObj [("error", Json.mkObj [("code", .str code), ("message", .str message)])]⟩
+  { status, json := Json.mkObj [("error", Json.mkObj [("code", .str code), ("message", .str message)])] }
 
-def ok (j : Json) : Reply := ⟨200, j⟩
+def methodNotAllowed (allowed message : String) : Reply :=
+  { failure 405 "method_not_allowed" message with allow := some allowed }
+
+def ok (j : Json) : Reply := { status := 200, json := j }
 
 def rationalText (q : Rat) : String :=
   if q.den = 1 then toString q.num else s!"{q.num}/{q.den}"

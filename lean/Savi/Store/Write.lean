@@ -176,7 +176,10 @@ components then its verdicts, then the terminal marks, each of which must
 change one row. -/
 def write (conn : Session) (a : Appended) : DbM Unit := do
   for s in a.studies do
-    let _ ← DbM.query (InsertStudy.run conn (studyParams s))
+    -- A concurrent registration can claim the identity after the lookup.
+    let result ← DbM.query (InsertStudy.run conn (studyParams s))
+    if result.tag == "INSERT 0 0" then throw (.refused .duplicateStudy)
+    unless result.tag == "INSERT 0 1" do throw (.writeRefused "insert_study")
   for c in a.charges do
     let params := chargeParams c
     DbM.ofExcept (checkNumericPair "error_budget_charges" "alpha" params.alphaNumerator params.alphaDenominator)

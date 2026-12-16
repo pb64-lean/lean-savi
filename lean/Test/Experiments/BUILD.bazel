@@ -1,5 +1,5 @@
 load("@lean-pgx//bazel:defs.bzl", "pg_live_test")
-load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_test")
+load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library", "lean_test")
 
 package(default_visibility = ["//visibility:private"])
 
@@ -11,15 +11,26 @@ lean_test(
     deps = ["//apps/experiments:server_runtime"],
 )
 
-lean_test(
-    name = "axioms_test",
-    size = "small",
+# Compile the inventory with the actual executable module imported. Linking
+# it into the test runner would also link the server's root main.
+lean_library(
+    name = "axioms",
+    testonly = True,
     srcs = ["Axioms.lean"],
     strip_module_prefix = "lean",
     deps = [
         "//apps/experiments:order_independence",
+        "//apps/experiments:server",
         "//lean/Test:axiom_check",
     ],
+)
+
+lean_test(
+    name = "axioms_test",
+    size = "small",
+    srcs = ["AxiomsTest.lean"],
+    strip_module_prefix = "lean",
+    data = [":axioms"],
 )
 
 lean_binary(

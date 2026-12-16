@@ -148,7 +148,7 @@ def create (backend : Backend) (request : Create) : Async Reply := run <|
       normalizeJson request.baseline, normalizeJson request.candidate⟩
     let _ ← query session Sql.insert #[c.name, id.value, c.metricName,
       c.baseline.compress, c.candidate.compress]
-    pure ⟨201, Json.mkObj [("data", catalogJson c)]⟩
+    pure { status := 201, json := Json.mkObj [("data", catalogJson c)] }
 
 def getConfig (backend : Backend) (name : String) (unit : UnitId) : Async Reply := run <|
   Savi.Store.transaction backend.conn false fun session => do
@@ -224,7 +224,8 @@ def handle (backend : Backend) (method path : String) (query : List (String × S
     | ["", "console", "v1", "experiments", _, "pulse_metric_result"] => true
     | _ => false
   if (postRoute && method ≠ "POST") || (resultRoute && method ≠ "GET") then
-    return failure 405 "method_not_allowed" "the HTTP method is not supported for this endpoint"
+    return methodNotAllowed (if postRoute then "POST" else "GET")
+      "the HTTP method is not supported for this endpoint"
   if method = "POST" && !query.isEmpty then
     return failure 400 "invalid_query" "POST endpoints do not accept query parameters"
   if method = "POST" && path = "/console/v1/experiments" then

@@ -202,7 +202,11 @@ linked declarations give the precise statements. See the
     `Store.Invariant.initial` requires distinct budget identities and
     nonnegative bounds. `createBudget` accepts zero and rejects negative
     bounds before insertion. `Store.Invariant.step` preserves the invariant
-    across successful pure transitions. Loading rows or passing all
+    across successful pure transitions. The invariant requires `List.Nodup`
+    on study IDs, global evaluation IDs, each study’s evaluated prefix lengths
+    and the study IDs of budget charges. Merely requiring equal keys to imply
+    equal rows would allow two copies of a charge, both counted by `Store.charged`.
+    Loading rows or passing all
     seventeen checks does not establish it. For example, the report does
     not check that total charges stay within an account's bound, that each
     charge matches its study's account and alpha, or that evaluation
@@ -233,6 +237,9 @@ linked declarations give the precise statements. See the
     terminal update. Registration leaves a missing account out of the
     loaded store. The pure transition checks the specification, the host
     and the study identity before it can return `unknownAccount`.
+    If another transaction registers the same ID after the lookup,
+    [the insert](../sql/queries/insert_study.sql) reports zero inserted
+    rows and the writer returns `.refused .duplicateStudy` before charging.
     The transition theorems apply to those Lean values under their stated
     hypotheses. They do not prove that arbitrary database contents satisfy
     `Store.Invariant` or formally verify the database transaction.
@@ -248,7 +255,10 @@ linked declarations give the precise statements. See the
     rejects updates to every table except `studies`;
     `studies_forward_once` preserves a study's fixed fields and permits
     only its move from active to terminal with a deciding evaluation of the
-    same study. The composite foreign key keeps the terminal row in that study. These triggers do not cover
+    same study. It compares the specification’s JSONB text under collation
+    `"C"`. PostgreSQL considers `1` and `1.0` numerically equal, but Lean’s
+    natural-number decoder requires the integer representation. The composite
+    foreign key keeps the terminal row in that study. These triggers do not cover
     `DELETE` or `TRUNCATE`. Foreign keys constrain references but do not
     make the database an immutable log. Likewise, uniqueness within
     admissions and exclusions does not make them disjoint; that is checked
@@ -314,7 +324,11 @@ linked declarations give the precise statements. See the
     counters may differ. The theorem covers the pure recording, scheduling
     and evaluation transitions used inside the endpoint. The HTTP adapter
     and PostgreSQL transaction and persistence behavior are tested. The
-    catalog uses fixed parameterized SQL. The application rejects scores
+    server relies on the pinned `Std.Http` patch to report failed framing
+    to the body reader, including errors after a complete JSON value.
+    Only a clean end of the request body permits engine dispatch. A client
+    disconnect after a complete request can still leave a committed operation
+    without a response. The catalog uses fixed parameterized SQL. The application rejects scores
     outside the bound so distinct submitted values cannot collapse to the
     same clipped score on a retry. It admits only the contiguous completed
     enrollment prefix and evaluates each newly admitted unit. Missing

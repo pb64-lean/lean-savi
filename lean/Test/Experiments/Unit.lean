@@ -150,6 +150,15 @@ private def httpContracts : IO Unit := do
   check (reply.status == 401 && reply.json == object [
     ("error", object [("code", .str "invalid_api_key"), ("message", .str "invalid API key")])])
     "API errors carry a code and message inside the error object"
+  for (refusal, header) in [
+      (reply, "www-authenticate: ApiKey realm=\"experiments\", header=\"statsig-api-key\""),
+      (Experiments.methodNotAllowed "GET" "method not allowed", "allow: GET"),
+      (Experiments.methodNotAllowed "POST" "method not allowed", "allow: POST")] do
+    let response ← (Experiments.Http.response refusal).block
+    let bytes := Std.Http.Internal.Encode.encode (v := .v11) .empty response.line
+    let wire := String.fromUTF8! bytes.toByteArray
+    check (wire.startsWith s!"HTTP/1.1 {refusal.status} " &&
+      wire.toLower.contains ("\r\n" ++ header.toLower ++ "\r\n")) s!"missing wire header {header}"
 
 private def targets : IO Unit := do
   let (path, query) ← value (Experiments.Http.parseTarget

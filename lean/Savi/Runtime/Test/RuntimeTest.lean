@@ -26,6 +26,29 @@ nonzero.
 
 open Savi
 
+/- Repeating even an identical study or charge violates the invariant.
+Evaluation identities are unique across studies, and a second identity
+cannot be used to repeat a study's prefix length. -/
+example (st : Store) (s : Study) : ¬ Store.Invariant { st with studies := [s, s] } := by
+  intro h
+  exact (List.nodup_cons.mp h.studiesDistinct).1 List.mem_cons_self
+
+example (st : Store) (c : ErrorBudgetCharge) :
+    ¬ Store.Invariant { st with errorBudgetCharges := [c, c] } := by
+  intro h
+  exact (List.nodup_cons.mp h.chargesDistinct).1 List.mem_cons_self
+
+example (st : Store) (id id' : StudyId) (e : Evaluation) :
+    ¬ Store.Invariant { st with evaluationRows := [(id, e), (id', e)] } := by
+  intro h
+  exact (List.nodup_cons.mp h.evaluationIdsDistinct).1 List.mem_cons_self
+
+example (st : Store) (id : StudyId) (e : Evaluation) (uid : EvaluationId) :
+    ¬ Store.Invariant { st with evaluationRows := [(id, e), (id, { e with id := uid })] } := by
+  intro h
+  have hd := h.evaluationsDistinct id
+  simp [Store.evaluations, Store.rowsOf] at hd
+
 /-- Runs checks while accumulating the names of the failed ones. -/
 abbrev Check := StateT (Array String) IO
 

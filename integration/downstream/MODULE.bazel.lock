@@ -429,8 +429,8 @@
     },
     "@@rules_lean+//lean:extensions.bzl%lean": {
       "general": {
-        "bzlTransitiveDigest": "IAg9vQjjbTJsoUf9KraTwTnXqnP/lgTV+7mI5wNR1wU=",
-        "usagesDigest": "rNtxHxhI7e7rP3xRRuWFJR53zQU1bqYohcY1RRztYt4=",
+        "bzlTransitiveDigest": "WJ8AeXzDIfwK3ulAfGzr9z1L84qE4Ycuset1JHHcyec=",
+        "usagesDigest": "+EeLHM7bZZuZEVMnsFVddI0YQNmk7ZNSaYDp4Wm2KA0=",
         "recordedFileInputs": {},
         "recordedDirentsInputs": {},
         "envVariables": {},
@@ -442,9 +442,12 @@
               "nix_file_deps": [
                 "@@rules_lean+//nix:default.nix",
                 "@@rules_lean+//nix:lean-overlay.nix",
+                "@@rules_lean+//nix:patches/0001-http-duplex.patch",
+                "@@rules_lean+//nix:patches/0002-http-upgrade.patch",
+                "@@rules_lean+//nix:patches/0003-signal-selector.patch",
                 "@@rules_lean+//nix:sources.json"
               ],
-              "attr": "lean4_upstream_std"
+              "attr": "lean4_upstream_std_http"
             }
           },
           "mathlib": {

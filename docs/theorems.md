@@ -1,6 +1,6 @@
 # Theorem inventory
 
-The five library layers export 441 public theorems, including the proof fields
+The five library layers export 442 public theorems, including the proof fields
 of structures. Each library theorem appears in its layer’s exact-mode assurance
 and axiom checks and in the facade axiom check. The experiments application
 checks ten additional theorems. A proof may use `propext`,
@@ -119,19 +119,19 @@ for the limits of these statements.
 | `Savi.Store.resume_identity` | For a registered study, a successful `resume` returns the latest stored evaluation with the current accepted prefix’s length and digest, or an evaluation with the supplied identity and no stored row under that identity in any study. |
 | `Savi.Store.mem_rowsOf`, `Savi.Store.rowsOf_append`, `Savi.Store.study_eq_some`, `Savi.Store.study_eq_none`, `Savi.Store.enrollment_eq_some`, `Savi.Store.enrollment_eq_none`, `Savi.Store.mem_scores`, `Savi.Store.latestEvaluation_mem`, `Savi.Store.excluded_eq_none`, `Savi.Store.excluded_eq_some`, `Savi.Store.admitted_eq_false`, `Savi.Store.evaluation_eq_some`, `Savi.Store.evaluation_eq_none`, `Savi.Store.budget_eq_some`, `Savi.Store.charged_append` | What the store accessors find and how they change when a row is appended. |
 | `Savi.find?_append_singleton_of_isSome`, `Savi.inputOf_append`, `Savi.scoresComplete_of_inputOf`, `Savi.scoresComplete_append`, `Savi.eq_of_nodup_map`, `Savi.find?_eq_some_of_nodup_map`, `Savi.length_filterMap_of_isSome` | The list facts beneath the accessors. |
-| `Savi.Store.Invariant.studiesDistinct`, `Savi.Store.Invariant.studiesValid`, `Savi.Store.Invariant.specificationDigests`, `Savi.Store.Invariant.scoreDigests`, `Savi.Store.Invariant.statusTerminal` | Study rows have distinct identities, valid specifications and matching specification and score digests. Terminal status agrees with the presence of a terminal evaluation. |
+| `Savi.Store.Invariant.studiesDistinct`, `Savi.Store.Invariant.studiesValid`, `Savi.Store.Invariant.specificationDigests`, `Savi.Store.Invariant.scoreDigests`, `Savi.Store.Invariant.statusTerminal` | The study ID list has no duplicates. Study rows have valid specifications and matching specification and score digests. Terminal status agrees with the presence of a terminal evaluation. |
 | `Savi.Store.Invariant.enrollmentsRegistered`, `Savi.Store.Invariant.enrollmentsDense`, `Savi.Store.Invariant.unitsDistinct`, `Savi.Store.Invariant.selectionRecorded`, `Savi.Store.Invariant.armsWithPropensity`, `Savi.Store.Invariant.armsFromTickets`, `Savi.Store.Invariant.propensitiesRecorded`, `Savi.Store.Invariant.propensitiesOnGrid` | Enrollments belong to registered studies, have dense ordinals and name distinct units. Tickets determine selection. Each recorded arm comes with its propensity and agrees with the ticket rule. Propensities obey the fixed allocation or adaptive floor and lie on the ticket grid at `k / 2^53` for `0 < k < 2^53`. |
 | `Savi.Store.Invariant.scoresEnrolled`, `Savi.Store.Invariant.scoresDistinct`, `Savi.Store.Invariant.scoresBounded` | Score rows belong to enrolled, selected units and are unique per unit and arm. Direct factors are nonnegative. Other scores satisfy the clipping bound. |
 | `Savi.Store.Invariant.admissionsEnrolled`, `Savi.Store.Invariant.admissionsDense`, `Savi.Store.Invariant.admissionsDistinct`, `Savi.Store.Invariant.admissionsScored` | Admissions belong to enrolled, selected units, occupy dense positions, name distinct units and have complete scores yielding an input. |
 | `Savi.Store.Invariant.exclusionsEnrolled`, `Savi.Store.Invariant.exclusionsDistinct`, `Savi.Store.Invariant.admittedNotExcluded` | Exclusions name enrolled units, occur at most once per unit and are disjoint from admissions. |
-| `Savi.Store.Invariant.evaluationsRegistered`, `Savi.Store.Invariant.evaluationIdsDistinct`, `Savi.Store.Invariant.evaluationsDistinct`, `Savi.Store.Invariant.evaluationsPrefix`, `Savi.Store.Invariant.evaluationsEvidence`, `Savi.Store.Invariant.evaluationsComponents`, `Savi.Store.Invariant.evaluationsRuntime` | Evaluations belong to registered studies, have distinct identities and occur at most once per study and prefix length. Their lengths and digests identify prefixes of the current accepted prefix. Evidence is the mean of the components, constant-grid components agree with the fold, and the runtime digest identifies the build. |
+| `Savi.Store.Invariant.evaluationsRegistered`, `Savi.Store.Invariant.evaluationIdsDistinct`, `Savi.Store.Invariant.evaluationsDistinct`, `Savi.Store.Invariant.evaluationsPrefix`, `Savi.Store.Invariant.evaluationsEvidence`, `Savi.Store.Invariant.evaluationsComponents`, `Savi.Store.Invariant.evaluationsRuntime` | Evaluations belong to registered studies. The global list of evaluation IDs and each study’s list of evaluated prefix lengths have no duplicates. Their lengths and digests identify prefixes of the current accepted prefix. Evidence is the mean of the components, constant-grid components agree with the fold, and the runtime digest identifies the build. |
 | `Savi.Store.Invariant.active`, `Savi.Store.Invariant.terminal`, `Savi.Store.Invariant.evaluationsDecided` | Active studies record `continue`. Terminal evaluations determine later decisions. The decision function applies to all evaluations of an active study and to those through the terminal prefix of a terminal study. |
 | `Savi.Store.Invariant.evaluationsVerdicts` | Every evaluation names each registered condition exactly once. |
 | `Savi.rejectNull_has_deciding_evaluation` | Under the invariant, every stored rejection has a witness in the same study whose evidence, prefix length and complete verdict set yield `rejectNull`. |
-| `Savi.Store.Invariant.budgetsDistinct`, `Savi.Store.Invariant.budgetsNonneg`, `Savi.Store.Invariant.chargesRegistered`, `Savi.Store.Invariant.chargesDistinct`, `Savi.Store.Invariant.chargesAccounts`, `Savi.Store.Invariant.chargesBounded` | Budget accounts are distinct with nonnegative bounds. Each charge equals a registered study’s `alpha` on its named account. Charges are unique per study, refer to existing accounts and sum to at most the account bound. |
+| `Savi.Store.Invariant.budgetsDistinct`, `Savi.Store.Invariant.budgetsNonneg`, `Savi.Store.Invariant.chargesRegistered`, `Savi.Store.Invariant.chargesDistinct`, `Savi.Store.Invariant.chargesAccounts`, `Savi.Store.Invariant.chargesBounded` | Budget accounts are distinct with nonnegative bounds. Each charge equals a registered study’s `alpha` on its named account. The charge list has no repeated study IDs, even for identical charges. Charges refer to existing accounts and sum to at most the account bound. |
 | `Savi.Store.Invariant.initial` | The store before any operation has them, given `budgetsDistinct` and `budgetsNonneg`. |
 | `Savi.Store.Invariant.step` | Every store-changing operation preserves them. |
-| `Savi.Store.Invariant.study_of_mem`, `Savi.Store.Invariant.enrollment_of_mem` | A registered study and an enrolled unit are found by their identities. |
+| `Savi.Store.Invariant.study_of_mem`, `Savi.Store.Invariant.enrollment_of_mem`, `Savi.Store.Invariant.evaluation_of_mem` | Under the invariant, a study ID, a unit within its study and a global evaluation ID each retrieve their corresponding stored row. |
 | `Savi.inputs_length` | Under the invariant every admission contributes one input. |
 | `Savi.specification_immutable` | No operation changes a study row's identity, specification, specification digest or score digest. |
 | `Savi.evaluation_binds_spec` | Under the invariant, every evaluation row names a registered study whose specification digest is that of its specification. |
@@ -166,7 +166,11 @@ for the limits of these statements.
 
 ## Experiments application
 
-The application checks the following ten theorems in its own exact-mode assurance and axiom inventories. [Principal theorem](../apps/experiments/OrderIndependence.lean) · [Application assurance](../apps/experiments/BUILD.bazel)
+The application checks the following ten theorems in its own exact-mode
+assurance and axiom inventories. The [axiom check](../lean/Test/Experiments/Axioms.lean)
+requires all eleven application modules, including the server entry point.
+It also enumerates `Experiments.BatchRun.brecOn`, a generated eliminator
+that Lean registers as a theorem. [Principal theorem](../apps/experiments/OrderIndependence.lean) · [Application assurance](../apps/experiments/BUILD.bazel)
 
 | Theorem | Statement |
 | --- | --- |

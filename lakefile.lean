@@ -20,10 +20,10 @@ require «lean-pgx» from git
   "https://github.com/pb64-lean/lean-pgx.git" @ "763b7142fe4bec3ec52661e4fc8107f0894be1a2"
 
 require «pg-lean» from git
-  "https://github.com/pb64-lean/pg-lean.git" @ "06dbb73bb184d9da506976208fe52c8a08280035"
+  "https://github.com/pb64-lean/pg-lean.git" @ "0e64ec3b5a895ffcde83530d8e22da10317aaeef"
 
 require «tls13-lean» from git
-  "https://github.com/pb64-lean/tls13-lean.git" @ "a7077f0071de8abedc724d968f60d0c770a4b227"
+  "https://github.com/pb64-lean/tls13-lean.git" @ "025ec49c68e3a6ef5f1745d3e3e52258b44a54c7"
 
 @[default_target]
 lean_lib Savi.Core where

@@ -65,7 +65,7 @@ predicates of `Savi.Runtime.Checks`, each shown to hold under the invariant
 by its `_of_invariant` theorem. -/
 structure Store.Invariant (st : Store) : Prop where
   /-- Study identities are distinct. -/
-  studiesDistinct : ∀ s ∈ st.studies, ∀ s' ∈ st.studies, s.id = s'.id → s = s'
+  studiesDistinct : (st.studies.map Study.id).Nodup
   /-- Every registered specification is valid. -/
   studiesValid : ∀ s ∈ st.studies, s.specification.Valid
   /-- Every study row's specification digest is the digest of its
@@ -139,11 +139,9 @@ structure Store.Invariant (st : Store) : Prop where
   /-- Every evaluation row names a registered study. -/
   evaluationsRegistered : ∀ id e, (id, e) ∈ st.evaluationRows → ∃ s ∈ st.studies, s.id = id
   /-- Evaluation identities are distinct across the store. -/
-  evaluationIdsDistinct : ∀ id e id' e', (id, e) ∈ st.evaluationRows →
-    (id', e') ∈ st.evaluationRows → e.id = e'.id → id = id' ∧ e = e'
+  evaluationIdsDistinct : (st.evaluationRows.map fun r => r.2.id).Nodup
   /-- A study has at most one evaluation per prefix length. -/
-  evaluationsDistinct : ∀ id, ∀ e ∈ st.evaluations id, ∀ e' ∈ st.evaluations id,
-    e.prefixLength = e'.prefixLength → e = e'
+  evaluationsDistinct : ∀ id, ((st.evaluations id).map Evaluation.prefixLength).Nodup
   /-- Every evaluation claims a prefix of the current accepted prefix by
   length and digest. -/
   evaluationsPrefix : ∀ s ∈ st.studies, ∀ e ∈ st.evaluations s.id,
@@ -191,8 +189,7 @@ structure Store.Invariant (st : Store) : Prop where
   chargesRegistered : ∀ c ∈ st.errorBudgetCharges, ∃ s ∈ st.studies,
     s.id = c.study ∧ s.specification.budgetAccount = some c.account ∧ c.alpha = s.specification.alpha
   /-- Each study charges at most once. -/
-  chargesDistinct : ∀ c ∈ st.errorBudgetCharges, ∀ c' ∈ st.errorBudgetCharges,
-    c.study = c'.study → c = c'
+  chargesDistinct : (st.errorBudgetCharges.map ErrorBudgetCharge.study).Nodup
   /-- Every charge names an existing account. -/
   chargesAccounts : ∀ c ∈ st.errorBudgetCharges, ∃ b ∈ st.errorBudgets, b.id = c.account
   /-- The charges of every account stay within its bound. -/
@@ -209,7 +206,7 @@ theorem Store.Invariant.initial (budgets : List ErrorBudget)
   simp only [decide_eq_true_eq, List.all_eq_true] at hn
   have nomem : ∀ {α : Type} (x : α), x ∉ ([] : List α) := fun _ hx => nomatch hx
   exact
-    { studiesDistinct := fun s hs => absurd hs (nomem s)
+    { studiesDistinct := List.Pairwise.nil
       studiesValid := fun s hs => absurd hs (nomem s)
       specificationDigests := fun s hs => absurd hs (nomem s)
       scoreDigests := fun s hs => absurd hs (nomem s)
@@ -233,8 +230,8 @@ theorem Store.Invariant.initial (budgets : List ErrorBudget)
       exclusionsDistinct := fun _ => List.Pairwise.nil
       admittedNotExcluded := fun _ u hu => absurd hu (nomem u)
       evaluationsRegistered := fun _ _ he => absurd he (nomem _)
-      evaluationIdsDistinct := fun _ _ _ _ he => absurd he (nomem _)
-      evaluationsDistinct := fun _ e he => absurd he (nomem e)
+      evaluationIdsDistinct := List.Pairwise.nil
+      evaluationsDistinct := fun _ => List.Pairwise.nil
       evaluationsPrefix := fun s hs => absurd hs (nomem s)
       evaluationsEvidence := fun _ e he => absurd he (nomem e)
       evaluationsComponents := fun s hs => absurd hs (nomem s)
@@ -246,7 +243,7 @@ theorem Store.Invariant.initial (budgets : List ErrorBudget)
       budgetsDistinct := hd
       budgetsNonneg := hn
       chargesRegistered := fun c hc => absurd hc (nomem c)
-      chargesDistinct := fun c hc => absurd hc (nomem c)
+      chargesDistinct := List.Pairwise.nil
       chargesAccounts := fun c hc => absurd hc (nomem c)
       chargesBounded := fun b hb => by
         unfold Store.charged
@@ -255,21 +252,19 @@ theorem Store.Invariant.initial (budgets : List ErrorBudget)
 
 /-- A registered study row is the row its identity finds. -/
 theorem Store.Invariant.study_of_mem {st : Store} (hst : st.Invariant) {s : Study}
-    (hs : s ∈ st.studies) : st.study s.id = some s := by
-  unfold Store.study
-  have hsome : (st.studies.find? fun s' => Decidable.decide (s'.id = s.id)).isSome = true :=
-    List.find?_isSome.mpr ⟨s, hs, by simp⟩
-  cases hfind : st.studies.find? fun s' => Decidable.decide (s'.id = s.id) with
-  | none => rw [hfind] at hsome; cases hsome
-  | some s' =>
-    have hmem := List.mem_of_find?_eq_some hfind
-    have hid : s'.id = s.id := by simpa using List.find?_some hfind
-    rw [hst.studiesDistinct s' hmem s hs hid]
+    (hs : s ∈ st.studies) : st.study s.id = some s :=
+  find?_eq_some_of_nodup_map hst.studiesDistinct hs
 
 /-- An enrolled unit's enrollment is the row its unit finds. -/
 theorem Store.Invariant.enrollment_of_mem {st : Store} (hst : st.Invariant) {id : StudyId}
     {e : Enrollment} (he : e ∈ st.enrollments id) : st.enrollment id e.unit = some e :=
   find?_eq_some_of_nodup_map (hst.unitsDistinct id) he
+
+/-- A stored evaluation is the row its identity finds across all studies. -/
+theorem Store.Invariant.evaluation_of_mem {st : Store} (hst : st.Invariant) {id : StudyId}
+    {e : Evaluation} (he : e ∈ st.evaluations id) : st.evaluation e.id = some e :=
+  congrArg (Option.map Prod.snd) (find?_eq_some_of_nodup_map hst.evaluationIdsDistinct
+    ((Store.mem_rowsOf _ _ _).mp he))
 
 /-- Under the invariant, every admission of a registered study contributes
 one input. -/
@@ -638,8 +633,9 @@ theorem rejectNull_has_deciding_evaluation {st : Store} (hst : st.Invariant) {s 
     rw [hp] at hdec
     obtain ⟨t, ht, htid, _, hall⟩ := hdec
     obtain ⟨u, hu, huid, _, hrepeats⟩ := hst.terminal s hs tid hp
-    have htu := (hst.evaluationIdsDistinct s.id t s.id u ((Store.mem_rowsOf _ _ _).mp ht)
-      ((Store.mem_rowsOf _ _ _).mp hu) (htid.trans huid.symm)).2
+    have htu : t = u := by
+      apply Option.some.inj
+      rw [← hst.evaluation_of_mem ht, ← hst.evaluation_of_mem hu, htid, huid]
     subst u
     have hle : t.prefixLength ≤ e.prefixLength := by
       apply Nat.le_of_not_lt

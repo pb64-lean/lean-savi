@@ -3,7 +3,10 @@
 A separate application package wrapping the SAVI library in a small,
 Statsig-comparable experiments API. The server is a Lean executable:
 `//apps/experiments:server`. Lean's `Std.Http.Server` owns HTTP framing and
-connections. PostgreSQL persists experiment definitions and SAVI state.
+connections. Build the server with the `lean4_upstream_std_http` toolchain
+pinned in [MODULE.bazel](../../MODULE.bazel). Its framing patch reports
+failed uploads to body readers. PostgreSQL persists experiment definitions
+and SAVI state.
 
 The supported primitive is one immutable, two-arm experiment with one
 prespecified scalar outcome. It uses `Design.assigned`, fixed 50/50
@@ -46,14 +49,19 @@ header. The constant-time key check compares UTF-8 lengths and accumulates
 byte differences across the longer key without stopping at the first
 mismatch. POST bodies require `Content-Type: application/json`. The API
 rejects unsupported fields and statistical options.
-Bodies are limited to one MiB and 128 nested containers. Before JSON
+The engine receives a request only after the body ends cleanly. A valid
+JSON value followed by a framing error cannot enroll a unit or write an
+outcome. Bodies are limited to one MiB and 128 nested containers. Before JSON
 parsing, numeric tokens are limited to 128 mantissa digits and exponents
 between −64 and 64. Rational strings are limited to 256 characters.
 
 Application errors use one JSON envelope for request validation,
 authentication and backend failures. For example, a missing or incorrect
-key returns HTTP 401 with
-`{"error":{"code":"invalid_api_key","message":"invalid API key"}}`.
+key returns HTTP 401 with the challenge
+`WWW-Authenticate: ApiKey realm="experiments", header="statsig-api-key"`
+and the body `{"error":{"code":"invalid_api_key","message":"invalid API key"}}`.
+HTTP 405 responses contain `Allow: GET` or `Allow: POST` for the requested
+endpoint.
 The underlying HTTP parser can send a bare status before application
 dispatch, including HTTP 413 for an oversized declared `Content-Length`.
 
@@ -210,9 +218,11 @@ reports listener liveness and can still return 200 during a database outage.
 
 The tests in `//lean/Test/Experiments` exercise CLI and request parsing,
 migration commit and rollback on a fresh PostgreSQL database, and real HTTP
-calls covering retry conflicts, atomic batches, out-of-order outcomes,
-concurrency, and restart persistence. `//apps/experiments:assurance`
+calls covering authentication and method headers, truncated and malformed
+uploads, oversized chunks, retry conflicts, atomic batches, out-of-order
+outcomes, concurrency, and restart persistence. `//apps/experiments:assurance`
 also runs the exact audit over the compiled `Main.lean` entry point during
-the build.
+the build. The axiom inventory checks every module, including
+`Main.lean`, without starting the server.
 `tools/check.sh` includes this package in the authoritative repository
 build and tests.

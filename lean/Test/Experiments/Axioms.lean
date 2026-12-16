@@ -1,9 +1,14 @@
 import Test.AxiomCheck
+import experiments.Main
 import experiments.OrderIndependence
 
-/-! Exact public theorem and axiom inventory for the experiment application. -/
+/-! The two roots cover the server and the proofs. Require every application
+module to be present even if its current public theorem inventory is empty. -/
 
-axiom_check "experiments" theorems [
+axiom_check "experiments", "experiments.Model", "experiments.Sql", "experiments.Outcomes",
+  "experiments.Drain", "experiments.Engine", "experiments.Http", "experiments.Server",
+  "experiments.Main", "experiments.Batching", "experiments.Results", "experiments.OrderIndependence"
+  theorems [
   Experiments.recordEvents_invariant,
   Experiments.recordEvents_spec,
   Experiments.recordEvents_order_independent,
@@ -16,7 +21,3 @@ axiom_check "experiments" theorems [
   Experiments.outcome_order_independent,
   -- Generated course-of-values eliminator registered as a theorem by Lean.
   Experiments.BatchRun.brecOn]
-
-def main : IO UInt32 := do
-  IO.println "PASS: axiom check of the experiment application"
-  return 0

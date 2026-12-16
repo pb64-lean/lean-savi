@@ -77,11 +77,14 @@ bazel_dep(name = "rules_lean", version = "0.1.0")
 lean_dev = use_extension("@rules_lean//lean:extensions.bzl", "lean", dev_dependency = True)
 lean_dev.nix_toolchain(
     name = "lean4",
-    attr = "lean4_upstream_std",
+    attr = "lean4_upstream_std_http",
     nix_file = "@rules_lean//nix:toolchain.nix",
     nix_file_deps = [
         "@rules_lean//nix:default.nix",
         "@rules_lean//nix:lean-overlay.nix",
+        "@rules_lean//nix:patches/0001-http-duplex.patch",
+        "@rules_lean//nix:patches/0002-http-upgrade.patch",
+        "@rules_lean//nix:patches/0003-signal-selector.patch",
         "@rules_lean//nix:sources.json",
     ],
 )
@@ -106,7 +109,10 @@ provision PostgreSQL during schema and query generation.
 
 Install Nix and Bazel 8.5.0 (or Bazelisk, which reads `.bazelversion`).
 Bazel uses the pinned Nix toolchain for Lean 4.35.0 and the Mathlib v4.35.0
-cache. To check Core, Spec, Theory and Runtime from the repository root, run
+cache. The experiments server requires the `lean4_upstream_std_http` patches
+from [rules_lean at `1113dfd`](https://github.com/pb64-lean/rules_lean/tree/1113dfd84f3931edfe359710dc3bd3f4749d6307/nix/patches).
+They propagate HTTP framing errors to request body readers. Both Bazel roots
+select that toolchain. To check Core, Spec, Theory and Runtime, run
 
 ```sh
 bazel build //:core //:spec //:theory //:runtime
@@ -116,7 +122,10 @@ bazel test //lean/Savi/Core/... //lean/Savi/Spec/... //lean/Savi/Theory/... \
 ```
 
 For a standalone Lake build, use the Lean release in `lean-toolchain`.
-Lake pins `lean-pgx`, `pg-lean` and `tls13-lean` to the same revisions as Bazel.
+Lake and Bazel share the same pins for
+[lean-pgx](https://github.com/pb64-lean/lean-pgx/tree/763b7142fe4bec3ec52661e4fc8107f0894be1a2),
+[pg-lean at `0e64ec3`](https://github.com/pb64-lean/pg-lean/tree/0e64ec3b5a895ffcde83530d8e22da10317aaeef) and
+[tls13-lean at `025ec49`](https://github.com/pb64-lean/tls13-lean/tree/025ec49c68e3a6ef5f1745d3e3e52258b44a54c7).
 Lake links the test executables with the native library from `tls13-lean`.
 Building it on Linux or macOS requires Bash, a C compiler, `ar`, `tar`,
 `patch`, `curl` and either `sha256sum` or `shasum`.
@@ -167,7 +176,7 @@ with idle timeouts for external access. [Application guide](apps/experiments/REA
 
 **[Complete theorem inventory for the library and experiments application](docs/theorems.md)**
 
-The facade's exact-mode assurance check names the following 38 declarations.
+The facade's exact-mode assurance check names the following 45 declarations.
 Names in the table are relative to `Savi`. On a probability space, both
 anytime bounds cover arbitrary host verdicts. Rejection is contained in a
 measurable evidence crossing, so the bound applies to its **outer measure**
@@ -192,6 +201,8 @@ even when the verdict event is nonmeasurable. [Assurance contract](lean/BUILD.ba
 | `evaluate_cache_eq`, `resume_eq`, `Host.wealthFrom_eq` | A matching length, prefix digest and component count select stored wealth. Equality with replay additionally needs correct stored components. With resolved host rules, wealth uses the latest evaluation if present and replays otherwise. |
 | `Store.resume_identity` | For a registered study, a successful resumption returns the latest stored evaluation matching the current prefix length and digest, or uses the supplied identity, which names no evaluation in the store. |
 | `evaluation_binds_spec`, `terminal_absorbing` | Under the store invariant, each evaluation refers to a study with its specification digest. At or beyond a terminal evaluation’s prefix length, its decision persists. |
+| `Store.Invariant.studiesDistinct`, `Store.Invariant.evaluationIdsDistinct`, `Store.Invariant.evaluationsDistinct`, `Store.Invariant.chargesDistinct` | The store invariant forbids repeated study IDs, evaluation IDs, prefix lengths within a study and study IDs among charges, even for identical rows. |
+| `Store.Invariant.step`, `Store.Invariant.evaluation_of_mem` | Each successful transition preserves the invariant. In an invariant store, looking up any stored evaluation by ID returns that evaluation. |
 | `Store.Invariant.propensitiesRecorded` | Under the invariant, each recorded propensity lies strictly between zero and one. It equals the rounded fixed propensity for a fixed allocation and respects the floor on both arms for an adaptive allocation. |
 | `Store.Invariant.evaluationsVerdicts`, `Store.Invariant.evaluationsDecided`, `rejectNull_has_deciding_evaluation` | Every evaluation records the complete verdict set. The decision function governs evaluations through the terminal prefix. Each stored rejection has a deciding evaluation with matching verdicts in that study. |
 | `enrollmentsDense_preserved`, `admissionsScored_preserved`, `valuationFixed_preserved` | Successful store transitions preserve dense enrollments, scored admissions (for the study found by its ID) and the recorded valuation digest. |
@@ -216,7 +227,9 @@ The Store layer uses `SaviDb`, generated by lean-pgx from the ordered
 migrations and checked queries. Attach an idle raw connection once with
 `Store.attach`, use the returned `Store.Conn` and close it with `Conn.close`.
 Copies share a permit held through commit or rollback. Row locks serialize
-writers on separate connections. Low-level queries use a `Store.Session`
+writers on separate connections. If registrations race for the same study ID,
+the losing insert returns `.refused .duplicateStudy` before writing a charge.
+Low-level queries use a `Store.Session`
 inside its `withSession` or `transaction` callback. Runtime operations,
 `check`, `checkSql` and `createBudget` acquire the permit themselves.
 
@@ -233,8 +246,15 @@ inside its `withSession` or `transaction` callback. Runtime operations,
 All six stored rational pairs require integer numerators and positive integer
 denominators. The writer checks PostgreSQL’s numeric range before binding
 parameters. When a decision audit exceeds that range, `checkSql` uses the exact
-Lean predicates in the same snapshot. The update triggers preserve study fields
-and append-only rows. Deletion and truncation require separate access controls.
+Lean predicates in the same snapshot. The update triggers preserve study fields,
+including the stored JSONB text of the specification, and append-only rows.
+Deletion and truncation require separate access controls.
+
+To upgrade a database with migrations 0001–0013 already installed, execute
+only the `CREATE OR REPLACE FUNCTION savi.studies_forward_once()` statement
+in [0012_triggers.sql](sql/migrations/0012_triggers.sql). The existing trigger
+uses the updated function. This prevents future representation changes and
+leaves existing rows untouched.
 [Schema](sql/migrations) · [Queries](sql/queries) · [Persistence qualifications](docs/deviations.md#postgresql-persistence)
 
 ## License

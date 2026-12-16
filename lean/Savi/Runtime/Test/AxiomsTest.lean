@@ -103,6 +103,7 @@ axiom_check "Savi.Runtime" theorems [
   Savi.Store.Invariant.initial,
   Savi.Store.Invariant.study_of_mem,
   Savi.Store.Invariant.enrollment_of_mem,
+  Savi.Store.Invariant.evaluation_of_mem,
   Savi.inputs_length,
   Savi.evaluation_binds_spec,
   Savi.evaluation_binds_spec_of_check,
