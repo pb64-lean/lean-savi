@@ -18,6 +18,32 @@ layer is enumerated. The test modules of the layer hold no theorem.
 -/
 
 axiom_check "Savi.Runtime" theorems [
+  Savi.Canonical.PrefixFree.eq_iff,
+  Savi.Canonical.PrefixFree.injective,
+  Savi.Canonical.PrefixFree.comp,
+  Savi.Canonical.bytes_prefixFree,
+  Savi.Canonical.string_prefixFree,
+  Savi.Canonical.nat_prefixFree,
+  Savi.Canonical.int_prefixFree,
+  Savi.Canonical.rat_prefixFree,
+  Savi.Canonical.bool_prefixFree,
+  Savi.Canonical.digest_prefixFree,
+  Savi.Canonical.list_prefixFree,
+  Savi.Canonical.option_prefixFree,
+  Savi.Canonical.arm_prefixFree,
+  Savi.Canonical.design_prefixFree,
+  Savi.Canonical.input_prefixFree,
+  Savi.Canonical.inputs_injective,
+  Savi.Canonical.verdict_prefixFree,
+  Savi.Canonical.selection_prefixFree,
+  Savi.Canonical.allocation_prefixFree,
+  Savi.Canonical.exclusionScope_prefixFree,
+  Savi.Canonical.exclusionRule_prefixFree,
+  Savi.Canonical.condition_prefixFree,
+  Savi.Canonical.stakePolicy_prefixFree,
+  Savi.Canonical.accountId_prefixFree,
+  Savi.Canonical.studySpec_prefixFree,
+  Savi.Canonical.studySpec_injective,
   Savi.sha256_size,
   Savi.Store.mem_rowsOf,
   Savi.Store.rowsOf_append,
@@ -115,6 +141,9 @@ axiom_check "Savi.Runtime" theorems [
   Savi.terminal_absorbing_of_check,
   Savi.prefixWealth_eq_evaluate,
   Savi.resume_components_eq,
+  Savi.Store.HostSound.initial,
+  Savi.prefixWealth_eq_evaluate_of_hostSound,
+  Savi.resume_components_eq_of_hostSound,
   Savi.enrollmentsDense_of_invariant,
   Savi.admissionsScored_of_invariant,
   Savi.valuationFixed_of_invariant,
@@ -132,6 +161,7 @@ axiom_check "Savi.Runtime" theorems [
   Savi.specificationDigestsRecorded_of_invariant,
   Savi.evaluationsDecided_of_invariant,
   Savi.rejectNull_has_deciding_evaluation,
+  Savi.rejectNull_has_deciding_evaluation_rules,
   Savi.scoresBounded_of_invariant,
   Savi.Store.Invariant.step,
   Savi.specification_immutable,
@@ -140,7 +170,9 @@ axiom_check "Savi.Runtime" theorems [
   Savi.acceptedPrefix_persists,
   Savi.enrollmentsDense_preserved,
   Savi.admissionsScored_preserved,
-  Savi.valuationFixed_preserved
+  Savi.valuationFixed_preserved,
+  Savi.inputs_persists,
+  Savi.Store.HostSound.step
 ]
 
 def main : IO UInt32 := do

@@ -1994,4 +1994,106 @@ theorem valuationFixed_preserved {Outcome : Type} {host : Host Outcome} {st st' 
       rw [hsd]
       exact hd
 
+/-- The score rows of a unit after an operation: unchanged, or with one row
+appended. -/
+private theorem scores_step {Outcome : Type} {host : Host Outcome} {st st' : Store}
+    (h : Step host st st') (id : StudyId) (u : UnitId) :
+    st'.scores id u = st.scores id u ∨ ∃ r, st'.scores id u = st.scores id u ++ [r] := by
+  cases h with
+  | register _ _ h =>
+    obtain ⟨_, _, _, rfl, _⟩ := register_ok h
+    exact .inl rfl
+  | enroll _ _ _ _ h =>
+    obtain ⟨_, _, _, _, _, _, _, _, _, rfl, _⟩ := enroll_ok h
+    exact .inl rfl
+  | score _ _ _ _ h =>
+    obtain ⟨_, r, _, _, _, _, _, _, _, rfl⟩ := score_ok h
+    rw [scores_append]
+    split
+    · exact .inr ⟨r, rfl⟩
+    · exact .inl (List.append_nil _)
+  | admit _ _ h =>
+    rcases admit_ok h with rfl | ⟨_, _, _, _, _, _, _, ⟨_, rfl⟩ | ⟨_, rfl⟩⟩ <;> exact .inl rfl
+  | evaluate _ _ _ h =>
+    obtain ⟨_, _, _, _, _, _, _, _, ⟨_, rfl⟩ | ⟨_, rfl⟩⟩ := evaluate_ok h <;> exact .inl rfl
+
+/-- Under the invariant, the inputs of a registered study before an operation
+are a prefix of its inputs after it. -/
+theorem inputs_persists {Outcome : Type} {host : Host Outcome} {st st' : Store}
+    (hst : st.Invariant) (h : Step host st st') {s : Study} (hs : s ∈ st.studies) :
+    inputs st s <+: inputs st' s := by
+  obtain ⟨rest, hrest⟩ := acceptedPrefix_persists hst h s.id
+  unfold inputs
+  rw [← hrest, List.filterMap_append]
+  refine ⟨_, congrArg (· ++ _) (filterMap_congr fun a ha => ?_)⟩
+  obtain ⟨e, he, hunit, hinput⟩ := hst.admissionsScored s hs a ((mem_acceptedPrefix _ a).mp ha)
+  have he' := (Store.mem_rowsOf _ _ _).mpr (enrollment_persists h ((Store.mem_rowsOf _ _ _).mp he))
+  rw [← hunit, hst.enrollment_of_mem he, (hst.step h).enrollment_of_mem he', Option.bind_some,
+    Option.bind_some, hunit]
+  rcases scores_step h s.id a.unit with hsc | ⟨r, hsc⟩
+  · rw [hsc]
+  · rw [hsc, inputOf_append hinput r]
+
+/-- Marking a study terminal keeps a store host-sound. -/
+private theorem hostSound_markTerminal {Outcome : Type} {host : Host Outcome} {st : Store}
+    (h : Store.HostSound host st) (id : StudyId) (evalId : EvaluationId) :
+    Store.HostSound host (Store.markTerminal st id evalId) := by
+  intro s' hs'
+  obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hs'
+  by_cases hid : a.id = id
+  · rw [ite_eq_left hid]
+    exact h a ha
+  · rw [ite_eq_right hid]
+    exact h a ha
+
+/-- Every store-changing operation keeps a store with the invariant
+host-sound. -/
+theorem Store.HostSound.step {Outcome : Type} {host : Host Outcome} {st st' : Store}
+    (h : Step host st st') (hst : st.Invariant) (hh : Store.HostSound host st) :
+    Store.HostSound host st' := by
+  have old : ∀ s ∈ st.studies, ∀ rules, host.rules? s.specification = some rules →
+      ∀ e ∈ st.evaluations s.id,
+        e.components = s.specification.evaluate rules ((inputs st' s).take e.prefixLength) := by
+    intro s hs rules hr e he
+    obtain ⟨rest, hrest⟩ := inputs_persists hst h hs
+    rw [← hrest, List.take_append_of_le_length (hst.evaluationsPrefix s hs e he).1]
+    exact hh s hs rules hr e he
+  cases h with
+  | register id _ h =>
+    obtain ⟨_, hnone, _, rfl, _⟩ := register_ok h
+    intro s hs rules hr e he
+    rcases mem_append_singleton.mp hs with hs | rfl
+    · exact old s hs rules hr e he
+    · have he' : e ∈ st.evaluations id := he
+      rw [(no_rows_of_unregistered hst hnone).2.2.2.2] at he'
+      cases he'
+  | enroll _ _ _ _ h =>
+    obtain ⟨_, _, _, _, _, _, _, _, _, rfl, _⟩ := enroll_ok h
+    exact old
+  | score _ _ _ _ h =>
+    obtain ⟨_, _, _, _, _, _, _, _, _, rfl⟩ := score_ok h
+    exact old
+  | admit _ _ h =>
+    rcases admit_ok h with rfl | ⟨_, _, _, _, _, _, _, ⟨_, rfl⟩ | ⟨_, rfl⟩⟩ <;> exact old
+  | @evaluate id _ _ ev _ h =>
+    obtain ⟨s₀, rules₀, hs₀, hr₀, _, _, _, hev, hst'⟩ := evaluate_ok h
+    have mid : Store.HostSound host
+        { st with evaluationRows := st.evaluationRows ++ [(id, ev)] } := by
+      intro s hs rules hr e he
+      rcases List.mem_append.mp ((Store.rowsOf_append _ _ _).subst (motive := (e ∈ ·)) he) with
+        hold | hnew
+      · exact hh s hs rules hr e hold
+      · split at hnew
+        · rename_i hid
+          have hid' : id = s.id := hid
+          obtain rfl : s₀ = s := Option.some.inj (hs₀.symm.trans (hid' ▸ hst.study_of_mem hs))
+          obtain rfl := Option.some.inj (hr₀.symm.trans hr)
+          rw [List.mem_singleton.mp hnew, hev]
+          exact (prefixWealth_eq_evaluate_of_hostSound hst hh hs hr).trans
+            (congrArg _ (List.take_length).symm)
+        · cases hnew
+    rcases hst' with ⟨_, rfl⟩ | ⟨_, rfl⟩
+    · exact mid
+    · exact hostSound_markTerminal mid _ _
+
 end Savi

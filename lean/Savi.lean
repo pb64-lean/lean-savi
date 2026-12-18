@@ -3,6 +3,7 @@ import Savi.Spec
 import Savi.Runtime
 import Savi.Store
 import Savi.Theory
+import Savi.Soundness
 
 /-!
 # lean-savi

@@ -388,35 +388,27 @@ theorem terminal_absorbing_of_check (st : Store) (s : Study) (e e' : Evaluation)
   · exact absurd hlt (Nat.not_lt.mpr hle)
   · exact heq
 
-/-- Under the invariant, for a registered study with a constant grid, the
-component wealths `prefixWealth` reads through the latest stored evaluation
-are the component wealths of the accepted prefix under the grid's rules. -/
-theorem prefixWealth_eq_evaluate {st : Store} (hst : st.Invariant) {s : Study} (hs : s ∈ st.studies)
-    {exponents : List Nat} (hex : s.specification.stakes = .constantGrid exponents) :
-    (prefixWealth st s s.specification.stakes.rules).2 =
-      s.specification.evaluate s.specification.stakes.rules (inputs st s) := by
+private theorem prefixWealth_eq_of_components {st : Store} (hst : st.Invariant) {s : Study}
+    (hs : s ∈ st.studies) {rules : List (List Input → Rat)}
+    (hc : ∀ e ∈ st.evaluations s.id,
+      e.components = s.specification.evaluate rules ((inputs st s).take e.prefixLength)) :
+    (prefixWealth st s rules).2 = s.specification.evaluate rules (inputs st s) := by
   unfold prefixWealth
   dsimp only
   split
   · rename_i l hl
     have hlmem := Store.latestEvaluation_mem hl
     obtain ⟨h1, h2⟩ := hst.evaluationsPrefix s hs l hlmem
-    exact evaluateWith_eq_of_sound _ _ _ _ h1 h2
-      (hst.evaluationsComponents s hs exponents hex l hlmem)
+    exact evaluateWith_eq_of_sound _ _ _ _ h1 h2 (hc l hlmem)
   · rfl
 
-/-- Under the invariant, for a registered study with a constant grid, the
-components of the evaluation `resume` returns are the component wealths of
-the accepted prefix under the grid's rules: whether the stored row is
-returned, continued from its cached components, or rebuilt from scratch. -/
-theorem resume_components_eq {Outcome : Type} {host : Host Outcome} {st : Store}
-    (hst : st.Invariant) {s : Study} (hs : s ∈ st.studies) {exponents : List Nat}
-    (hex : s.specification.stakes = .constantGrid exponents) {evalId : EvaluationId}
-    {e : Evaluation} (h : st.resume host s.id evalId = .ok e) :
-    e.components = s.specification.evaluate s.specification.stakes.rules (inputs st s) := by
-  have hr : host.rules? s.specification = some s.specification.stakes.rules := by
-    unfold Host.rules?
-    rw [hex]
+private theorem resume_components_eq_of_components {Outcome : Type} {host : Host Outcome}
+    {st : Store} (hst : st.Invariant) {s : Study} (hs : s ∈ st.studies)
+    {rules : List (List Input → Rat)} (hr : host.rules? s.specification = some rules)
+    (hc : ∀ e ∈ st.evaluations s.id,
+      e.components = s.specification.evaluate rules ((inputs st s).take e.prefixLength))
+    {evalId : EvaluationId} {e : Evaluation} (h : st.resume host s.id evalId = .ok e) :
+    e.components = s.specification.evaluate rules (inputs st s) := by
   unfold Store.resume at h
   rw [hst.study_of_mem hs] at h
   dsimp only at h
@@ -426,18 +418,68 @@ theorem resume_components_eq {Outcome : Type} {host : Host Outcome} {st : Store}
   · rename_i l hl
     have hlmem := Store.latestEvaluation_mem hl
     obtain ⟨h1, h2⟩ := hst.evaluationsPrefix s hs l hlmem
-    have hc := hst.evaluationsComponents s hs exponents hex l hlmem
+    have hcl := hc l hlmem
     split at h
     · rename_i hmatch
       cases h
-      rw [hc, hmatch.1, List.take_length]
+      rw [hcl, hmatch.1, List.take_length]
     · split at h <;> cases h
       split
       · rw [Host.wealthFrom_eq hr]
-        exact evaluateWith_eq_of_sound _ _ _ _ h1 h2 hc
+        exact evaluateWith_eq_of_sound _ _ _ _ h1 h2 hcl
       · rw [Host.wealthFrom_eq hr]
   · split at h <;> cases h
     rw [Host.wealthFrom_eq hr]
+
+/-- Under the invariant, for a registered study with a constant grid, the
+component wealths `prefixWealth` reads through the latest stored evaluation
+are the component wealths of the accepted prefix under the grid's rules. -/
+theorem prefixWealth_eq_evaluate {st : Store} (hst : st.Invariant) {s : Study} (hs : s ∈ st.studies)
+    {exponents : List Nat} (hex : s.specification.stakes = .constantGrid exponents) :
+    (prefixWealth st s s.specification.stakes.rules).2 =
+      s.specification.evaluate s.specification.stakes.rules (inputs st s) :=
+  prefixWealth_eq_of_components hst hs (hst.evaluationsComponents s hs exponents hex)
+
+/-- Under the invariant, for a registered study with a constant grid, the
+components of the evaluation `resume` returns are the component wealths of
+the accepted prefix under the grid's rules: whether the stored row is
+returned, continued from its cached components, or rebuilt from scratch. -/
+theorem resume_components_eq {Outcome : Type} {host : Host Outcome} {st : Store}
+    (hst : st.Invariant) {s : Study} (hs : s ∈ st.studies) {exponents : List Nat}
+    (hex : s.specification.stakes = .constantGrid exponents) {evalId : EvaluationId}
+    {e : Evaluation} (h : st.resume host s.id evalId = .ok e) :
+    e.components = s.specification.evaluate s.specification.stakes.rules (inputs st s) :=
+  resume_components_eq_of_components hst hs (by unfold Host.rules?; rw [hex])
+    (hst.evaluationsComponents s hs exponents hex) h
+
+/-- Under `host`, every stored evaluation's components are the component
+wealths of the prefix it claims under the rules the host resolves. -/
+def Store.HostSound {Outcome : Type} (host : Host Outcome) (st : Store) : Prop :=
+  ∀ s ∈ st.studies, ∀ rules, host.rules? s.specification = some rules →
+    ∀ e ∈ st.evaluations s.id,
+      e.components = s.specification.evaluate rules ((inputs st s).take e.prefixLength)
+
+/-- The store before any operation is host-sound. -/
+theorem Store.HostSound.initial {Outcome : Type} (host : Host Outcome)
+    (budgets : List ErrorBudget) : Store.HostSound host (Store.initial budgets) :=
+  fun _ hs => nomatch hs
+
+/-- `prefixWealth_eq_evaluate` under the rules the host resolves, for either
+stake policy. -/
+theorem prefixWealth_eq_evaluate_of_hostSound {Outcome : Type} {host : Host Outcome} {st : Store}
+    (hst : st.Invariant) (hh : Store.HostSound host st) {s : Study} (hs : s ∈ st.studies)
+    {rules : List (List Input → Rat)} (hr : host.rules? s.specification = some rules) :
+    (prefixWealth st s rules).2 = s.specification.evaluate rules (inputs st s) :=
+  prefixWealth_eq_of_components hst hs (hh s hs rules hr)
+
+/-- `resume_components_eq` under the rules the host resolves, for either
+stake policy. -/
+theorem resume_components_eq_of_hostSound {Outcome : Type} {host : Host Outcome} {st : Store}
+    (hst : st.Invariant) (hh : Store.HostSound host st) {s : Study} (hs : s ∈ st.studies)
+    {rules : List (List Input → Rat)} (hr : host.rules? s.specification = some rules)
+    {evalId : EvaluationId} {e : Evaluation} (h : st.resume host s.id evalId = .ok e) :
+    e.components = s.specification.evaluate rules (inputs st s) :=
+  resume_components_eq_of_components hst hs hr (hh s hs rules hr) h
 
 /-- A store with the invariant passes `enrollmentsDense` for every study. -/
 theorem enrollmentsDense_of_invariant {st : Store} (hst : st.Invariant) (id : StudyId) :
@@ -646,6 +688,23 @@ theorem rejectNull_has_deciding_evaluation {st : Store} (hst : st.Invariant) {s 
     have htdec := (hrepeats e he).2 hle
     exact ⟨t, ht, (hall t ht (Nat.le_refl _)).symm.trans (htdec.symm.trans hreject),
       hst.evaluationsVerdicts s hs t ht⟩
+
+/-- A recorded rejection in a host-sound store has an evaluation at which the
+specification rejects on the evidence of its prefix under the host's rules. -/
+theorem rejectNull_has_deciding_evaluation_rules {Outcome : Type} {host : Host Outcome}
+    {st : Store} (hst : st.Invariant) (hh : Store.HostSound host st) {s : Study}
+    (hs : s ∈ st.studies) {rules : List (List Input → Rat)}
+    (hr : host.rules? s.specification = some rules) {e : Evaluation}
+    (he : e ∈ st.evaluations s.id) (hreject : e.decision = .rejectNull) :
+    ∃ t ∈ st.evaluations s.id, t.prefixLength ≤ (inputs st s).length ∧
+      verdictsMatch s.specification.conditions t.verdicts = true ∧
+      s.specification.decide t.prefixLength
+        (s.specification.evidenceWith rules ((inputs st s).take t.prefixLength)) t.verdicts =
+          .rejectNull := by
+  obtain ⟨t, ht, hdec, hv⟩ := rejectNull_has_deciding_evaluation hst hs he hreject
+  refine ⟨t, ht, (hst.evaluationsPrefix s hs t ht).1, hv, ?_⟩
+  rw [← evidenceOf_evaluate, ← hh s hs rules hr t ht, ← hst.evaluationsEvidence s.id t ht]
+  exact hdec
 
 /-- A store with the invariant passes `scoresBounded` for every registered
 study, by `Store.Invariant.scoresBounded`. -/
