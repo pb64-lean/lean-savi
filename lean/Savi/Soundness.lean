@@ -187,7 +187,7 @@ theorem score_step (id : StudyId) (unit : UnitId) (arm : Option Arm) (value : �
 theorem admit_step (id : StudyId) (unit : UnitId) (host : Host Outcome) (st : Store) :
     (Runtime.admit id unit : InMemory Outcome m (Option String)).Returns host st fun r =>
       ∀ x st', r = .ok (x, st') → Step host st st' :=
-  returns_transition fun _ _ h => .admit id unit h
+  returns_transition fun _ _ h => Step.admit id unit h
 
 /-- Every successful `evaluate` is a `Step`. -/
 theorem evaluate_step (id : StudyId) (verdicts : List Verdict) (host : Host Outcome)
