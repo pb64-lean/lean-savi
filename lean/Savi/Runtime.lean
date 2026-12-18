@@ -8,6 +8,7 @@ import Savi.Runtime.Checks
 import Savi.Runtime.Invariant
 import Savi.Runtime.Preservation
 import Savi.Runtime.InMemory
+import Savi.Runtime.Storage
 
 /-!
 # Runtime

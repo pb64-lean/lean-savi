@@ -5,7 +5,9 @@ import Savi.Store.Codec
 import Savi.Store.Json
 import Savi.Store.Load
 import Savi.Store.Write
+import Savi.Store.Frame
 import Savi.Store.Postgres
+import Savi.Store.Storage
 import Savi.Store.Check
 import Test.Scripts
 
@@ -15,8 +17,10 @@ codecs on the values the runtime writes and on the stripped forms PostgreSQL
 returns, the decimal and hexadecimal text, the JSON encoding of every fixture
 specification through its text form, including the key order and whitespace
 that `jsonb` yields, the rejection of malformed text, the reconstruction of
-decisions from labels and verdicts, the rows a transition appends, and the
-report of a store. Every failure is printed and the process exits nonzero.
+decisions from labels and verdicts, the rows a transition appends, the
+report of a store, and a model of the PostgreSQL runtime that meets
+`Storage.Transactional` and runs the fixtures' studies as the in-memory
+runtime does. Every failure is printed and the process exits nonzero.
 -/
 
 open Savi Savi.Store
@@ -227,6 +231,237 @@ def reportTests : Check Unit := do
       !(Report.ofStore corrupt study).inputsComplete
     check "report: not all" !(Report.ofStore corrupt study).all
 
+/-! ### A model of the PostgreSQL runtime
+
+The database is a store value. Each operation loads the rows the PostgreSQL
+runtime loads, runs the transition on them and commits the rows it appended,
+so `Storage.Transactional`, of which `Postgres.Faithful` is an instance, holds
+of a runtime whose operations succeed.
+-/
+
+/-- The model's database: the store and the number of tickets drawn. -/
+structure Db where
+  /-- The store. -/
+  store : Store
+  /-- The number of tickets drawn. -/
+  drawn : Nat
+
+/-- The ticket `k` draws after those drawn. -/
+def Db.ticket (db : Db) (k : Nat) : Ticket := ⟨(db.drawn + k) % 2 ^ 53, Nat.mod_lt _ (by decide)⟩
+
+/-- The identity of the next three tickets. -/
+def Db.identity (db : Db) : String := uuidOfTickets (db.ticket 0) (db.ticket 1) (db.ticket 2)
+
+/-- The database after `n` draws. -/
+def Db.draw (db : Db) (n : Nat) : Db := { db with drawn := db.drawn + n }
+
+/-- A program of the model: its result and the database after it. -/
+def Model (Outcome α : Type) : Type := Host Outcome → Db → Except Store.Error α × Db
+
+instance {Outcome : Type} : Monad (Model Outcome) where
+  pure a := fun _ db => (.ok a, db)
+  bind x k := fun host db =>
+    match x host db with
+    | (.ok a, db') => k a host db'
+    | (.error e, db') => (.error e, db')
+
+/-- What a transaction loads of a study. -/
+def studyLoad (st : Store) (id : StudyId) : Option Store :=
+  (st.study id).map fun s => studyRows st s (st.studyScores s.id) (st.exclusions s.id)
+
+/-- What a registration loads of an account. -/
+def accountLoad (st : Store) : Option AccountId → Store
+  | none => Store.initial []
+  | some a =>
+    match st.budget a with
+    | none => Store.initial []
+    | some b =>
+      { Store.initial [b] with
+        errorBudgetCharges :=
+          st.errorBudgetCharges.filter fun c => Decidable.decide (c.account = a) }
+
+/-- The store after a commit of the rows appended from `p` to `p'`, unless an identity they
+add is taken. -/
+def commit (st p p' : Store) : Option Store :=
+  if (∀ s ∈ (appended p p').studies, st.study s.id = none) ∧
+      ∀ x ∈ (appended p p').evaluations, st.evaluation x.2.id = none then
+    some ((appended p p').apply st)
+  else none
+
+/-- A writing transaction: loads, runs the transition on the load and commits what it
+appended. -/
+def transact {α : Type} (load : Store → Option Store)
+    (f : Store → Except Savi.Error (α × Store)) (db : Db) : Except Store.Error α × Db :=
+  match load db.store with
+  | none => (.error (.refused .unknownStudy), db)
+  | some p =>
+    match f p with
+    | .error e => (.error (.refused e), db)
+    | .ok (a, p') =>
+      match commit db.store p p' with
+      | none => (.error (.writeRefused "commit"), db)
+      | some st' => (.ok a, { db with store := st' })
+
+/-- A read-only transaction on a load of the study. -/
+def snapshot {α : Type} (id : StudyId) (f : Store → Except Savi.Error α) (db : Db) :
+    Except Store.Error α × Db :=
+  match studyLoad db.store id with
+  | none => (.error (.refused .unknownStudy), db)
+  | some p => ((f p).mapError .refused, db)
+
+/-- The model runs the operations as the PostgreSQL runtime does, on loads of the store. -/
+instance {Outcome : Type} : Runtime (Model Outcome) where
+  register spec := fun host db =>
+    transact (fun st => some (accountLoad st spec.budgetAccount))
+      (fun p => (p.register host ⟨db.identity⟩ spec).map fun p' => (⟨db.identity⟩, p')) (db.draw 3)
+  enroll id unit data := fun host db =>
+    transact (studyLoad · id) (fun p => p.enroll host id unit data (db.ticket 0)) (db.draw 1)
+  score id unit arm value := fun host db =>
+    transact (studyLoad · id) (fun p => (p.score host id unit arm value).map fun p' => ((), p')) db
+  admit id unit := fun host db => transact (studyLoad · id) (fun p => p.admit host id unit) db
+  evaluate id verdicts := fun host db =>
+    transact (studyLoad · id)
+      (fun p => p.evaluate host id (sortVerdicts verdicts) ⟨db.identity⟩) (db.draw 3)
+  resume id := fun host db => snapshot id (fun p => p.resume host id ⟨db.identity⟩) (db.draw 3)
+  read id := fun _ db => snapshot id (Store.read id) db
+
+/-- The model as a storage backend: a run is the evaluation of the program. -/
+def model {Outcome : Type} (host : Host Outcome) : Storage (Model Outcome) Store.Error where
+  State := Db
+  view := Db.store
+  key := id
+  Runs x db r db' := x host db = (r, db')
+
+private theorem studyLoad_loads {st p : Store} {id : StudyId} (h : studyLoad st id = some p) :
+    ∃ s, s.id = id ∧ LoadsStudy st s p := by
+  unfold studyLoad at h
+  cases hs : st.study id with
+  | none => simp [hs] at h
+  | some s =>
+    simp only [hs, Option.map_some, Option.some.injEq] at h
+    have hid := (Store.study_eq_some hs).2
+    exact ⟨s, hid, hid ▸ hs, _, _, .refl _, .refl _, h.symm⟩
+
+private theorem accountLoad_loads (st : Store) (account : Option AccountId) :
+    LoadsAccount st account (accountLoad st account) := by
+  cases account with
+  | none => rfl
+  | some a =>
+    cases hb : st.budget a with
+    | none => simp only [LoadsAccount, accountLoad, hb]
+    | some b =>
+      simp only [LoadsAccount, accountLoad, hb]
+      exact ⟨_, .refl _, rfl⟩
+
+private theorem map_ok {α : Type} {x : Except Savi.Error Store} {a b : α} {p' : Store}
+    (h : (x.map fun p' => (a, p')) = .ok (b, p')) : x = .ok p' ∧ b = a := by
+  cases x with
+  | error e => cases h
+  | ok q =>
+    cases h
+    exact ⟨rfl, rfl⟩
+
+private theorem transact_spec {α : Type} {load : Store → Option Store}
+    {f : Store → Except Savi.Error (α × Store)} {db db' : Db} {r : Except Store.Error α}
+    (h : transact load f db = (r, db')) :
+    (db'.store = db.store ∧ ∀ a, r ≠ .ok a) ∨
+      ∃ a p p', load db.store = some p ∧ f p = .ok (a, p') ∧
+        Commits db.store p p' db'.store ∧ ∀ b, r = .ok b → b = a := by
+  unfold transact at h
+  split at h
+  · cases h
+    exact Or.inl ⟨rfl, fun _ h => by cases h⟩
+  · split at h
+    · cases h
+      exact Or.inl ⟨rfl, fun _ h => by cases h⟩
+    · rename_i hf
+      split at h
+      · cases h
+        exact Or.inl ⟨rfl, fun _ h => by cases h⟩
+      · rename_i hcommit
+        cases h
+        unfold commit at hcommit
+        split at hcommit
+        · rename_i hfresh
+          cases hcommit
+          exact Or.inr ⟨_, _, _, ‹_›, hf, ⟨hfresh.1, hfresh.2, rfl⟩,
+            fun _ hb => (Except.ok.inj hb).symm⟩
+        · cases hcommit
+
+private theorem snapshot_spec {α : Type} {id : StudyId} {f : Store → Except Savi.Error α}
+    {db db' : Db} {r : Except Store.Error α} (h : snapshot id f db = (r, db')) :
+    db'.store = db.store := by
+  unfold snapshot at h
+  split at h <;> (cases h; rfl)
+
+/-- The model meets `Storage.Transactional`. -/
+example {Outcome : Type} (host : Host Outcome) : (model host).Transactional host where
+  register spec := fun db r db' h => by
+    rcases transact_spec h with hback | ⟨a, p, p', hload, hf, hc, hr⟩
+    · exact Or.inl hback
+    · cases Option.some.inj hload
+      obtain ⟨hreg, ha⟩ := map_ok hf
+      refine Or.inr ⟨⟨db.identity⟩, accountLoad db.store spec.budgetAccount, p', ?_, hc,
+        fun b hb => (hr b hb).trans ha⟩
+      exact ⟨accountLoad_loads _ _, hreg⟩
+  enroll id unit data := fun db r db' h => by
+    rcases transact_spec h with hback | ⟨a, p, p', hload, hf, hc, hr⟩
+    · exact Or.inl hback
+    · obtain ⟨s, rfl, hp⟩ := studyLoad_loads hload
+      refine Or.inr ⟨a, p, p', ?_, hc, hr⟩
+      exact ⟨s, db.ticket 0, rfl, hp, hf⟩
+  score id unit arm value := fun db r db' h => by
+    rcases transact_spec h with hback | ⟨a, p, p', hload, hf, hc, hr⟩
+    · exact Or.inl hback
+    · obtain ⟨s, rfl, hp⟩ := studyLoad_loads hload
+      refine Or.inr ⟨a, p, p', ?_, hc, hr⟩
+      exact ⟨s, rfl, hp, (map_ok hf).1⟩
+  admit id unit := fun db r db' h => by
+    rcases transact_spec h with hback | ⟨a, p, p', hload, hf, hc, hr⟩
+    · exact Or.inl hback
+    · obtain ⟨s, rfl, hp⟩ := studyLoad_loads hload
+      refine Or.inr ⟨a, p, p', ?_, hc, hr⟩
+      exact ⟨s, rfl, hp, hf⟩
+  evaluate id verdicts := fun db r db' h => by
+    rcases transact_spec h with hback | ⟨a, p, p', hload, hf, hc, hr⟩
+    · exact Or.inl hback
+    · obtain ⟨s, rfl, hp⟩ := studyLoad_loads hload
+      refine Or.inr ⟨a, p, p', ?_, hc, hr⟩
+      exact ⟨s, ⟨db.identity⟩, rfl, hp, hf⟩
+  resume _ := fun db _ _ h => (snapshot_spec h : _ = (db.draw 3).store)
+  read _ := fun _ _ _ h => snapshot_spec h
+
+/-- `Postgres.Faithful` is `Storage.Transactional` at the PostgreSQL runtime. -/
+example {Outcome : Type} (B : Storage (Postgres Outcome) Store.Error) (env : Env Outcome) :
+    Postgres.Faithful B env = B.Transactional env.host := rfl
+
+/-- The ticket source of the in-memory runtime the model is compared with: a counter. -/
+instance : TicketSource (StateM Nat) where
+  draw := modifyGet fun n => (⟨n % 2 ^ 53, Nat.mod_lt _ (by decide)⟩, n + 1)
+
+/-- What a program returns on the model from the fixtures' budgets. -/
+def onModel {α : Type} (x : Model Rat α) : Option α :=
+  (x Scripts.host ⟨Store.initial Scripts.budgets, 0⟩).1.toOption
+
+/-- What a program returns on the in-memory runtime from the fixtures' budgets. -/
+def inMemory {α : Type} (x : InMemory Rat (StateM Nat) α) : Option α :=
+  (((x.run Scripts.host (Store.initial Scripts.budgets)).run 0).1.map (·.1)).toOption
+
+/-- The model runs every operation to success and returns what the in-memory runtime
+returns, the verdicts of an evaluation in the stored order. -/
+def modelTests : Check Unit := do
+  check "model: a scored study runs" (onModel (Scripts.scored _)).isSome
+  checkEq "model: a scored study as in memory" (onModel (Scripts.scored _))
+    (inMemory (Scripts.scored _))
+  check "model: charged registrations run" (onModel (Scripts.budget _)).isSome
+  checkEq "model: charged registrations as in memory" (onModel (Scripts.budget _))
+    (inMemory (Scripts.budget _))
+  check "model: an evaluation of unordered verdicts runs"
+    (onModel (Scripts.conditions _ Scripts.mixedVerdicts)).isSome
+  checkEq "model: unordered verdicts stored in order"
+    (onModel (Scripts.conditions _ Scripts.mixedVerdicts))
+    (inMemory (Scripts.conditions _ Scripts.sortedVerdicts))
+
 def tests : Check Unit := do
   numericTests
   textTests
@@ -234,6 +469,7 @@ def tests : Check Unit := do
   enumTests
   appendedTests
   reportTests
+  modelTests
 
 def main : IO UInt32 := do
   let ((), failures) ← tests.run #[]

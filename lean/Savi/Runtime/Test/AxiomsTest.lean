@@ -7,12 +7,14 @@ import Savi.Runtime.Checks
 import Savi.Runtime.Invariant
 import Savi.Runtime.Preservation
 import Savi.Runtime.InMemory
+import Savi.Runtime.Storage
 import Test.AxiomCheck
 
 /-!
 Axiom check of `Savi.Runtime`: every public theorem of the layer, including
-the `Prop`-valued fields of `Store.Invariant`, is enumerated here by name, and
-the check fails unless each depends on no axiom outside `propext`,
+the `Prop`-valued fields of `Store.Invariant` and `Storage.Sound`, is
+enumerated here by name, and the check fails unless each depends on no axiom
+outside `propext`,
 `Classical.choice` and `Quot.sound` and unless every public theorem of the
 layer is enumerated. The test modules of the layer hold no theorem.
 -/
@@ -172,7 +174,32 @@ axiom_check "Savi.Runtime" theorems [
   Savi.admissionsScored_preserved,
   Savi.valuationFixed_preserved,
   Savi.inputs_persists,
-  Savi.Store.HostSound.step
+  Savi.Store.HostSound.step,
+  Savi.StepOrNone.invariant,
+  Savi.StepOrNone.hostSound,
+  Savi.Store.enroll_ticket,
+  Savi.Store.evaluate_row,
+  Savi.Storage.Sound.register,
+  Savi.Storage.Sound.enroll,
+  Savi.Storage.Sound.score,
+  Savi.Storage.Sound.admit,
+  Savi.Storage.Sound.evaluate,
+  Savi.Storage.Sound.resume,
+  Savi.Storage.Sound.read,
+  Savi.Storage.Sound.stepOrNone,
+  Savi.Storage.Sound.invariant,
+  Savi.Storage.Sound.hostSound,
+  Savi.InMemory.returns_id,
+  Savi.InMemory.runs_id,
+  Savi.InMemory.run_transition,
+  Savi.InMemory.register_step,
+  Savi.InMemory.enroll_step,
+  Savi.InMemory.score_step,
+  Savi.InMemory.admit_step,
+  Savi.InMemory.evaluate_step,
+  Savi.InMemory.resume_unchanged,
+  Savi.InMemory.read_unchanged,
+  Savi.InMemory.sound
 ]
 
 def main : IO UInt32 := do

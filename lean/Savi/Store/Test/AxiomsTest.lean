@@ -5,12 +5,15 @@ import Savi.Store.Codec
 import Savi.Store.Json
 import Savi.Store.Load
 import Savi.Store.Write
+import Savi.Store.Frame
 import Savi.Store.Postgres
+import Savi.Store.Storage
 import Savi.Store.Check
 import Test.AxiomCheck
 
 /-!
-Axiom check of `Savi.Store`: every public theorem of the layer is enumerated
+Axiom check of `Savi.Store`: every public theorem of the layer, including the
+`Prop`-valued fields of `Storage.Transactional`, is enumerated
 here by name, and the check fails unless each depends on no axiom outside
 `propext`, `Classical.choice` and `Quot.sound` and unless every public
 theorem of the layer is enumerated. The test modules of the layer hold no
@@ -64,7 +67,21 @@ axiom_check "Savi.Store" theorems [
   Savi.Store.Json.field_decodes,
   Savi.Store.Json.decodeStudySpec_encodeStudySpec,
   Savi.Store.terminalMarks_self,
-  Savi.Store.appended_self
+  Savi.Store.appended_self,
+  Savi.Store.Commits.register,
+  Savi.Store.Commits.enroll,
+  Savi.Store.Commits.score,
+  Savi.Store.Commits.admit,
+  Savi.Store.Commits.evaluate,
+  Savi.Storage.Transactional.register,
+  Savi.Storage.Transactional.enroll,
+  Savi.Storage.Transactional.score,
+  Savi.Storage.Transactional.admit,
+  Savi.Storage.Transactional.evaluate,
+  Savi.Storage.Transactional.resume,
+  Savi.Storage.Transactional.read,
+  Savi.Storage.Transactional.sound,
+  Savi.Store.Postgres.sound
 ]
 
 def main : IO UInt32 := do

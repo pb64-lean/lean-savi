@@ -72,149 +72,24 @@ theorem Steps.inputs_persists (hst : st.Invariant) (h : Steps host st st') {s : 
 
 end Steps
 
-/-! ### The in-memory runtime -/
+/-! ### Storage backends -/
 
-namespace InMemory
+/-- No operation or one is a sequence of operations. -/
+theorem StepOrNone.steps {Outcome : Type} {host : Host Outcome} {st st' : Store}
+    (h : StepOrNone host st st') : Steps host st st' := by
+  rcases h with rfl | h
+  · exact Relation.ReflTransGen.refl
+  · exact Relation.ReflTransGen.single h
 
-variable {Outcome : Type} {m : Type → Type} [Monad m]
-
-private theorem run_bind {α β : Type} (x : InMemory Outcome m α) (k : α → InMemory Outcome m β)
-    (host : Host Outcome) (st : Store) :
-    (x >>= k).run host st = x.run host st >>= fun r =>
-      match r with
-      | .ok p => (k p.1).run host p.2
-      | .error e => pure (.error e) := by
-  show ExceptT.run _ = _
-  simp only [run, ReaderT.run_bind, StateT.run_bind, ExceptT.run_bind]
-  exact congrArg _ (funext fun r => by cases r <;> rfl)
-
-private theorem run_pure {α : Type} (a : α) (host : Host Outcome) (st : Store) :
-    (pure a : InMemory Outcome m α).run host st = pure (.ok (a, st)) := rfl
-
-private theorem run_read (host : Host Outcome) (st : Store) :
-    (read : InMemory Outcome m (Host Outcome)).run host st = pure (.ok (host, st)) := rfl
-
-private theorem run_get (host : Host Outcome) (st : Store) :
-    (get : InMemory Outcome m Store).run host st = pure (.ok (st, st)) := rfl
-
-private theorem run_set (host : Host Outcome) (st st' : Store) :
-    (set st' : InMemory Outcome m PUnit).run host st = pure (.ok (⟨⟩, st')) := rfl
-
-/-- Every result of running `x` from `st` under `host` satisfies `p`. -/
-def Returns {α : Type} (x : InMemory Outcome m α) (host : Host Outcome) (st : Store)
-    (p : Except Error (α × Store) → Prop) : Prop :=
-  ∃ y : m { r : Except Error (α × Store) // p r }, Subtype.val <$> y = x.run host st
-
-/-- Over `Id`, `Returns` is the predicate at the result. -/
-theorem returns_id {α : Type} {x : InMemory Outcome Id α} {host : Host Outcome} {st : Store}
-    {p : Except Error (α × Store) → Prop} : x.Returns host st p ↔ p (x.run host st) :=
-  ⟨fun ⟨y, hy⟩ => hy ▸ y.property, fun h => ⟨⟨_, h⟩, rfl⟩⟩
-
-variable [LawfulMonad m]
-
-private theorem run_throw {α : Type} (e : Error) (host : Host Outcome) (st : Store) :
-    (throw e : InMemory Outcome m α).run host st = pure (.error e) := by
-  show ExceptT.run (StateT.run (ReaderT.run (throw e) host) st) = _
-  simp
-
-/-- Running a transition returns its result on the host and the store. -/
-theorem run_transition {α : Type} (f : Host Outcome → Store → Except Error (α × Store))
-    (host : Host Outcome) (st : Store) :
-    (transition (m := m) f).run host st = pure (f host st) := by
-  cases h : f host st <;>
-    simp [transition, lift, run_bind, run_read, run_get, run_set, run_pure, run_throw, h,
-      -bind_pure_comp]
-
-variable {α : Type} {host : Host Outcome} {st : Store} {p : Except Error (α × Store) → Prop}
-
-private theorem returns_transition {f : Host Outcome → Store → Except Error (α × Store)}
-    (h : p (f host st)) : (transition (m := m) f).Returns host st p :=
-  ⟨pure ⟨_, h⟩, by rw [map_pure, run_transition]⟩
-
-variable [TicketSource m]
-
-private theorem run_draw (host : Host Outcome) (st : Store) :
-    (draw : InMemory Outcome m Ticket).run host st =
-      (TicketSource.draw : m Ticket) >>= fun t => pure (.ok (t, st)) := by
-  show ExceptT.run (StateT.run (ReaderT.run (monadLift (TicketSource.draw : m Ticket)) host) st) = _
-  simp
-  rfl
-
-private theorem returns_draw {k : Ticket → InMemory Outcome m α}
-    (h : ∀ t, (k t).Returns host st p) : (draw >>= k).Returns host st p := by
-  choose y hy using h
-  exact ⟨TicketSource.draw >>= y, by simp [run_bind, run_draw, hy]⟩
-
-private theorem returns_identity {k : String → InMemory Outcome m α}
-    (h : ∀ s, (k s).Returns host st p) : (identity >>= k).Returns host st p := by
-  unfold identity
-  simp only [bind_assoc, pure_bind]
-  exact returns_draw fun _ => returns_draw fun _ => returns_draw fun _ => h _
-
-private theorem of_map_eq_ok {β γ : Type} {f : β → γ} {r : Except Error β} {c : γ}
-    (h : r.map f = .ok c) : ∃ b, r = .ok b ∧ f b = c := by
-  cases r with
-  | error e => cases h
-  | ok b => exact ⟨b, rfl, Except.ok.inj h⟩
-
-/-- Every successful `register` is a `Step`. -/
-theorem register_step (spec : StudySpec) (host : Host Outcome) (st : Store) :
-    (Runtime.register spec : InMemory Outcome m StudyId).Returns host st fun r =>
-      ∀ id st', r = .ok (id, st') → Step host st st' :=
-  returns_identity fun _ => returns_transition fun _ _ h => by
-    obtain ⟨_, h, hc⟩ := of_map_eq_ok h
-    cases hc
-    exact .register _ spec h
-
-/-- Every successful `enroll` is a `Step`. -/
-theorem enroll_step (id : StudyId) (unit : UnitId) (data : EnrollmentData) (host : Host Outcome)
-    (st : Store) :
-    (Runtime.enroll id unit data : InMemory Outcome m Enrollment).Returns host st fun r =>
-      ∀ e st', r = .ok (e, st') → Step host st st' :=
-  returns_draw fun t => returns_transition fun _ _ h => .enroll id unit data t h
-
-/-- Every successful `score` is a `Step`. -/
-theorem score_step (id : StudyId) (unit : UnitId) (arm : Option Arm) (value : ℚ)
-    (host : Host Outcome) (st : Store) :
-    (Runtime.score id unit arm value : InMemory Outcome m Unit).Returns host st fun r =>
-      ∀ u st', r = .ok (u, st') → Step host st st' :=
-  returns_transition fun _ _ h => by
-    obtain ⟨_, h, hc⟩ := of_map_eq_ok h
-    cases hc
-    exact .score id unit arm value h
-
-/-- Every successful `admit` is a `Step`. -/
-theorem admit_step (id : StudyId) (unit : UnitId) (host : Host Outcome) (st : Store) :
-    (Runtime.admit id unit : InMemory Outcome m (Option String)).Returns host st fun r =>
-      ∀ x st', r = .ok (x, st') → Step host st st' :=
-  returns_transition fun _ _ h => Step.admit id unit h
-
-/-- Every successful `evaluate` is a `Step`. -/
-theorem evaluate_step (id : StudyId) (verdicts : List Verdict) (host : Host Outcome)
-    (st : Store) :
-    (Runtime.evaluate id verdicts : InMemory Outcome m Evaluation).Returns host st fun r =>
-      ∀ e st', r = .ok (e, st') → Step host st st' :=
-  returns_identity fun _ => returns_transition fun _ _ h => .evaluate id verdicts _ h
-
-/-- Every successful `resume` leaves the store unchanged. -/
-theorem resume_unchanged (id : StudyId) (host : Host Outcome) (st : Store) :
-    (Runtime.resume id : InMemory Outcome m Evaluation).Returns host st fun r =>
-      ∀ e st', r = .ok (e, st') → st' = st :=
-  returns_identity fun _ => returns_transition fun _ _ h => by
-    obtain ⟨_, _, hc⟩ := of_map_eq_ok h
-    cases hc
-    rfl
-
-/-- Every successful `read` leaves the store unchanged. -/
-theorem read_unchanged (id : StudyId) (host : Host Outcome) (st : Store) :
-    (Runtime.read id : InMemory Outcome m StudyView).Returns host st fun r =>
-      ∀ v st', r = .ok (v, st') → st' = st :=
-  returns_transition fun _ _ h => by
-    obtain ⟨_, _, hc⟩ := of_map_eq_ok h
-    cases hc
-    rfl
-
-end InMemory
+/-- Runs of operations from a store with the invariant are a sequence of operations on it. -/
+theorem Storage.Sound.steps {Outcome : Type} {host : Host Outcome} {m : Type → Type} {ε : Type}
+    [Monad m] [Runtime m] {B : Storage m ε} (hB : B.Sound host) {s s' : B.State}
+    (h : B.Reaches s s') (hs : (B.view s).Invariant) : Steps host (B.view s) (B.view s') := by
+  rcases h with rfl | h
+  · exact Relation.ReflTransGen.refl
+  · induction h with
+    | single hr => exact (hB.stepOrNone hs hr).steps
+    | tail h hr ih => exact ih.trans (hB.stepOrNone (hB.invariant (Or.inr h) hs) hr).steps
 
 /-! ### Traces -/
 
@@ -517,5 +392,198 @@ theorem expected_falseRejections_le_trace {μ : Measure Ω} [IsProbabilityMeasur
     (fun _ => zero_le_one) ω
 
 end Trace
+
+/-! ### Traces of a storage backend -/
+
+section Backend
+
+variable {Ω : Type*} {mΩ : MeasurableSpace Ω} {Outcome : Type} {host : Host Outcome}
+  {m : Type → Type} {ε : Type} {id : StudyId} {spec : StudySpec}
+  {rules : List (List Input → ℚ)}
+
+/-- The stores of a trace of states of a backend. -/
+def Storage.stores (B : Storage m ε) (states : ℕ → Ω → B.State) (t : ℕ) (ω : Ω) : Store :=
+  B.view (states t ω)
+
+variable [Monad m] [Runtime m] {B : Storage m ε} {states : ℕ → Ω → B.State}
+
+/-- A trace of states of a backend from sound stores by runs of its operations. -/
+def Storage.Trace (B : Storage m ε) (host : Host Outcome) (states : ℕ → Ω → B.State) : Prop :=
+  (∀ ω, (B.view (states 0 ω)).Invariant ∧ Store.HostSound host (B.view (states 0 ω))) ∧
+    ∀ t ω, B.Reaches (states t ω) (states (t + 1) ω)
+
+namespace Storage.Sound
+
+/-- The stores of a trace of a backend that meets the contract are a sound trace. -/
+theorem soundTrace (hB : B.Sound host) (htr : B.Trace host states) :
+    SoundTrace host (B.stores states) := by
+  intro t ω
+  induction t with
+  | zero => exact htr.1 ω
+  | succ t ih => exact ⟨hB.invariant (htr.2 t ω) ih.1, hB.hostSound (htr.2 t ω) ih.1 ih.2⟩
+
+/-- `anytime_typeI_le_trace` on the stores of a trace of a backend that meets the contract. -/
+theorem anytime_typeI_le_trace {μ : Measure Ω} [IsProbabilityMeasure μ] {F : Filtration ℕ mΩ}
+    (hB : B.Sound host) (htr : B.Trace host states) (hrules : host.rules? spec = some rules)
+    {X : ℕ → Ω → Input}
+    (hX : Aligned (B.stores states) id spec X)
+    (hnull : ∀ rule ∈ rules,
+      EFactorNull μ F (efactorSeqOf spec (fun i ω => rule (prefixOf X i ω)) X)) :
+    μ (traceRejections (B.stores states) id) ≤ ENNReal.ofReal spec.alpha :=
+  Savi.anytime_typeI_le_trace (hB.soundTrace htr) hrules hX hnull
+
+/-- `anytime_typeI_le_trace_score` on the stores of a trace of a backend that meets the contract. -/
+theorem anytime_typeI_le_trace_score {μ : Measure Ω} [IsProbabilityMeasure μ]
+    {F : Filtration ℕ mΩ} (hB : B.Sound host) (htr : B.Trace host states)
+    (hrules : host.rules? spec = some rules)
+    (hdesign : spec.design ≠ .direct) {D : ℕ → Ω → ℚ}
+    (hX : Aligned (B.stores states) id spec (scoredInputs D)) (hnull : ScoreNull μ F spec D) :
+    μ (traceRejections (B.stores states) id) ≤ ENNReal.ofReal spec.alpha :=
+  Savi.anytime_typeI_le_trace_score (hB.soundTrace htr) hrules hdesign hX hnull
+
+/-- `anytime_typeI_le_trace_paired` on the stores of a trace of a backend that meets the
+contract. -/
+theorem anytime_typeI_le_trace_paired {μ : Measure Ω} [IsProbabilityMeasure μ]
+    {F : Filtration ℕ mΩ} (hB : B.Sound host) (htr : B.Trace host states)
+    (hrules : host.rules? spec = some rules)
+    (hdesign : spec.design ≠ .direct) {D : ℕ → Ω → ℚ}
+    (hX : Aligned (B.stores states) id spec (pairedInputs D)) (hnull : ScoreNull μ F spec D) :
+    μ (traceRejections (B.stores states) id) ≤ ENNReal.ofReal spec.alpha :=
+  Savi.anytime_typeI_le_trace_paired (hB.soundTrace htr) hrules hdesign hX hnull
+
+/-- `anytime_typeI_le_trace_direct` on the stores of a trace of a backend that meets the
+contract. -/
+theorem anytime_typeI_le_trace_direct {μ : Measure Ω} [IsProbabilityMeasure μ]
+    {F : Filtration ℕ mΩ} (hB : B.Sound host) (htr : B.Trace host states)
+    (hrules : host.rules? spec = some rules)
+    {E : ℕ → Ω → ℚ} (hX : Aligned (B.stores states) id spec (directInputs E))
+    (hnull : EFactorNull μ F fun n ω => ((E n ω : ℚ) : ℝ)) :
+    μ (traceRejections (B.stores states) id) ≤ ENNReal.ofReal spec.alpha :=
+  Savi.anytime_typeI_le_trace_direct (hB.soundTrace htr) hrules hX hnull
+
+/-- `anytime_typeI_le_trace_assigned` on the stores of a trace of a backend that meets the
+contract. -/
+theorem anytime_typeI_le_trace_assigned {μ : Measure Ω} [IsProbabilityMeasure μ]
+    {F : Filtration ℕ mΩ} (hB : B.Sound host) (htr : B.Trace host states)
+    (hrules : host.rules? spec = some rules)
+    (hdesign : spec.design = .assigned) {T : ℕ → Ω → Ticket} {A : ℕ → Ω → Arm}
+    {P Yc Yb : ℕ → Ω → ℚ}
+    (hX : Aligned (B.stores states) id spec (assignedInputs A P (observedScore A Yc Yb)))
+    (hT : TicketsAligned (B.stores states) id T) (huniform : UniformTickets μ F T Yc Yb)
+    (hTF : ∀ n, Measurable[F (n + 1)] (T n)) (hP : ∀ n, Measurable[F n] (P n))
+    (hnull : CounterfactualNull μ F spec Yc Yb) :
+    μ (traceRejections (B.stores states) id) ≤ ENNReal.ofReal spec.alpha :=
+  Savi.anytime_typeI_le_trace_assigned (hB.soundTrace htr) hrules hdesign hX hT huniform hTF hP
+    hnull
+
+/-- `expected_falseRejections_le_trace` on the stores of a trace of a backend that meets the
+contract. -/
+theorem expected_falseRejections_le_trace {μ : Measure Ω} [IsProbabilityMeasure μ]
+    (hB : B.Sound host) (htr : B.Trace host states) (specs : List StudySpec)
+    (ids : Fin specs.length → StudyId)
+    (hids : Function.Injective ids) (F : Fin specs.length → Filtration ℕ mΩ)
+    (rules : Fin specs.length → List (List Input → ℚ))
+    (hrules : ∀ i, host.rules? (specs.get i) = some (rules i))
+    (NullHolds : Fin specs.length → Prop) (X : Fin specs.length → ℕ → Ω → Input)
+    (hX : ∀ i, Aligned (B.stores states) (ids i) (specs.get i) (X i))
+    (hnull : ∀ i, NullHolds i → ∀ rule ∈ rules i, EFactorNull μ (F i)
+      (efactorSeqOf (specs.get i) (fun k ω => rule (prefixOf (X i) k ω)) (X i)))
+    {t₀ : ℕ} {ω₀ : Ω} {b : ErrorBudget} (hb : b ∈ ((B.stores states) t₀ ω₀).errorBudgets)
+    (hcharged : ∀ i, ∃ c ∈ ((B.stores states) t₀ ω₀).errorBudgetCharges,
+      c.study = ids i ∧ c.account = b.id) :
+    ∃ g : Ω → ENNReal, Measurable g ∧
+      (∀ ω, ENNReal.ofReal (traceFalseRejectionCount (B.stores states) ids NullHolds ω) ≤ g ω) ∧
+      ∫⁻ ω, g ω ∂μ ≤ ENNReal.ofReal b.bound :=
+  Savi.expected_falseRejections_le_trace (hB.soundTrace htr) specs ids hids F rules hrules NullHolds
+    X hX hnull hb hcharged
+
+end Storage.Sound
+
+end Backend
+
+/-! ### Traces of the in-memory runtime -/
+
+namespace InMemory
+
+variable {Ω : Type*} {mΩ : MeasurableSpace Ω} {Outcome : Type} {host : Host Outcome}
+  {m : Type → Type} [Monad m] [LawfulMonad m] [TicketSource m] {tr : ℕ → Ω → Store}
+  {id : StudyId} {spec : StudySpec} {rules : List (List Input → ℚ)}
+
+/-- A trace of the in-memory runtime from sound stores by runs of its operations is sound. -/
+theorem soundTrace (htr : (storage (m := m) host).Trace host tr) : SoundTrace host tr :=
+  (sound host).soundTrace htr
+
+/-- `anytime_typeI_le_trace` on a trace of the in-memory runtime. -/
+theorem anytime_typeI_le_trace {μ : Measure Ω} [IsProbabilityMeasure μ] {F : Filtration ℕ mΩ}
+    (htr : (storage (m := m) host).Trace host tr) (hrules : host.rules? spec = some rules)
+    {X : ℕ → Ω → Input}
+    (hX : Aligned tr id spec X)
+    (hnull : ∀ rule ∈ rules,
+      EFactorNull μ F (efactorSeqOf spec (fun i ω => rule (prefixOf X i ω)) X)) :
+    μ (traceRejections tr id) ≤ ENNReal.ofReal spec.alpha :=
+  Savi.anytime_typeI_le_trace (soundTrace htr) hrules hX hnull
+
+/-- `anytime_typeI_le_trace_score` on a trace of the in-memory runtime. -/
+theorem anytime_typeI_le_trace_score {μ : Measure Ω} [IsProbabilityMeasure μ]
+    {F : Filtration ℕ mΩ} (htr : (storage (m := m) host).Trace host tr)
+    (hrules : host.rules? spec = some rules)
+    (hdesign : spec.design ≠ .direct) {D : ℕ → Ω → ℚ}
+    (hX : Aligned tr id spec (scoredInputs D)) (hnull : ScoreNull μ F spec D) :
+    μ (traceRejections tr id) ≤ ENNReal.ofReal spec.alpha :=
+  Savi.anytime_typeI_le_trace_score (soundTrace htr) hrules hdesign hX hnull
+
+/-- `anytime_typeI_le_trace_paired` on a trace of the in-memory runtime. -/
+theorem anytime_typeI_le_trace_paired {μ : Measure Ω} [IsProbabilityMeasure μ]
+    {F : Filtration ℕ mΩ} (htr : (storage (m := m) host).Trace host tr)
+    (hrules : host.rules? spec = some rules)
+    (hdesign : spec.design ≠ .direct) {D : ℕ → Ω → ℚ}
+    (hX : Aligned tr id spec (pairedInputs D)) (hnull : ScoreNull μ F spec D) :
+    μ (traceRejections tr id) ≤ ENNReal.ofReal spec.alpha :=
+  Savi.anytime_typeI_le_trace_paired (soundTrace htr) hrules hdesign hX hnull
+
+/-- `anytime_typeI_le_trace_direct` on a trace of the in-memory runtime. -/
+theorem anytime_typeI_le_trace_direct {μ : Measure Ω} [IsProbabilityMeasure μ]
+    {F : Filtration ℕ mΩ} (htr : (storage (m := m) host).Trace host tr)
+    (hrules : host.rules? spec = some rules)
+    {E : ℕ → Ω → ℚ} (hX : Aligned tr id spec (directInputs E))
+    (hnull : EFactorNull μ F fun n ω => ((E n ω : ℚ) : ℝ)) :
+    μ (traceRejections tr id) ≤ ENNReal.ofReal spec.alpha :=
+  Savi.anytime_typeI_le_trace_direct (soundTrace htr) hrules hX hnull
+
+/-- `anytime_typeI_le_trace_assigned` on a trace of the in-memory runtime. -/
+theorem anytime_typeI_le_trace_assigned {μ : Measure Ω} [IsProbabilityMeasure μ]
+    {F : Filtration ℕ mΩ} (htr : (storage (m := m) host).Trace host tr)
+    (hrules : host.rules? spec = some rules)
+    (hdesign : spec.design = .assigned) {T : ℕ → Ω → Ticket} {A : ℕ → Ω → Arm}
+    {P Yc Yb : ℕ → Ω → ℚ}
+    (hX : Aligned tr id spec (assignedInputs A P (observedScore A Yc Yb)))
+    (hT : TicketsAligned tr id T) (huniform : UniformTickets μ F T Yc Yb)
+    (hTF : ∀ n, Measurable[F (n + 1)] (T n)) (hP : ∀ n, Measurable[F n] (P n))
+    (hnull : CounterfactualNull μ F spec Yc Yb) :
+    μ (traceRejections tr id) ≤ ENNReal.ofReal spec.alpha :=
+  Savi.anytime_typeI_le_trace_assigned (soundTrace htr) hrules hdesign hX hT huniform hTF hP hnull
+
+/-- `expected_falseRejections_le_trace` on a trace of the in-memory runtime. -/
+theorem expected_falseRejections_le_trace {μ : Measure Ω} [IsProbabilityMeasure μ]
+    (htr : (storage (m := m) host).Trace host tr) (specs : List StudySpec)
+    (ids : Fin specs.length → StudyId)
+    (hids : Function.Injective ids) (F : Fin specs.length → Filtration ℕ mΩ)
+    (rules : Fin specs.length → List (List Input → ℚ))
+    (hrules : ∀ i, host.rules? (specs.get i) = some (rules i))
+    (NullHolds : Fin specs.length → Prop) (X : Fin specs.length → ℕ → Ω → Input)
+    (hX : ∀ i, Aligned tr (ids i) (specs.get i) (X i))
+    (hnull : ∀ i, NullHolds i → ∀ rule ∈ rules i, EFactorNull μ (F i)
+      (efactorSeqOf (specs.get i) (fun k ω => rule (prefixOf (X i) k ω)) (X i)))
+    {t₀ : ℕ} {ω₀ : Ω} {b : ErrorBudget} (hb : b ∈ (tr t₀ ω₀).errorBudgets)
+    (hcharged : ∀ i, ∃ c ∈ (tr t₀ ω₀).errorBudgetCharges,
+      c.study = ids i ∧ c.account = b.id) :
+    ∃ g : Ω → ENNReal, Measurable g ∧
+      (∀ ω, ENNReal.ofReal (traceFalseRejectionCount tr ids NullHolds ω) ≤ g ω) ∧
+      ∫⁻ ω, g ω ∂μ ≤ ENNReal.ofReal b.bound :=
+  Savi.expected_falseRejections_le_trace (soundTrace htr) specs ids hids F rules hrules NullHolds X
+    hX
+    hnull hb hcharged
+
+end InMemory
 
 end Savi

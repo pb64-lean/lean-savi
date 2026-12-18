@@ -55,6 +55,7 @@ lean_lsp_server(
         "//apps/experiments:server_runtime",
         "//lean:savi",
         "//lean:soundness",
+        "//lean:store_soundness",
         "//lean/Savi/Core:core",
         "//lean/Savi/Runtime:runtime",
         "//lean/Savi/Spec:spec",

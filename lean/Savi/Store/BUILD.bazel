@@ -83,8 +83,10 @@ lean_pg_library(
 # The store: the codecs between the runtime's values and the schema's
 # columns with their round trips, the JSON encoding of the specification
 # with its round trip, the loader and the writer over the generated queries,
-# the PostgreSQL runtime and the run-checkable predicates evaluated on a
-# persisted store, on the loaded store and through the shipped queries.
+# the transitions of a loaded store framed onto the whole store, the
+# PostgreSQL runtime, the transactional contract under which it is a storage
+# backend and the run-checkable predicates evaluated on a persisted store,
+# on the loaded store and through the shipped queries.
 # Imports Runtime and the generated library, never Theory.
 lean_library(
     name = "store",
@@ -93,10 +95,12 @@ lean_library(
         "Check.lean",
         "Codec.lean",
         "Decimal.lean",
+        "Frame.lean",
         "Hex.lean",
         "Json.lean",
         "Load.lean",
         "Postgres.lean",
+        "Storage.lean",
         "Write.lean",
     ],
     strip_module_prefix = "lean",
@@ -110,7 +114,9 @@ lean_library(
 # Unit tests of the store layer that need no database: the codecs on exact
 # rationals and on the stripped forms PostgreSQL returns, the decimal and
 # hexadecimal text, the JSON encoding through its text form, the rows a
-# transition appends and the report of a store.
+# transition appends, the report of a store, and a model of the PostgreSQL
+# runtime that meets the transactional contract and runs the fixtures'
+# studies.
 lean_test(
     name = "store_test",
     size = "small",
@@ -244,6 +250,20 @@ lean_assurance_test(
         "Savi.Store.Json.decodeStudySpec_encodeStudySpec",
         "Savi.Store.terminalMarks_self",
         "Savi.Store.appended_self",
+        "Savi.Store.Commits.register",
+        "Savi.Store.Commits.enroll",
+        "Savi.Store.Commits.score",
+        "Savi.Store.Commits.admit",
+        "Savi.Store.Commits.evaluate",
+        "Savi.Storage.Transactional.register",
+        "Savi.Storage.Transactional.enroll",
+        "Savi.Storage.Transactional.score",
+        "Savi.Storage.Transactional.admit",
+        "Savi.Storage.Transactional.evaluate",
+        "Savi.Storage.Transactional.resume",
+        "Savi.Storage.Transactional.read",
+        "Savi.Storage.Transactional.sound",
+        "Savi.Store.Postgres.sound",
     ],
     principal_theorem_types = {
         "Savi.Store.Decimal.nat?_natDigits": "∀ (n : Nat), Savi.Store.Decimal.nat? (Pg.natDigits n) = Option.some n",
@@ -293,6 +313,20 @@ lean_assurance_test(
         "Savi.Store.Json.decodeStudySpec_encodeStudySpec": "∀ (s : Savi.StudySpec), Savi.Store.Json.decodeStudySpec (Savi.Store.Json.encodeStudySpec s) = Except.ok s",
         "Savi.Store.terminalMarks_self": "∀ (l : List Savi.Study), Savi.Store.terminalMarks l l = []",
         "Savi.Store.appended_self": "∀ (st : Savi.Store), st.appended st = { studies := [], enrollments := [], scores := [], admissions := [], exclusions := [], evaluations := [], charges := [], terminal := [] }",
+        "Savi.Store.Commits.register": "∀ {Outcome : Type} {host : Savi.Host Outcome} {st st' p p' : Savi.Store} {id : Savi.StudyId} {spec : Savi.StudySpec}, st.Commits p p' st' → st.LoadsAccount spec.budgetAccount p → Savi.Store.register host id spec p = Except.ok p' → Savi.Store.register host id spec st = Except.ok st'",
+        "Savi.Store.Commits.enroll": "∀ {Outcome : Type} {host : Savi.Host Outcome} {st st' p p' : Savi.Store} {s : Savi.Study} {unit : Savi.UnitId} {data : Savi.EnrollmentData} {ticket : Savi.Ticket} {e : Savi.Enrollment}, st.Commits p p' st' → st.Invariant → st.LoadsStudy s p → Savi.Store.enroll host s.id unit data ticket p = Except.ok (e, p') → Savi.Store.enroll host s.id unit data ticket st = Except.ok (e, st')",
+        "Savi.Store.Commits.score": "∀ {Outcome : Type} {host : Savi.Host Outcome} {st st' p p' : Savi.Store} {s : Savi.Study} {unit : Savi.UnitId} {arm : Option Savi.Arm} {value : Rat}, st.Commits p p' st' → st.LoadsStudy s p → Savi.Store.score host s.id unit arm value p = Except.ok p' → Savi.Store.score host s.id unit arm value st = Except.ok st'",
+        "Savi.Store.Commits.admit": "∀ {Outcome : Type} {host : Savi.Host Outcome} {st st' p p' : Savi.Store} {s : Savi.Study} {unit : Savi.UnitId} {r : Option String}, st.Commits p p' st' → st.Invariant → st.LoadsStudy s p → Savi.Store.admit host s.id unit p = Except.ok (r, p') → Savi.Store.admit host s.id unit st = Except.ok (r, st')",
+        "Savi.Store.Commits.evaluate": "∀ {Outcome : Type} {host : Savi.Host Outcome} {st st' p p' : Savi.Store} {s : Savi.Study} {verdicts : List Savi.Verdict} {evalId : Savi.EvaluationId} {e : Savi.Evaluation}, st.Commits p p' st' → st.Invariant → st.LoadsStudy s p → Savi.Store.evaluate host s.id verdicts evalId p = Except.ok (e, p') → Savi.Store.evaluate host s.id verdicts evalId st = Except.ok (e, st')",
+        "Savi.Storage.Transactional.register": "∀ {Outcome : Type} {m : Type → Type} {ε : Type} [Monad m] [Savi.Runtime m] {B : Savi.Storage m ε} {host : Savi.Host Outcome}, B.Transactional host → ∀ (spec : Savi.StudySpec), B.Transacts (Savi.Runtime.register spec) fun (st : Savi.Store) (id : Savi.StudyId) (p p' : Savi.Store) => st.LoadsAccount spec.budgetAccount p ∧ Savi.Store.register host id spec p = Except.ok p'",
+        "Savi.Storage.Transactional.enroll": "∀ {Outcome : Type} {m : Type → Type} {ε : Type} [Monad m] [Savi.Runtime m] {B : Savi.Storage m ε} {host : Savi.Host Outcome}, B.Transactional host → ∀ (id : Savi.StudyId) (unit : Savi.UnitId) (data : Savi.EnrollmentData), B.Transacts (Savi.Runtime.enroll id unit data) fun (st : Savi.Store) (e : Savi.Enrollment) (p p' : Savi.Store) => ∃ (s : Savi.Study), ∃ (ticket : Savi.Ticket), s.id = B.key id ∧ st.LoadsStudy s p ∧ Savi.Store.enroll host s.id unit data ticket p = Except.ok (e, p')",
+        "Savi.Storage.Transactional.score": "∀ {Outcome : Type} {m : Type → Type} {ε : Type} [Monad m] [Savi.Runtime m] {B : Savi.Storage m ε} {host : Savi.Host Outcome}, B.Transactional host → ∀ (id : Savi.StudyId) (unit : Savi.UnitId) (arm : Option Savi.Arm) (value : Rat), B.Transacts (Savi.Runtime.score id unit arm value) fun (st : Savi.Store) (x : Unit) (p p' : Savi.Store) => ∃ (s : Savi.Study), s.id = B.key id ∧ st.LoadsStudy s p ∧ Savi.Store.score host s.id unit arm value p = Except.ok p'",
+        "Savi.Storage.Transactional.admit": "∀ {Outcome : Type} {m : Type → Type} {ε : Type} [Monad m] [Savi.Runtime m] {B : Savi.Storage m ε} {host : Savi.Host Outcome}, B.Transactional host → ∀ (id : Savi.StudyId) (unit : Savi.UnitId), B.Transacts (Savi.Runtime.admit id unit) fun (st : Savi.Store) (x : Option String) (p p' : Savi.Store) => ∃ (s : Savi.Study), s.id = B.key id ∧ st.LoadsStudy s p ∧ Savi.Store.admit host s.id unit p = Except.ok (x, p')",
+        "Savi.Storage.Transactional.evaluate": "∀ {Outcome : Type} {m : Type → Type} {ε : Type} [Monad m] [Savi.Runtime m] {B : Savi.Storage m ε} {host : Savi.Host Outcome}, B.Transactional host → ∀ (id : Savi.StudyId) (verdicts : List Savi.Verdict), B.Transacts (Savi.Runtime.evaluate id verdicts) fun (st : Savi.Store) (e : Savi.Evaluation) (p p' : Savi.Store) => ∃ (s : Savi.Study), ∃ (evalId : Savi.EvaluationId), s.id = B.key id ∧ st.LoadsStudy s p ∧ Savi.Store.evaluate host s.id (Savi.Store.sortVerdicts verdicts) evalId p = Except.ok (e, p')",
+        "Savi.Storage.Transactional.resume": "∀ {Outcome : Type} {m : Type → Type} {ε : Type} [Monad m] [Savi.Runtime m] {B : Savi.Storage m ε} {host : Savi.Host Outcome}, B.Transactional host → ∀ (id : Savi.StudyId), B.Reads (Savi.Runtime.resume id)",
+        "Savi.Storage.Transactional.read": "∀ {Outcome : Type} {m : Type → Type} {ε : Type} [Monad m] [Savi.Runtime m] {B : Savi.Storage m ε} {host : Savi.Host Outcome}, B.Transactional host → ∀ (id : Savi.StudyId), B.Reads (Savi.Runtime.read id)",
+        "Savi.Storage.Transactional.sound": "∀ {Outcome : Type} {m : Type → Type} {ε : Type} [Monad m] [Savi.Runtime m] {B : Savi.Storage m ε} {host : Savi.Host Outcome}, B.Transactional host → B.Sound host",
+        "Savi.Store.Postgres.sound": "∀ {Outcome : Type} {B : Savi.Storage (Savi.Store.Postgres Outcome) Savi.Store.Error} {env : Savi.Store.Env Outcome}, Savi.Store.Postgres.Faithful B env → B.Sound env.host",
     },
     allowed_axioms = [
         "propext",
