@@ -104,6 +104,8 @@ lean_assurance_test(
         "Savi.Protocol.release_effect",
         "Savi.Protocol.run_step",
         "Savi.Protocol.settle_effect",
+        "Savi.Protocol.run_call",
+        "Savi.Protocol.run_request_ticket",
     ],
     principal_theorem_types = {
         "Savi.Protocol.Authority.noBaselineExclusions": "∀ {Outcome : Type} (self : Savi.Protocol.Authority Outcome) (r : Rat), self.host.valuation.excludeByBaseline r = Option.none",
@@ -178,6 +180,8 @@ lean_assurance_test(
         "Savi.Protocol.release_effect": "∀ {O : Type} {A : Savi.Protocol.Authority O} {m : Type → Type} {ε : Type} {B : Savi.Storage m ε} {p q : Savi.Protocol.ProtocolState O B} {r : Savi.Protocol.Reply} [Monad m] [Savi.Runtime m], p.Invariant A → ∀ {u : Savi.UnitId}, Savi.Protocol.ProtocolStep A p (Savi.Protocol.Move.trusted (Savi.Protocol.TrustedMove.release u)) r q → q.Invariant A ∧ Savi.Protocol.Extends p.journal q.journal ∧ q.backend = p.backend ∧ u ∈ q.journal.released ∧ r = Savi.Protocol.Reply.done",
         "Savi.Protocol.run_step": "∀ {O σ : Type} [Savi.TicketSource (StateM σ)] {A : Savi.Protocol.Authority O} {p q : Savi.Protocol.CertifiedState A σ} {move : Savi.Protocol.Move O} {r : Savi.Protocol.Reply} {seed : σ}, (StateT.run (p.run move) seed).fst = Except.ok (r, q) → Savi.Protocol.ProtocolStep A p.state move r q.state",
         "Savi.Protocol.settle_effect": "∀ {O : Type} {A : Savi.Protocol.Authority O} {m : Type → Type} {ε : Type} {B : Savi.Storage m ε} {p q : Savi.Protocol.ProtocolState O B} {r : Savi.Protocol.Reply} {id : Savi.StudyId} [Monad m] [Savi.Runtime m], B.Sound A.host → p.Invariant A → ∀ {s : Savi.Study}, p.store.study id = Option.some s → Savi.Protocol.ProtocolStep A p (Savi.Protocol.Move.trusted (Savi.Protocol.TrustedMove.settlePrefix id)) r q → q.Invariant A ∧ Savi.Protocol.Fixed p.store q.store ∧ q.journal = p.journal ∧ Savi.Protocol.Settled q.store s ∧ r = Savi.Protocol.Reply.done",
+        "Savi.Protocol.run_call": "∀ {O σ : Type} [Savi.TicketSource (StateM σ)] {A : Savi.Protocol.Authority O} {p : Savi.Protocol.CertifiedState A σ} {move : Savi.Protocol.Move O} {α : Type} {op : Savi.InMemory O (StateM σ) α} {finish : α → Savi.Store → Savi.Protocol.Reply × Savi.Protocol.Journal O} {seed next : σ} {x : α} {st : Savi.Store}, Savi.Protocol.plan A p.state move = Savi.Protocol.Plan.call op finish → StateT.run (op.run A.host p.state.backend) seed = (Except.ok (x, st), next) → ∃ (q : Savi.Protocol.CertifiedState A σ), StateT.run (p.run move) seed = (Except.ok ((finish x st).1, q), next) ∧ q.state = { backend := st, journal := (finish x st).2 }",
+        "Savi.Protocol.run_request_ticket": "∀ {O σ : Type} [Savi.TicketSource (StateM σ)] {A : Savi.Protocol.Authority O} {p q : Savi.Protocol.CertifiedState A σ} {i : Savi.StudyId} {u : Savi.UnitId} {idx : Nat} {data : Savi.EnrollmentData} {e : Savi.Enrollment} {seed : σ}, (StateT.run (p.run (Savi.Protocol.Move.actor (Savi.Protocol.ActorMove.requestEnrollment i u idx data))) seed).1 = Except.ok (Savi.Protocol.Reply.enrolled e, q) → e.ticket = (StateT.run (Savi.TicketSource.draw : StateM σ Savi.Ticket) seed).1",
     },
     allowed_axioms = [
         "propext",

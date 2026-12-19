@@ -117,3 +117,14 @@ lean_test(
     ],
 )
 
+# Kernel-checked probabilistic witnesses and an executed adversarial history.
+lean_test(
+    name = "protocol_soundness_test",
+    size = "small",
+    srcs = ["ProtocolSoundnessTest.lean"],
+    strip_module_prefix = "lean",
+    deps = [
+        "//lean:protocol_soundness",
+        "@mathlib//:Mathlib",
+    ],
+)

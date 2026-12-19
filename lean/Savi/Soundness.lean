@@ -375,9 +375,10 @@ noncomputable def traceFalseRejectionCount {n : ℕ} (tr : ℕ → Ω → Store)
     (NullHolds : Fin n → Prop) (ω : Ω) : ℝ :=
   ∑ i, ({_ω | NullHolds i} ∩ traceRejections tr (ids i)).indicator 1 ω
 
-private theorem sum_alpha_le_bound {st : Store} (hst : st.Invariant) {b : ErrorBudget}
-    (hb : b ∈ st.errorBudgets) {n : ℕ} {ids : Fin n → StudyId} (hids : Function.Injective ids)
-    {alpha : Fin n → ℚ} (hcharged : ∀ i, ∃ c ∈ st.errorBudgetCharges,
+/-- Distinct studies charged to one account have total registered level within its bound. -/
+theorem sum_alpha_le_bound {st : Store} (hst : st.Invariant) {b : ErrorBudget}
+    (hb : b ∈ st.errorBudgets) {ι : Type*} [Fintype ι] {ids : ι → StudyId} (hids : Function.Injective ids)
+    {alpha : ι → ℚ} (hcharged : ∀ i, ∃ c ∈ st.errorBudgetCharges,
       c.study = ids i ∧ c.account = b.id ∧ c.alpha = alpha i) :
     ∑ i, alpha i ≤ b.bound := by
   classical

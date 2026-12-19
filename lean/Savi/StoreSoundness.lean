@@ -1,4 +1,5 @@
 import Savi.Soundness
+import Savi.ProtocolSoundness
 import Savi.Store
 
 /-!
@@ -148,5 +149,117 @@ theorem expected_falseRejections_le_trace {μ : Measure Ω} [IsProbabilityMeasur
       ∫⁻ ω, g ω ∂μ ≤ ENNReal.ofReal b.bound :=
   (sound h).expected_falseRejections_le_trace htr specs ids hids F rules hrules NullHolds X hX
     hnull hb hcharged
+
+end Savi.Store.Postgres
+
+namespace Savi.Store.Postgres
+
+open Savi.Protocol
+
+variable {Ω : Type*} {mΩ : MeasurableSpace Ω} {μ : Measure Ω} [IsProbabilityMeasure μ]
+  {F : Filtration ℕ mΩ} {O : Type} {A : Authority O} {id : Ω → StudyId} {spec : StudySpec}
+  {N : Nature Ω O} {rules : List (List Input → ℚ)}
+  {j : Registration O mΩ} {ι : Type*} [Countable ι] {jobs : ι → Registration O mΩ}
+  {b : ErrorBudget}
+
+variable {J : ℕ → Ω → Option ℕ} {U : ℕ → Ω → Ticket}
+  {B : Storage (Postgres O) Error} {env : Env O}
+  {states : ℕ → Ω → ProtocolState O B}
+
+private theorem certifiedSound (faithful : Faithful B env) (host : env.host = A.host) :
+    B.Sound A.host := host ▸ sound faithful
+
+/-- Componentwise anytime control for a faithful PostgreSQL backend. -/
+theorem certified_anytime_typeI_le (faithful : Faithful B env)
+    (host : env.host = A.host) (h : ProtocolTrace A B states)
+    (reg : RegisteredAs states id spec) (src : SourceModel states id N)
+    (hr : A.host.rules? spec = some rules)
+    (null : ∀ rule ∈ rules, EFactorNull μ F (efactorSeqOf spec
+      (fun n ω => rule (prefixOf (committedInputs A states id spec N) n ω))
+      (committedInputs A states id spec N))) :
+    μ (protocolRejections A states id) ≤ ENNReal.ofReal spec.alpha :=
+  Protocol.certified_anytime_typeI_le (certifiedSound faithful host) h
+    reg src hr null
+
+/-- Scored anytime control for a faithful PostgreSQL backend. -/
+theorem certified_anytime_typeI_le_score (faithful : Faithful B env)
+    (host : env.host = A.host) (h : ProtocolTrace A B states)
+    (reg : RegisteredAs states id spec) (src : SourceModel states id N)
+    (hr : A.host.rules? spec = some rules) (hd : spec.design = .scored)
+    (null : ScoreNull μ F spec (Protocol.score A states id spec N none)) :
+    μ (protocolRejections A states id) ≤ ENNReal.ofReal spec.alpha :=
+  Protocol.certified_anytime_typeI_le_score (certifiedSound faithful host) h
+    reg src hr hd null
+
+/-- Paired anytime control for a faithful PostgreSQL backend. -/
+theorem certified_anytime_typeI_le_paired (faithful : Faithful B env)
+    (host : env.host = A.host) (h : ProtocolTrace A B states)
+    (reg : RegisteredAs states id spec) (src : SourceModel states id N)
+    (hr : A.host.rules? spec = some rules) (hd : spec.design = .paired)
+    (null : ScoreNull μ F spec (difference A states id spec N)) :
+    μ (protocolRejections A states id) ≤ ENNReal.ofReal spec.alpha :=
+  Protocol.certified_anytime_typeI_le_paired (certifiedSound faithful host) h
+    reg src hr hd null
+
+/-- Direct e-factor control for a faithful PostgreSQL backend. -/
+theorem certified_anytime_typeI_le_direct (faithful : Faithful B env)
+    (host : env.host = A.host) (h : ProtocolTrace A B states)
+    (reg : RegisteredAs states id spec) (src : SourceModel states id N)
+    (hr : A.host.rules? spec = some rules) (hd : spec.design = .direct)
+    (null : EFactorNull μ F fun n ω => (A.host.valuation.value (outcome states id N n ω none) : ℝ)) :
+    μ (protocolRejections A states id) ≤ ENNReal.ofReal spec.alpha :=
+  Protocol.certified_anytime_typeI_le_direct (certifiedSound faithful host) h
+    reg src hr hd null
+
+/-- Randomized assignment control for a faithful PostgreSQL backend. -/
+theorem certified_anytime_typeI_le_assigned (faithful : Faithful B env)
+    (host : env.host = A.host) (h : ProtocolTrace A B states)
+    (reg : RegisteredAs states id spec) (src : SUTVA states id N)
+    (hr : A.host.rules? spec = some rules) (hd : spec.design = .assigned)
+    (tape : FromTape states id J U)
+    (rand : Randomization μ F A states id spec N J U)
+    (null : AssignedNull μ F A states id spec N) :
+    μ (protocolRejections A states id) ≤ ENNReal.ofReal spec.alpha :=
+  Protocol.certified_anytime_typeI_le_assigned (certifiedSound faithful host) h
+    reg src hr hd tape rand null
+
+/-- Sharp-null assignment control for a faithful PostgreSQL backend. -/
+theorem certified_anytime_typeI_le_assigned_sharp (faithful : Faithful B env)
+    (host : env.host = A.host) (h : ProtocolTrace A B states)
+    (reg : RegisteredAs states id spec) (src : SUTVA states id N)
+    (hr : A.host.rules? spec = some rules) (hd : spec.design = .assigned)
+    (tape : FromTape states id J U)
+    (rand : Randomization μ F A states id spec N J U)
+    (null : SharpNull F A states id spec N) :
+    μ (protocolRejections A states id) ≤ ENNReal.ofReal spec.alpha :=
+  Protocol.certified_anytime_typeI_le_assigned_sharp (certifiedSound faithful host) h
+    reg src hr hd tape rand null
+
+/-- Conditional control at registration for a faithful PostgreSQL backend. -/
+theorem certified_anytime_typeI_le_cond (faithful : Faithful B env)
+    (host : env.host = A.host) (h : ProtocolTrace A B states)
+    (null : j.Null A states μ) :
+    μ (j.truth ∩ j.rejections A states) ≤
+      ∫⁻ ω in j.truth, ENNReal.ofReal (j.level ω) ∂μ :=
+  Protocol.certified_anytime_typeI_le_cond (certifiedSound faithful host) h
+    null
+
+/-- Expected false rejection bound for a faithful PostgreSQL backend. -/
+theorem certified_expected_falseRejections_le (faithful : Faithful B env)
+    (host : env.host = A.host) (h : ProtocolTrace A B states)
+    (book : Portfolio states jobs b) (null : ∀ i, (jobs i).Null A states μ)
+    (meas : ∀ i, MeasurableSet ((jobs i).rejections A states)) :
+    ∫⁻ ω, ∑' i, ((jobs i).truth ∩ (jobs i).rejections A states).indicator
+      (1 : Ω → ENNReal) ω ∂μ ≤ ENNReal.ofReal b.bound :=
+  Protocol.certified_expected_falseRejections_le (certifiedSound faithful host) h
+    book null meas
+
+/-- Familywise error control for a faithful PostgreSQL backend. -/
+theorem certified_familywise_error_le (faithful : Faithful B env)
+    (host : env.host = A.host) (h : ProtocolTrace A B states)
+    (book : Portfolio states jobs b) (null : ∀ i, (jobs i).Null A states μ) :
+    μ (⋃ i, (jobs i).truth ∩ (jobs i).rejections A states) ≤ ENNReal.ofReal b.bound :=
+  Protocol.certified_familywise_error_le (certifiedSound faithful host) h
+    book null
 
 end Savi.Store.Postgres

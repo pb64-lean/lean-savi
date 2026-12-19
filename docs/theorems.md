@@ -1,6 +1,6 @@
 # Theorem inventory
 
-The library exports 680 public theorems, including the proof fields of
+The library exports 759 public theorems, including the proof fields of
 structures. Each appears in the exact-mode assurance check of its package
 and the facade axiom check. The six layers also have separate axiom checks.
 The experiments application checks ten additional theorems. A proof may use `propext`,
@@ -308,6 +308,43 @@ for the limits of these statements.
 | `Savi.InMemory.anytime_typeI_le_trace`, `Savi.InMemory.anytime_typeI_le_trace_score`, `Savi.InMemory.anytime_typeI_le_trace_paired`, `Savi.InMemory.anytime_typeI_le_trace_direct`, `Savi.InMemory.anytime_typeI_le_trace_assigned` | The corresponding anytime bounds hold on in-memory traces. |
 | `Savi.Store.Postgres.anytime_typeI_le_trace`, `Savi.Store.Postgres.anytime_typeI_le_trace_score`, `Savi.Store.Postgres.anytime_typeI_le_trace_paired`, `Savi.Store.Postgres.anytime_typeI_le_trace_direct`, `Savi.Store.Postgres.anytime_typeI_le_trace_assigned` | The corresponding anytime bounds hold on PostgreSQL traces under `Postgres.Faithful`. |
 | `Savi.Storage.Sound.expected_falseRejections_le_trace`, `Savi.InMemory.expected_falseRejections_le_trace`, `Savi.Store.Postgres.expected_falseRejections_le_trace` | The fixed-family trace budget bound holds for sound backends, in memory and under `Postgres.Faithful` for PostgreSQL. |
+
+## Certified interaction and inference
+
+The bounds in [ProtocolSoundness](../lean/Savi/ProtocolSoundness.lean) apply to
+certified traces on a sound backend. The selected ID may depend on the path.
+Every in-memory strategy generates a certified trace with a matching draw log.
+Its statistical bounds require the stated source, entropy and scientific
+hypotheses on that execution. The [PostgreSQL versions](../lean/Savi/StoreSoundness.lean)
+require a faithful backend with the authority’s host.
+
+| Theorem | Statement |
+| --- | --- |
+| `Savi.Protocol.Environment.valid`, `Savi.Protocol.run_request_ticket`, `Savi.Protocol.execTrace_protocolTrace`, `Savi.Protocol.execTrace_fromTape` | The initial budget list passes validation. Every successful enrollment uses the first draw of its call. Every strategy generates a certified trace, and the cursor before each eligible commitment identifies its ticket. |
+| `Savi.Protocol.execTrace_commitment` | Each new commitment comes from a scheduled enrollment request for the same study and carries the raw ticket at the pre-call cursor. |
+| `Savi.Protocol.run_call`, `Savi.Protocol.runStrategy_actor_call` | A successful backend call determines the certified reply, state and seed. A scheduled actor call records that reply in the transcript and retains the new cursor. |
+| `Savi.Protocol.ProtocolTrace.facts`, `Savi.Protocol.ProtocolTrace.soundTrace`, `Savi.Protocol.ProtocolTrace.registeredAs` | Every state has the authority’s invariant. Its store satisfies runtime soundness. A registration seen on each path fixes the specification wherever that study occurs. |
+| `Savi.Protocol.runStrategy_receipt_mem_protocolRejections` | Every successful status receipt in the actor’s history witnesses membership in the rejection event for the ID on that path. |
+| `Savi.Protocol.ProtocolTrace.protocolRejections_subset` | Every stored or receipted rejection belongs to the stored trace event at the literal requested ID. |
+| `Savi.Protocol.FreshDraws.supply`, `Savi.Protocol.FreshDraws.missing`, `Savi.Protocol.FreshDraws.scores`, `Savi.Protocol.thinning_uniformTickets` | Given the uniform raw and padding laws, independence, localized pre-draw information, predictable missingness and ambient score information, the completed tickets are uniform and independent of the committed past and both potential scores. |
+| `Savi.Protocol.SourceModel.release`, `Savi.Protocol.SourceModel.delivery`, `Savi.Protocol.SourceModel.no_enrollment` | Exposure requires a recorded release. Each delivered value is exposed and agrees with Nature. Exposure precludes all later enrollment of this unit in every study sharing the journal. |
+| `Savi.Protocol.SUTVA.release`, `Savi.Protocol.SUTVA.delivered`, `Savi.Protocol.SUTVA.stable`, `Savi.Protocol.SUTVA.sourceModel` | Under prior release, consistency at the actual joint assignment and stability under changes in other studies’ assignments, deliveries agree with the reference potential outcomes. |
+| `Savi.Protocol.ProtocolTrace.aligned`, `Savi.Protocol.ProtocolTrace.ticketsAligned` | For the selected ID and a consistent source, each input list is a prefix of Nature’s committed inputs. The raw draw log identifies the completed tickets at all roster positions and at each admission. |
+| `Savi.Protocol.Registration.Setup.indexed`, `Savi.Protocol.Registration.Setup.active`, `Savi.Protocol.Registration.Setup.initial`, `Savi.Protocol.Registration.Setup.event`, `Savi.Protocol.Registration.Setup.predictable`, `Savi.Protocol.Registration.Setup.fixed` | The slot indexes a registration when active. Truth implies activity. Registration information lies in the initial filtration, reveals truth and level, and the specification is fixed on truth. |
+| `Savi.Protocol.Registration.Null.of_rules`, `Savi.Protocol.Registration.Null.of_score`, `Savi.Protocol.Registration.Null.of_paired`, `Savi.Protocol.Registration.Null.of_direct` | For a slot with this setup and consistent source, the component, score, paired difference or direct e-factor null yields the registration null, including conditional drift. |
+| `Savi.Protocol.Registration.Null.of_assigned`, `Savi.Protocol.Registration.Null.of_assigned_sharp` | For an assigned slot, the tape log, randomization and SUTVA give the registration null under the counterfactual or sharp null. |
+| `Savi.Protocol.Registration.Null.indexed`, `Savi.Protocol.Registration.Null.active`, `Savi.Protocol.Registration.Null.initial`, `Savi.Protocol.Registration.Null.event`, `Savi.Protocol.Registration.Null.predictable` | Each active slot identifies a stored registration. Its true-null event implies activity. The registration information lies in the initial filtration and makes the event and spent level measurable. |
+| `Savi.Protocol.Registration.Null.source`, `Savi.Protocol.Registration.Null.nonneg`, `Savi.Protocol.Registration.Null.adapted`, `Savi.Protocol.Registration.Null.integrable`, `Savi.Protocol.Registration.Null.drift` | Deliveries on the true-null event are consistent with Nature. The normalized selected mixture is nonnegative, strongly adapted and integrable with nonpositive conditional drift. |
+| `Savi.Protocol.Portfolio.account`, `Savi.Protocol.Portfolio.distinct`, `Savi.Protocol.Portfolio.belongs`, `Savi.sum_alpha_le_bound`, `Savi.Protocol.ProtocolTrace.spent_le` | The portfolio names an initial account and distinct active studies on it. Distinct charges in one invariant store respect its bound. Taking the supremum over finite subfamilies bounds total pathwise spending across all registration times. |
+| `Savi.Protocol.certified_anytime_typeI_le`, `Savi.InMemory.certified_anytime_typeI_le`, `Savi.Store.Postgres.certified_anytime_typeI_le` | Under the component e-factor nulls, the study’s alpha bounds the outer measure of ever storing or returning a certified rejection. |
+| `Savi.Protocol.certified_anytime_typeI_le_score`, `Savi.InMemory.certified_anytime_typeI_le_score`, `Savi.Store.Postgres.certified_anytime_typeI_le_score` | The scored bound uses the conditional null on clipped authoritative valuations. |
+| `Savi.Protocol.certified_anytime_typeI_le_paired`, `Savi.InMemory.certified_anytime_typeI_le_paired`, `Savi.Store.Postgres.certified_anytime_typeI_le_paired` | The paired bound uses the clipped difference of separately clipped arm valuations. |
+| `Savi.Protocol.certified_anytime_typeI_le_direct`, `Savi.InMemory.certified_anytime_typeI_le_direct`, `Savi.Store.Postgres.certified_anytime_typeI_le_direct` | The direct bound uses the e-factor null on raw authoritative valuations. |
+| `Savi.Protocol.certified_anytime_typeI_le_assigned`, `Savi.InMemory.certified_anytime_typeI_le_assigned`, `Savi.Store.Postgres.certified_anytime_typeI_le_assigned` | The assigned bound follows from conditional non-interference, predictable propensities, fresh draws and the counterfactual null on potential scores. |
+| `Savi.Protocol.certified_anytime_typeI_le_assigned_sharp`, `Savi.InMemory.certified_anytime_typeI_le_assigned_sharp`, `Savi.Store.Postgres.certified_anytime_typeI_le_assigned_sharp` | With a nonnegative margin, equal clipped potential scores and their measurability suffice for the counterfactual null in the assigned bound. |
+| `Savi.Protocol.certified_anytime_typeI_le_cond`, `Savi.InMemory.certified_anytime_typeI_le_cond`, `Savi.Store.Postgres.certified_anytime_typeI_le_cond` | The outer measure of rejection on the registration-measurable true-null event is at most the integral of the adaptive level over that event. |
+| `Savi.Protocol.certified_expected_falseRejections_le`, `Savi.InMemory.certified_expected_falseRejections_le`, `Savi.Store.Postgres.certified_expected_falseRejections_le` | For a countable portfolio with measurable rejection events, the expected number of distinct certified false rejections is at most the stored account bound. |
+| `Savi.Protocol.certified_familywise_error_le`, `Savi.InMemory.certified_familywise_error_le`, `Savi.Store.Postgres.certified_familywise_error_le` | For a countable portfolio, the account bounds the outer measure of at least one certified false rejection, even for nonmeasurable rejection events. |
 
 ## Experiments application
 

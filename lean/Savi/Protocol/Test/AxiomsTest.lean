@@ -76,6 +76,8 @@ axiom_check "Savi.Protocol" theorems [
   Savi.Protocol.readyPrefix_longestPrefix,
   Savi.Protocol.readyPrefix_ordered,
   Savi.Protocol.release_effect,
+  Savi.Protocol.run_call,
+  Savi.Protocol.run_request_ticket,
   Savi.Protocol.run_step,
   Savi.Protocol.settle_effect
 ]

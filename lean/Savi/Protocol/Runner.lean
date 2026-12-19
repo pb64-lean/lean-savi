@@ -148,4 +148,57 @@ theorem run_step {A : Authority O} {p q : CertifiedState A σ} {move : Move O} {
     cases ok
     exact unchecked_step (seed := seed) (congrArg Prod.fst h)
 
+/-- When dispatch selects a backend call and that call succeeds, the certified
+runner returns its post-store, the planned reply and journal, and the advanced seed. -/
+theorem run_call {A : Authority O} {p : CertifiedState A σ} {move : Move O}
+    {α : Type} {op : InMemory O (StateM σ) α} {finish : α → Store → Reply × Journal O}
+    {seed next : σ} {x : α} {st : Store}
+    (dispatch : plan A p.state move = .call op finish)
+    (ok : (op.run A.host p.state.backend).run seed = (.ok (x, st), next)) :
+    ∃ q, (p.run move).run seed = (.ok ((finish x st).1, q), next) ∧
+      q.state = ⟨st, (finish x st).2⟩ := by
+  have h : (uncheckedRun A p.state move).run seed =
+      (.ok ((finish x st).1, ⟨st, (finish x st).2⟩), next) := by
+    rw [uncheckedRun, dispatch]
+    simp only [execute, StateT.run_bind, ok]
+    rfl
+  simp only [CertifiedState.run, StateT.run]
+  split <;> rename_i eq <;> rw [show uncheckedRun A p.state move seed = _ from h] at eq
+  · cases eq
+  · cases eq
+    exact ⟨_, rfl, rfl⟩
+
+/-- A successful enrollment consumes the first ticket of this call, even when
+selection or an enrollment exclusion keeps the unit out of the eligible roster. -/
+theorem run_request_ticket {A : Authority O} {p q : CertifiedState A σ}
+    {i : StudyId} {u : UnitId} {idx : Nat} {data : EnrollmentData} {e : Enrollment} {seed : σ}
+    (ok : ((p.run (.actor (.requestEnrollment i u idx data))).run seed).1 =
+      .ok (.enrolled e, q)) :
+    e.ticket = ((TicketSource.draw : StateM σ Ticket).run seed).1 := by
+  simp only [CertifiedState.run, StateT.run] at ok
+  split at ok
+  · contradiction
+  · rename_i reply state next h
+    cases ok
+    change (uncheckedRun A p.state (.actor (.requestEnrollment i u idx data))).run seed = _ at h
+    simp only [uncheckedRun, plan, actorPlan] at h
+    split at h <;> try cases h
+    split at h <;> try cases h
+    simp only [execute, StateT.run_bind] at h
+    generalize hop : ((Runtime.enroll i u data : InMemory O (StateM σ) _).run
+      A.host p.state.backend).run seed = pair at h
+    rcases pair with ⟨err | ⟨x, st⟩, seed'⟩
+    · cases h
+    · cases h
+      have raw : p.state.store.enroll A.host i u data
+          ((TicketSource.draw : StateM σ Ticket).run seed).1 = .ok (e, st) := by
+        have eq : ((Runtime.enroll i u data : InMemory O (StateM σ) _).run
+            A.host p.state.backend).run seed =
+            ((InMemory.transition (m := StateM σ) (fun host s => s.enroll host i u data
+              ((TicketSource.draw : StateM σ Ticket).run seed).1)).run A.host p.state.store).run
+              ((TicketSource.draw : StateM σ Ticket).run seed).2 := rfl
+        rw [eq, InMemory.run_transition (m := StateM σ)] at hop
+        exact congrArg Prod.fst hop
+      exact Store.enroll_ticket raw
+
 end Savi.Protocol

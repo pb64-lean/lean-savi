@@ -430,7 +430,7 @@
     "@@rules_lean+//lean:extensions.bzl%lean": {
       "general": {
         "bzlTransitiveDigest": "X9A0Sbn1+GgVn1mRPTRPyveUD8rOdi8BqF4SlslOIGc=",
-        "usagesDigest": "v7TtvDqVKjL6ATKyOSBne6WJwfF//HsJM7VhsAIULdM=",
+        "usagesDigest": "v3ITBUnipT9QOncTDsqAkjmlOIAk0av3ol4OXPfjoE0=",
         "recordedFileInputs": {},
         "recordedDirentsInputs": {},
         "envVariables": {},
@@ -458,6 +458,7 @@
               "lean": "@@rules_lean++lean+lean4_toolchain//:bin/lean",
               "lake": "@@rules_lean++lean+lean4_toolchain//:bin/lake",
               "module_roots": [
+                "Mathlib.Probability.Independence.InfinitePi",
                 "Mathlib.Probability.Martingale.OptionalStopping",
                 "Mathlib.Probability.Moments.SubGaussian"
               ],

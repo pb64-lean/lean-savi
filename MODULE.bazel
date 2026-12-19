@@ -59,18 +59,20 @@ archive_override(
 
 # Mathlib, materialized from its official prebuilt cache at the single commit
 # pinned in lake-manifest.json. The committed lean-toolchain matches that
-# commit byte for byte, and only the module roots the theory imports are
-# fetched. The tag is not a dev dependency: the theory targets import Mathlib.
+# commit byte for byte, and consumers fetch just the roots used by Theory.
+# The tag is not a dev dependency: the theory targets import Mathlib.
 lean = use_extension("@rules_lean//lean:extensions.bzl", "lean")
+THEORY_ROOTS = [
+    "Mathlib.Probability.Martingale.OptionalStopping",
+    "Mathlib.Probability.Moments.SubGaussian",
+]
+
 lean.mathlib(
     name = "mathlib",
     allow_source_fallback = False,
     lean_toolchain = "//:lean-toolchain",
     manifest = "//:lake-manifest.json",
-    module_roots = [
-        "Mathlib.Probability.Martingale.OptionalStopping",
-        "Mathlib.Probability.Moments.SubGaussian",
-    ],
+    module_roots = THEORY_ROOTS,
 )
 use_repo(lean, "mathlib")
 
@@ -97,3 +99,14 @@ lean_dev.nix_toolchain(
 )
 use_repo(lean_dev, "lean4_toolchain")
 register_toolchains("@lean4_toolchain//:all", dev_dependency = True)
+
+# rules_lean uses the last root registration of a given name. Extend the
+# same cache only for local builds so the infinite-tape test can import
+# InfinitePi without adding its dependencies to downstream builds.
+lean_dev.mathlib(
+    name = "mathlib",
+    allow_source_fallback = False,
+    lean_toolchain = "//:lean-toolchain",
+    manifest = "//:lake-manifest.json",
+    module_roots = ["Mathlib.Probability.Independence.InfinitePi"] + THEORY_ROOTS,
+)

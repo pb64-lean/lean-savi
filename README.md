@@ -80,8 +80,15 @@ input prefix digests, and charged account. The evaluation’s components replay
 under the authority’s resolved stake rules.
 
 Run `bazel test //lean/Savi/Protocol:protocol_test` for [executable examples](lean/Savi/Protocol/Test/ProtocolTest.lean)
-of all four designs. The [protocol assumptions](docs/deviations.md#certified-protocol)
-explain the source boundary and the limits of the deterministic guarantees.
+of all four designs. For anytime inference, import `Savi.ProtocolSoundness`.
+Give `Protocol.execTrace` a trusted environment and any strategy from public
+transcripts to optional requests. Every strategy generates a certified trace,
+even if it passes indefinitely. Select the study by a function `Ω → StudyId`
+so each path can follow the UUID actually returned by registration.
+The in-memory bounds cover stored decisions and returned rejection receipts
+when the executed trace meets the [source, entropy and scientific assumptions](docs/deviations.md#certified-inference).
+Run `bazel test //lean/Test:protocol_soundness_test` for the
+[executed history and probability witnesses](lean/Test/ProtocolSoundnessTest.lean).
 
 ### Use from another Bazel module
 
@@ -128,6 +135,8 @@ test --test_output=errors
 Generate the consumer lockfile once with `bazel mod graph --lockfile_mode=update`.
 In a Lean target's `deps`, choose `@lean-savi//:core`, `@lean-savi//:spec`,
 `@lean-savi//:theory`, `@lean-savi//:runtime` or `@lean-savi//:protocol` for the corresponding layer.
+Use `@lean-savi//:protocol_soundness` for the certified probability bounds
+without the database client.
 `@lean-savi//:store` and the full facade `@lean-savi//:savi` also use Nix to
 provision PostgreSQL during schema and query generation.
 
@@ -183,6 +192,7 @@ in the committed manifest. [Verification script](tools/check.sh) ·
 | `lean/Savi/Protocol/` | `Savi.Protocol` | Prospective enrollment, authoritative scoring, ordered settlement and funded receipts |
 | `lean/Savi/Store/` | `Savi.Store` | PostgreSQL runtime, codecs and persisted checks |
 | `lean/Savi/Soundness.lean` | `Savi.Soundness` | Rejections and error bounds on runtime traces |
+| `lean/Savi/ProtocolSoundness.lean` | `Savi.ProtocolSoundness` | Executable strategies, predictable ticket selection and certified error bounds |
 | `lean/Savi/StoreSoundness.lean` | `Savi.StoreSoundness` | PostgreSQL trace guarantees under `Postgres.Faithful` |
 | `lean/Savi.lean` | `Savi` | Public facade importing all six layers |
 | `sql/migrations/`, `sql/queries/` | — | Ordered schema migrations and checked queries |
@@ -192,7 +202,8 @@ in the committed manifest. [Verification script](tools/check.sh) ·
 | `integration/downstream/` | — | Standalone Bazel consumer of the public layers and facade |
 
 Core uses only the Lean toolchain. Spec depends on Core. Theory and Runtime
-each depend on Spec. Protocol and Store independently extend Runtime. For
+each depend on Spec. Protocol and Store independently extend Runtime.
+ProtocolSoundness joins Protocol with Soundness without a database dependency. For
 editing across the full tree, `bazel run //:lean_lsp` starts the Lean language
 server with this dependency graph, including the generated database modules.
 
@@ -251,6 +262,45 @@ even when the verdict event is nonmeasurable. [Assurance contract](lean/BUILD.ba
 | `Storage.Sound.evaluate_rejectNull_of_registered`, `Storage.Sound.resume_rejectNull_of_registered`, `Storage.Sound.read_rejectNull_of_registered` | If the supplied ID is registered when the call starts, the rejection belongs to that ID’s own trace event. The same holds for PostgreSQL under `Store.Postgres.Faithful`. |
 | `anytime_typeI_le_trace`, `expected_falseRejections_le_trace` | On a sound trace with aligned inputs and the per-rule nulls, the study’s alpha bounds the outer measure of ever storing a rejection. For a fixed finite family of distinct studies charged to one account in a trace state, a measurable function dominates false rejections and has integral at most the account bound. |
 | `Store.sortVerdicts_idempotent`, `Store.evaluationOfRows_evaluationParams` | Sorting verdicts by condition name twice gives the same order. Under the invariant and stored verdict order, decoding the columns of successful evaluation and component parameters recovers the evaluation, including a repeated veto. |
+
+### Certified inference
+
+For every actor strategy, `execTrace_protocolTrace` and `execTrace_fromTape`
+certify execution and identify its draws unconditionally. Each statistical
+bound applies when the executed trace satisfies its stated hypotheses.
+There is no further restriction on actor behavior. The general versions
+require a sound backend. The PostgreSQL versions use `Store.Postgres.Faithful`
+with the same host. Portfolio bounds allow dependence between studies.
+
+| Theorem | Guarantee |
+| --- | --- |
+| `Protocol.Environment.valid`, `Protocol.run_request_ticket`, `Protocol.execTrace_protocolTrace`, `Protocol.execTrace_fromTape` | Every strategy runs from validated budgets. The runner identifies each eligible enrollment’s raw draw, counting entropy consumed on refusal. |
+| `Protocol.execTrace_commitment` | Each new commitment comes from a scheduled enrollment request for the same study and carries the raw ticket at the pre-call cursor. |
+| `Protocol.run_call`, `Protocol.runStrategy_actor_call` | A successful backend call determines the certified reply, state and seed. A scheduled actor call records that reply in the transcript and retains the new cursor. |
+| `Protocol.ProtocolTrace.facts`, `Protocol.ProtocolTrace.soundTrace`, `Protocol.ProtocolTrace.registeredAs` | Success and stuttering preserve the journal and store invariants. One registration per path fixes the study specification. |
+| `Protocol.runStrategy_receipt_mem_protocolRejections` | Every successful status receipt in the actor’s history witnesses membership in the rejection event for the ID on that path. |
+| `Protocol.ProtocolTrace.protocolRejections_subset` | The stored event covers every certified rejection receipt at the requested ID. |
+| `Protocol.FreshDraws.supply`, `Protocol.FreshDraws.missing`, `Protocol.FreshDraws.scores`, `Protocol.thinning_uniformTickets` | Predictable selection and fresh padding preserve uniformity and independence from the past and both potential scores, even after stopping. |
+| `Protocol.SourceModel.release`, `Protocol.SourceModel.delivery`, `Protocol.SourceModel.no_enrollment` | Under release before exposure and faithful delivery, exposed units cannot enroll in any study sharing the journal. |
+| `Protocol.SUTVA.release`, `Protocol.SUTVA.delivered`, `Protocol.SUTVA.stable`, `Protocol.SUTVA.sourceModel` | Consistency and non-interference across overlapping assignments give the source model for assigned outcomes under the release rule. |
+| `Protocol.ProtocolTrace.aligned`, `Protocol.ProtocolTrace.ticketsAligned` | The roster and Nature give input alignment. The roster and entropy log give ticket alignment. |
+| `Protocol.Registration.Setup.indexed`, `Protocol.Registration.Setup.active`, `Protocol.Registration.Setup.initial`, `Protocol.Registration.Setup.event`, `Protocol.Registration.Setup.predictable`, `Protocol.Registration.Setup.fixed` | The slot indexes a registration when active. Truth implies activity. Registration information lies in the initial filtration, reveals truth and level, and the specification is fixed on truth. |
+| `Protocol.Registration.Null.of_rules`, `Protocol.Registration.Null.of_score`, `Protocol.Registration.Null.of_paired`, `Protocol.Registration.Null.of_direct` | For a slot with this setup and consistent source, the component, score, paired difference or direct e-factor null yields the registration null, including conditional drift. |
+| `Protocol.Registration.Null.of_assigned`, `Protocol.Registration.Null.of_assigned_sharp` | For an assigned slot, the tape log, randomization and SUTVA give the registration null under the counterfactual or sharp null. |
+| `Protocol.Registration.Null.indexed`, `Protocol.Registration.Null.active`, `Protocol.Registration.Null.initial`, `Protocol.Registration.Null.event`, `Protocol.Registration.Null.predictable` | Registration fixes the measurable true-null event and adaptive level. Active slots index actual registrations. |
+| `Protocol.Registration.Null.source`, `Protocol.Registration.Null.nonneg`, `Protocol.Registration.Null.adapted`, `Protocol.Registration.Null.integrable`, `Protocol.Registration.Null.drift` | The adaptive null concerns the registered mixture on completed outcomes and requires consistent deliveries on the true-null event. |
+| `Protocol.Portfolio.account`, `Protocol.Portfolio.distinct`, `Protocol.Portfolio.belongs`, `sum_alpha_le_bound`, `Protocol.ProtocolTrace.spent_le` | Charges of distinct active studies on one initial account bound the pathwise sum of adaptive levels, even over an unbounded horizon. |
+| `Protocol.certified_anytime_typeI_le`, `InMemory.certified_anytime_typeI_le`, `Store.Postgres.certified_anytime_typeI_le` | Under the component e-factor nulls, the study’s alpha bounds the outer measure of ever storing or returning a certified rejection. |
+| `Protocol.certified_anytime_typeI_le_score`, `InMemory.certified_anytime_typeI_le_score`, `Store.Postgres.certified_anytime_typeI_le_score` | The scored bound uses the conditional null on clipped authoritative valuations. |
+| `Protocol.certified_anytime_typeI_le_paired`, `InMemory.certified_anytime_typeI_le_paired`, `Store.Postgres.certified_anytime_typeI_le_paired` | The paired bound uses the clipped difference of separately clipped arm valuations. |
+| `Protocol.certified_anytime_typeI_le_direct`, `InMemory.certified_anytime_typeI_le_direct`, `Store.Postgres.certified_anytime_typeI_le_direct` | The direct bound uses the e-factor null on raw authoritative valuations. |
+| `Protocol.certified_anytime_typeI_le_assigned`, `InMemory.certified_anytime_typeI_le_assigned`, `Store.Postgres.certified_anytime_typeI_le_assigned` | The assigned bound follows from conditional non-interference, predictable propensities, fresh draws and the counterfactual null on potential scores. |
+| `Protocol.certified_anytime_typeI_le_assigned_sharp`, `InMemory.certified_anytime_typeI_le_assigned_sharp`, `Store.Postgres.certified_anytime_typeI_le_assigned_sharp` | With a nonnegative margin, equal clipped potential scores and their measurability suffice for the counterfactual null in the assigned bound. |
+| `Protocol.certified_anytime_typeI_le_cond`, `InMemory.certified_anytime_typeI_le_cond`, `Store.Postgres.certified_anytime_typeI_le_cond` | The outer measure of rejection on the registration-measurable true-null event is at most the integral of the adaptive level over that event. |
+| `Protocol.certified_expected_falseRejections_le`, `InMemory.certified_expected_falseRejections_le`, `Store.Postgres.certified_expected_falseRejections_le` | For a countable portfolio with measurable rejection events, the expected number of distinct certified false rejections is at most the stored account bound. |
+| `Protocol.certified_familywise_error_le`, `InMemory.certified_familywise_error_le`, `Store.Postgres.certified_familywise_error_le` | For a countable portfolio, the account bounds the outer measure of at least one certified false rejection, even for nonmeasurable rejection events. |
+
+### Application and assurance
 
 The experiments application has its own assurance target.
 

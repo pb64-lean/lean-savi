@@ -30,6 +30,11 @@ alias(
 )
 
 alias(
+    name = "protocol_soundness",
+    actual = "//lean:protocol_soundness",
+)
+
+alias(
     name = "store",
     actual = "//lean:store",
 )
@@ -59,6 +64,7 @@ lean_lsp_server(
         "//apps/experiments:server",
         "//apps/experiments:server_runtime",
         "//lean:protocol",
+        "//lean:protocol_soundness",
         "//lean:savi",
         "//lean:soundness",
         "//lean:store_soundness",

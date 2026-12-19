@@ -5,6 +5,7 @@ import Savi.Protocol
 import Savi.Store
 import Savi.Theory
 import Savi.Soundness
+import Savi.ProtocolSoundness
 import Savi.StoreSoundness
 
 /-!

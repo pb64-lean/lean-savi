@@ -289,7 +289,7 @@ including its order. The backend may reorder submitted verdicts, which can
 affect the order of failing names in a veto. Interleaving new allocations
 or verdict submissions can change future assignments or the terminal decision.
 
-**The guarantee is deterministic.** In the [protocol test](../lean/Savi/Protocol/Test/ProtocolTest.lean)
+**Finite deterministic examples.** In the [protocol test](../lean/Savi/Protocol/Test/ProtocolTest.lean)
 the first five positive deliveries of the unrestricted counterexample can
 cause early rejection only on the 32 sign vectors beginning with five wins.
 In a separate branch, after all ten deliveries, admissions and evaluation
@@ -321,6 +321,180 @@ from stored rows. The validity proof requires the protocol invariant under the
 active authority. Digests are neither signatures nor evidence of source authenticity. The [facade test](../lean/Test/FacadeAxiomsTest.lean)
 checks that the protocol’s existential rejection witness inhabits the
 measure-theoretic trace event directly.
+
+## Certified inference
+
+**Actor and source.** In [ProtocolSoundness](../lean/Savi/ProtocolSoundness.lean),
+`ActorStrategy` sees a transcript of its requests, replies and refusals across
+studies, its passes, accepted offers with pre-outcome data, and releases. It
+has no access to the journal, unfinalized outcomes or future tickets. A
+private seed can be fixed in the strategy. Every strategy may refuse to act,
+change studies, repeat requests or stop. The trusted environment controls
+source turns and the initial accounts. It must keep the schedule and offer
+data free of unauthorized disclosures.
+
+`Environment.valid` validates the initial accounts. For every actor strategy,
+`execTrace_protocolTrace` and `execTrace_fromTape` certify the trace and
+identify its actual draws unconditionally. The statistical bounds apply to
+each strategy whose execution satisfies the stated source, entropy and
+scientific hypotheses. No extra behavioral assumption applies to the actor.
+`run_call` and `runStrategy_actor_call` relate a successful backend call to
+the certified state, reply, transcript and cursor. The interpreter retains
+the advanced generator even on refusal.
+`ProtocolTrace.facts` and `ProtocolTrace.soundTrace` project certified histories
+to the journal and runtime guarantees. `protocolRejections` includes all
+stored rejections and all status receipts possible between adjacent states,
+including inspections leaving the state unchanged.
+`runStrategy_receipt_mem_protocolRejections` includes every such receipt
+in the actor’s history. `ProtocolTrace.protocolRejections_subset` places
+each one in the stored event at the ID on that path.
+
+**Exposure and consistency.** `SourceModel.release` requires the source to
+close intake globally before exposure, including side channels and information
+revealed by other studies. `SourceModel.delivery` requires every finalized
+outcome to have been exposed and to agree with Nature at its source arm.
+`SourceModel.no_enrollment` rules out every subsequent successful enrollment
+of that unit. Timing and consistency with real-world outcomes require source
+discipline. A store can check only the recorded history.
+
+For an assigned study, `SUTVA.release` imposes the same exposure rule.
+`SUTVA.delivered` identifies the delivered response under the recorded arm
+and the unit’s actual assignments in other studies. `SUTVA.stable` is
+conditional non-interference. Holding the realization and focal arm fixed,
+varying the assignments in overlapping studies leaves the response unchanged.
+`SUTVA.sourceModel` then identifies that response with the potential outcome
+in isolation. An intervention in another study that changes this unit’s
+response can invalidate the assigned guarantee even with a perfect journal.
+
+**Identity and order.** Single-study bounds follow an ID chosen as a
+function of the path. A deterministic ID is a constant function. With
+independent uniform draws, a given version-4 UUID has probability `2⁻¹²²`
+per attempted registration. Bounding rejection for that fixed UUID alone
+can say very little about the study actually registered. The
+[infinite-tape example](../lean/Test/ProtocolSoundnessTest.lean) follows the
+UUID drawn at positions 3–5 on every path. Intake either uses draw 9 or
+stops, each with probability one half. Both potential scores equal one.
+On an enrolled path the candidate arm reaches the rejection threshold
+and yields a receipt. The baseline arm does not.
+
+`RegisteredAs` identifies the specification wherever the selected ID is
+present. `ProtocolTrace.registeredAs` derives this from one observation on
+each path. The scientific and timing hypotheses concern the selected
+process itself. They need not hold after selection based on favorable
+outcomes, even if they hold separately for each fixed ID.
+
+Eligible enrollments enter the roster at commitment, even if their
+outcomes are never delivered. Nature
+supplies latent outcomes for missing roster positions. `ProtocolTrace.aligned`
+derives the admitted prefixes from this single process. No eventual delivery,
+settlement or infinite stream of enrollments is needed.
+
+The conditional null must hold in this order, including the effects of
+offer selection, earlier replies and stopping. A population average alone
+does not establish it. The general bound uses a conditional e-factor null
+for each resolved rule. For scored studies the conditional mean of the
+clipped valuation is at most the margin. For paired studies the analogous
+score clips each arm before subtracting and clips the difference again.
+Direct studies use the raw valuation as the e-factor. Assigned studies
+use the conditional null on the difference of the two clipped potential
+scores. Under the sharp null these scores coincide and the margin must be
+nonnegative. The measurability requirements of the corresponding nulls
+apply throughout, including to latent positions.
+
+**Entropy.** `run_request_ticket` identifies the ticket consumed by a
+successful enrollment. `execTrace_commitment` traces a new commitment to
+the scheduled request for its study and the draw at the pre-call cursor.
+`execTrace_fromTape` uses this cursor for each eligible commitment.
+UUID draws, refused calls, other studies,
+unselected units and enrollment exclusions need no adjustment to that
+cursor. For a general backend, `FromTape` requires an external entropy log
+matching each committed ticket and matching absence to a missing commitment.
+`ProtocolTrace.ticketsAligned` transports that identification to admission
+positions. The PostgreSQL results require `Postgres.Faithful` with the
+authority’s host. Faithfulness supplies storage soundness. The entropy law,
+source assumptions and synchronized journal remain separate obligations.
+
+`FreshDraws.supply` requires a common uniform 53-bit law. Each raw draw
+is independent of the specified pre-draw information at its index.
+This information may include previous draws. On the branch choosing
+index `k`, every event in the committed past enlarged
+by the two potential scores must be observable in that filtration before
+draw `k`. Taking the whole space as the event gives predictability of
+selection. This localized inclusion also prevents the committed filtration
+from already revealing the chosen draw. Selection by testing the very
+ticket being retained can bias its law. Valid assigned studies use
+`Selection.all`. The allocation-prefix propensity must be predictable
+and each completed ticket observable by the next commitment time.
+
+`FreshDraws.missing` makes absence known in the completed past.
+`FreshDraws.scores` places the enlarged information in the ambient space.
+On absence, `Nature.paddingTicket` supplies a latent uniform ticket
+independent of that enlarged information. The assigned process uses it
+with propensity one half, so the arm remains randomized beyond the roster.
+The runner need never compute these latent positions.
+`thinning_uniformTickets` sums the disjoint branches for all raw indices
+and absence. The ticket grid and recorded arm equation
+then give exogenous assignment and the inverse-propensity e-factor null.
+
+**Adaptive levels and accounts.** `Registration.Null.indexed` identifies
+each active slot with an actual registration. `Registration.Null.active`
+places the true-null event inside activity. Unused slots spend zero.
+`Registration.Null.initial`, `Registration.Null.event` and
+`Registration.Null.predictable` put registration information in the
+initial filtration and make truth and the level measurable there.
+`Registration.Null.source` requires agreement with Nature on that event.
+
+The adaptive null concerns the selected study’s actual rule mixture on
+completed inputs, set to one initially and outside the true-null event.
+`Registration.Null.nonneg`, `Registration.Null.adapted`,
+`Registration.Null.integrable` and `Registration.Null.drift` require a
+nonnegative, strongly adapted, integrable process with nonpositive
+conditional drift. The general registration theorem allows random
+specifications under these one-step hypotheses.
+
+`Registration.Setup` collects the indexing and information conditions
+and fixes a specification only on the true-null event. Its `indexed`,
+`active`, `initial`, `event` and `predictable` fields match those of
+`Registration.Null`. Its `fixed` field allows other specifications
+outside that event. Given a sound trace, the source model and resolved
+rules, `Registration.Null.of_rules`, `of_score`, `of_paired` and `of_direct`
+derive all the mixture properties from the corresponding nulls on the
+completed process. `Registration.Null.of_assigned` and
+`Registration.Null.of_assigned_sharp` also use SUTVA, the draw log and
+randomization. These constructions require the design hypotheses on
+the full probability space. The mixture restricted to truth plus constant
+one on its complement is a supermartingale because truth is known initially.
+
+Conditional Ville bounds the outer measure of rejection intersected with
+truth by the integral of the level on truth. The proof uses the measurable
+threshold crossing event. Countable subadditivity then gives familywise
+control without assuming measurable rejection events. The expected count
+bound uses measurable rejection events to integrate their indicators.
+
+`Portfolio.account`, `Portfolio.distinct` and `Portfolio.belongs` identify an
+initial account and a countable family of distinct active studies on it.
+To count every study on the account, index every registration once.
+Each finite set of active studies coexists at some later trace time.
+Mandatory funding and charge completeness supply its charges.
+`sum_alpha_le_bound` uses the store invariant there and
+`ProtocolTrace.spent_le` takes the supremum over finite sets. The resulting
+bound is pathwise and needs no independence between studies.
+
+The following bounds share these qualifications. Names in the table are
+relative to `Savi`. The supporting declarations above are in `Savi.Protocol`
+except for `Savi.sum_alpha_le_bound`.
+
+| Sound backend | Executed strategy | Faithful PostgreSQL backend |
+| --- | --- | --- |
+| `Protocol.certified_anytime_typeI_le` | `InMemory.certified_anytime_typeI_le` | `Store.Postgres.certified_anytime_typeI_le` |
+| `Protocol.certified_anytime_typeI_le_assigned` | `InMemory.certified_anytime_typeI_le_assigned` | `Store.Postgres.certified_anytime_typeI_le_assigned` |
+| `Protocol.certified_anytime_typeI_le_assigned_sharp` | `InMemory.certified_anytime_typeI_le_assigned_sharp` | `Store.Postgres.certified_anytime_typeI_le_assigned_sharp` |
+| `Protocol.certified_anytime_typeI_le_cond` | `InMemory.certified_anytime_typeI_le_cond` | `Store.Postgres.certified_anytime_typeI_le_cond` |
+| `Protocol.certified_anytime_typeI_le_direct` | `InMemory.certified_anytime_typeI_le_direct` | `Store.Postgres.certified_anytime_typeI_le_direct` |
+| `Protocol.certified_anytime_typeI_le_paired` | `InMemory.certified_anytime_typeI_le_paired` | `Store.Postgres.certified_anytime_typeI_le_paired` |
+| `Protocol.certified_anytime_typeI_le_score` | `InMemory.certified_anytime_typeI_le_score` | `Store.Postgres.certified_anytime_typeI_le_score` |
+| `Protocol.certified_expected_falseRejections_le` | `InMemory.certified_expected_falseRejections_le` | `Store.Postgres.certified_expected_falseRejections_le` |
+| `Protocol.certified_familywise_error_le` | `InMemory.certified_familywise_error_le` | `Store.Postgres.certified_familywise_error_le` |
 
 ## PostgreSQL persistence
 

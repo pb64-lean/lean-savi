@@ -2,6 +2,7 @@ import Savi.Core
 import Savi.Spec
 import Savi.Runtime
 import Savi.Theory
+import Savi.ProtocolSoundness
 
 /-! A scored study registered through the public in-memory runtime. -/
 
@@ -28,6 +29,8 @@ def registered : Bool :=
   | .error _ => false
 
 #check anytime_typeI_le
+#check Protocol.execTrace_fromTape
+#check InMemory.certified_anytime_typeI_le_assigned_sharp
 
 def main : IO UInt32 := do
   unless registered do
