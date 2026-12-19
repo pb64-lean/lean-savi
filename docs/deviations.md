@@ -413,7 +413,10 @@ cursor. For a general backend, `FromTape` requires an external entropy log
 matching each committed ticket and matching absence to a missing commitment.
 `ProtocolTrace.ticketsAligned` transports that identification to admission
 positions. The PostgreSQL results require `Postgres.Faithful` with the
-authority’s host. Faithfulness supplies storage soundness. The entropy law,
+authority’s host. Faithfulness supplies storage soundness. Under
+`SqlContract`, `SqlContract.enroll_ticket` identifies the ticket of each
+returned enrollment with the draw of its run; `FromTape` for a PostgreSQL
+trace remains a hypothesis. The entropy law,
 source assumptions and synchronized journal remain separate obligations.
 
 `FreshDraws.supply` requires a common uniform 53-bit law. Each raw draw
@@ -535,8 +538,58 @@ except for `Savi.sum_alpha_le_bound`.
     PostgreSQL trace guarantees assume `Postgres.Faithful`, including
     `Storage.Transactional.keyFixed` for registered IDs, snapshot results
     and global freshness of rebuilt evaluation IDs.
-    A study load may reorder scores and exclusions. The database
-    transactions themselves are outside the proof.
+    A study load may reorder scores and exclusions.
+    `Postgres.sound_of_contract` derives the soundness of the PostgreSQL
+    runtime as a storage backend from `Postgres.Contract`, the per-query
+    contract `SqlContract` on the generated queries, without assuming
+    `Postgres.Faithful`. The theorems stated for a sound storage backend
+    apply through it. `SqlContract.sound` is the same result for any
+    backend of checked queries. The contract does not yield
+    `Storage.Transactional` or `Postgres.Faithful`: a transaction of that
+    contract commits from any store, while the writes of the runtime land in
+    the order of their keys only from a store with `Store.Invariant`, which
+    the contract of a sound backend supplies. The contract is a modeling
+    assumption on the database. Runs of database programs compose as those
+    of an exception monad. A read-only transaction runs its body on the
+    store it began on. A writing transaction rolls back or commits one run
+    of its body, with no condition on the store it begins on. Under
+    `READ COMMITTED` a body is
+    one run on the store it commits to when it takes the row lock of its
+    study or of its budget account before it reads, as the writing
+    operations of the runtime do. A registration that names no account
+    reads only the row of the identity it drew, and
+    [the insert](../sql/queries/insert_study.sql) reports a concurrent
+    claim of that identity. The contract states atomicity for every body.
+    Each select returns the rows stored under the key. Enrollments,
+    admissions and evaluations with their components and verdicts come in
+    the order of the select’s `ORDER BY`: `ordinal`, `position`,
+    `prefix_length, evaluated_at, id`, `component` and
+    `condition COLLATE "C"`. An insert into one of these relations is
+    required to append its row only when the key of the row lies beyond the
+    keys stored, where the `ORDER BY` reads it back last: an ordinal, a
+    position or a prefix length greater than those of the study’s rows, a
+    component index equal to the count of the evaluation’s components, a
+    condition name not before those of the evaluation’s verdicts in
+    code-point order. The prefix length is strictly greater because
+    [the insert](../sql/queries/insert_evaluation.sql) stamps `evaluated_at`
+    with `now()`, the start of the transaction, which does not order the
+    evaluations of one prefix length as they are inserted. The runtime
+    meets these conditions from a store with `Store.Invariant`: ordinals
+    and positions
+    are dense, an evaluation under a new identity has a longer prefix than
+    the study’s evaluations, components are written by index and verdicts
+    are sorted by `sortVerdicts`. Inserts into scores, exclusions and
+    charges append without condition, and their selects are compared up to
+    order. The key fixes stored and drawn identities. Rows store no failing
+    names, so the store is required to be one a load rebuilds
+    (`Store.Rebuilt`). The SQL text, the server, its triggers and the wire
+    protocol are outside the proof. A relational emulator of the queries in
+    the [store test](../lean/Savi/Store/Test/StoreTest.lean) keeps its
+    tables in insertion order and sorts each select by the key of its
+    `ORDER BY`, components and verdicts within their evaluation, with the
+    order of insertion for `evaluated_at`. It meets the contract, returns
+    rows inserted against the order of their keys sorted, and runs the
+    fixtures’ studies through the runtime the PostgreSQL runtime runs.
     The loader rejects malformed representations
     and invalid specifications but does not check the full invariant.
     Before digest verification, the decoder requires exactly one of
@@ -544,7 +597,9 @@ except for `Savi.sum_alpha_le_bound`.
     See [Store/Load.lean](../lean/Savi/Store/Load.lean),
     [Store/Write.lean](../lean/Savi/Store/Write.lean),
     [Store/RoundTrip.lean](../lean/Savi/Store/RoundTrip.lean),
-    [Store/Storage.lean](../lean/Savi/Store/Storage.lean) and
+    [Store/Storage.lean](../lean/Savi/Store/Storage.lean),
+    [Store/SqlOps.lean](../lean/Savi/Store/SqlOps.lean),
+    [Store/SqlSoundness.lean](../lean/Savi/Store/SqlSoundness.lean) and
     [Store/Postgres.lean](../lean/Savi/Store/Postgres.lean).
 
 19. **Update triggers do not prevent deletion.** `<table>_append_only`
@@ -586,9 +641,15 @@ except for `Savi.sum_alpha_le_bound`.
     callbacks receive the UUID spelling of the loaded row, including when
     the caller supplied uppercase text. Allocation JSON with both `fixed`
     and `adaptive` keys fails decoding. PostgreSQL `jsonb` rejects NUL in strings. The specification
-    JSON round trip is proved on `Lean.Json` trees; parsing, printing and
-    the database text round trip are tested. See
+    JSON round trip is proved through the text
+    (`Json.specOfText?_specToText`) for the store’s printer and total
+    parser. The parser reads integer numbers only: it refuses a fraction,
+    an exponent and a leading zero, and in strings an unpaired surrogate
+    escape and an unescaped control character. That the printed text is
+    `Lean.Json.compress` of the encoding, and the round trip through
+    `jsonb`, are tested. See
     [Store/Codec.lean](../lean/Savi/Store/Codec.lean),
+    [Store/JsonText.lean](../lean/Savi/Store/JsonText.lean),
     [Store/Json.lean](../lean/Savi/Store/Json.lean) and
     [check_evaluations_decided.sql](../sql/queries/check_evaluations_decided.sql).
 

@@ -2,6 +2,7 @@ import Lean.Data.Json
 import Std.Data.TreeMap.Raw.Lemmas
 import Savi.Store.Decimal
 import Savi.Store.Hex
+import Savi.Store.JsonText
 import Savi.Spec.Study
 
 /-!
@@ -11,9 +12,10 @@ The `specification` column holds the registered `StudySpec` as a JSON
 object: named keys, rationals as objects of decimal numerator and
 denominator strings, digests as 64 lowercase hexadecimal digits, natural
 numbers as JSON numbers, and each closed set by its constructor name. The
-encoders produce a `Lean.Json` value and the decoders consume one; the round
-trip is proved at that level, and the text forms `specToText` and
-`specOfText?` go through `Lean.Json.compress` and `Lean.Json.parse`.
+encoders produce a `Lean.Json` value and the decoders consume one, and the
+round trip is proved at that level. The text forms `specToText` and
+`specOfText?` print and parse through `Savi.Store.JsonText`, whose parser is
+total, so the round trip is proved through the text as well.
 -/
 
 namespace Savi.Store.Json
@@ -57,9 +59,10 @@ def decodeNat : Json → Except String Nat
 /-- The encoding of a natural number decodes to it. -/
 theorem decodeNat_encodeNat (n : Nat) : decodeNat (encodeNat n) = .ok n := rfl
 
-/-- A rational as an object of decimal numerator and denominator strings. -/
+/-- A rational as an object of decimal denominator and numerator strings,
+in key order. -/
 def encodeRat (q : Rat) : Json :=
-  Json.mkObj [("num", .str (Decimal.string q.num)), ("den", .str (String.ofList (Pg.natDigits q.den)))]
+  Json.mkObj [("den", .str (String.ofList (Pg.natDigits q.den))), ("num", .str (Decimal.string q.num))]
 
 /-- A rational from an object of decimal numerator and denominator strings
 with a positive denominator. -/
@@ -75,9 +78,9 @@ def decodeRat (j : Json) : Except String Rat :=
 /-- The encoding of a rational decodes to it. -/
 theorem decodeRat_encodeRat (q : Rat) : decodeRat (encodeRat q) = .ok q := by
   have hnum : (encodeRat q).getObjVal? "num" = .ok (.str (Decimal.string q.num)) :=
-    getObjVal?_mkObj (by decide : (["num", "den"] : List String).Pairwise (· ≠ ·)) (by simp)
+    getObjVal?_mkObj (by decide : (["den", "num"] : List String).Pairwise (· ≠ ·)) (by simp)
   have hden : (encodeRat q).getObjVal? "den" = .ok (.str (String.ofList (Pg.natDigits q.den))) :=
-    getObjVal?_mkObj (by decide : (["num", "den"] : List String).Pairwise (· ≠ ·)) (by simp)
+    getObjVal?_mkObj (by decide : (["den", "num"] : List String).Pairwise (· ≠ ·)) (by simp)
   unfold decodeRat
   rw [hnum, hden]
   simp only [Decimal.parse?_string, String.toList_ofList, Decimal.nat?_natDigits]
@@ -190,11 +193,11 @@ theorem decodeOption_encodeOption {α : Type} {f : α → Json} {dec : Json → 
 /-! ### The specification's parts -/
 
 /-- A stake policy: `constantGrid` with its exponents, or `predictable` with
-its name and digest. -/
+its digest and name, in key order. -/
 def encodeStakePolicy : StakePolicy → Json
   | .constantGrid exponents => Json.mkObj [("constantGrid", encodeList encodeNat exponents)]
   | .predictable name d =>
-    Json.mkObj [("predictable", Json.mkObj [("name", .str name), ("digest", encodeDigest d)])]
+    Json.mkObj [("predictable", Json.mkObj [("digest", encodeDigest d), ("name", .str name)])]
 
 /-- A stake policy from an object containing exactly one of the policy keys. -/
 def decodeStakePolicy (j : Json) : Except String StakePolicy :=
@@ -225,15 +228,15 @@ theorem decodeStakePolicy_encodeStakePolicy (p : StakePolicy) :
         .error s!"property not found: {"constantGrid"}" :=
       getObjVal?_mkObj_absent (by simp)
     have hp : (encodeStakePolicy (.predictable name d)).getObjVal? "predictable" =
-        .ok (Json.mkObj [("name", .str name), ("digest", encodeDigest d)]) :=
+        .ok (Json.mkObj [("digest", encodeDigest d), ("name", .str name)]) :=
       getObjVal?_mkObj (by decide : (["predictable"] : List String).Pairwise (· ≠ ·)) (by simp)
-    have hname : (Json.mkObj [("name", .str name), ("digest", encodeDigest d)]).getObjVal? "name" =
+    have hname : (Json.mkObj [("digest", encodeDigest d), ("name", .str name)]).getObjVal? "name" =
         .ok (.str name) :=
-      getObjVal?_mkObj (by decide : (["name", "digest"] : List String).Pairwise (· ≠ ·)) (by simp)
+      getObjVal?_mkObj (by decide : (["digest", "name"] : List String).Pairwise (· ≠ ·)) (by simp)
     have hdigest :
-        (Json.mkObj [("name", .str name), ("digest", encodeDigest d)]).getObjVal? "digest" =
+        (Json.mkObj [("digest", encodeDigest d), ("name", .str name)]).getObjVal? "digest" =
           .ok (encodeDigest d) :=
-      getObjVal?_mkObj (by decide : (["name", "digest"] : List String).Pairwise (· ≠ ·)) (by simp)
+      getObjVal?_mkObj (by decide : (["digest", "name"] : List String).Pairwise (· ≠ ·)) (by simp)
     unfold decodeStakePolicy
     simp only [hg, hp, hname, hdigest, decodeDigest_encodeDigest, Except.map]
 
@@ -362,27 +365,26 @@ theorem encodeAccountId_ne_null (a : AccountId) : encodeAccountId a ≠ .null :=
 
 /-! ### The specification -/
 
-/-- The thirteen fields of a specification, keyed by name in declaration
-order. -/
+/-- The thirteen fields of a specification, keyed by name in key order. -/
 def fields (s : StudySpec) : List (String × Json) :=
-  [("design", encodeDesign s.design),
-   ("bound", encodeRat s.bound),
-   ("margin", encodeRat s.margin),
+  [("allocation", encodeOption encodeAllocation s.allocation),
    ("alpha", encodeRat s.alpha),
-   ("minAdmitted", encodeNat s.minAdmitted),
-   ("maxAdmitted", encodeNat s.maxAdmitted),
-   ("stakes", encodeStakePolicy s.stakes),
-   ("selection", encodeSelection s.selection),
-   ("allocation", encodeOption encodeAllocation s.allocation),
-   ("exclusions", encodeList encodeExclusionRule s.exclusions),
+   ("bound", encodeRat s.bound),
+   ("budgetAccount", encodeOption encodeAccountId s.budgetAccount),
    ("conditions", encodeList encodeCondition s.conditions),
+   ("design", encodeDesign s.design),
+   ("exclusions", encodeList encodeExclusionRule s.exclusions),
+   ("margin", encodeRat s.margin),
+   ("maxAdmitted", encodeNat s.maxAdmitted),
+   ("minAdmitted", encodeNat s.minAdmitted),
    ("scoreDigest", encodeDigest s.scoreDigest),
-   ("budgetAccount", encodeOption encodeAccountId s.budgetAccount)]
+   ("selection", encodeSelection s.selection),
+   ("stakes", encodeStakePolicy s.stakes)]
 
-/-- The keys of the specification's fields. -/
+/-- The keys of the specification's fields, in key order. -/
 def keys : List String :=
-  ["design", "bound", "margin", "alpha", "minAdmitted", "maxAdmitted", "stakes", "selection",
-   "allocation", "exclusions", "conditions", "scoreDigest", "budgetAccount"]
+  ["allocation", "alpha", "bound", "budgetAccount", "conditions", "design", "exclusions", "margin",
+   "maxAdmitted", "minAdmitted", "scoreDigest", "selection", "stakes"]
 
 /-- The keys are distinct. -/
 theorem keys_distinct : keys.Pairwise (· ≠ ·) := by decide
@@ -450,10 +452,146 @@ theorem decodeStudySpec_encodeStudySpec (s : StudySpec) :
         s.budgetAccount)]
   rfl
 
-/-- The `specification` column: the compressed text of the encoding. -/
-def specToText (s : StudySpec) : String := (encodeStudySpec s).compress
+/-! ### The specification as text
+
+Each encoder has a twin that builds the `JsonText.Value` with the same
+members in key order, the order in which `Lean.Json.compress` writes them.
+The value converts to the encoding.
+-/
+
+open JsonText (Value)
+
+private def ratValue (q : Rat) : Value :=
+  .obj [("den", .str (String.ofList (Pg.natDigits q.den))), ("num", .str (Decimal.string q.num))]
+
+private def natValue (n : Nat) : Value := .num (Int.ofNat n)
+
+private def digestValue (d : Digest) : Value := .str d.toHexString
+
+private def designValue : Design → Value
+  | .direct => .str "direct"
+  | .scored => .str "scored"
+  | .paired => .str "paired"
+  | .assigned => .str "assigned"
+
+private def accountIdValue (a : AccountId) : Value := .str a.value
+
+private def listValue {α : Type} (f : α → Value) (l : List α) : Value := .arr (l.map f)
+
+private def optionValue {α : Type} (f : α → Value) : Option α → Value
+  | none => .null
+  | some a => f a
+
+private def stakePolicyValue : StakePolicy → Value
+  | .constantGrid exponents => .obj [("constantGrid", listValue natValue exponents)]
+  | .predictable name d =>
+    .obj [("predictable", .obj [("digest", digestValue d), ("name", .str name)])]
+
+private def selectionValue : Selection → Value
+  | .all => .str "all"
+  | .ratio p => .obj [("ratio", ratValue p)]
+
+private def allocationValue : Allocation → Value
+  | .fixed c => .obj [("fixed", ratValue c)]
+  | .adaptive f => .obj [("adaptive", ratValue f)]
+
+private def exclusionScopeValue : ExclusionScope → Value
+  | .enrollment => .str "enrollment"
+  | .baselineOutcome => .str "baselineOutcome"
+
+private def exclusionRuleValue (r : ExclusionRule) : Value :=
+  .obj [("name", .str r.name), ("scope", exclusionScopeValue r.scope)]
+
+private def conditionValue (c : Condition) : Value :=
+  .obj [("name", .str c.name), ("statement", .str c.statement)]
+
+private theorem ratValue_toJson (q : Rat) : (ratValue q).toJson = encodeRat q := by
+  simp [ratValue, encodeRat, Value.toJson]
+
+private theorem natValue_toJson (n : Nat) : (natValue n).toJson = encodeNat n := by
+  simp [natValue, encodeNat, Value.toJson]
+
+private theorem digestValue_toJson (d : Digest) : (digestValue d).toJson = encodeDigest d := by
+  simp [digestValue, encodeDigest, Value.toJson]
+
+private theorem designValue_toJson (d : Design) : (designValue d).toJson = encodeDesign d := by
+  cases d <;> simp [designValue, encodeDesign, Value.toJson]
+
+private theorem accountIdValue_toJson (a : AccountId) :
+    (accountIdValue a).toJson = encodeAccountId a := by
+  simp [accountIdValue, encodeAccountId, Value.toJson]
+
+private theorem listValue_toJson {α : Type} {f : α → Value} {g : α → Json}
+    (h : ∀ a, (f a).toJson = g a) (l : List α) : (listValue f l).toJson = encodeList g l := by
+  simp [listValue, encodeList, Value.toJson, h]
+
+private theorem optionValue_toJson {α : Type} {f : α → Value} {g : α → Json}
+    (h : ∀ a, (f a).toJson = g a) (o : Option α) : (optionValue f o).toJson = encodeOption g o := by
+  cases o <;> simp [optionValue, encodeOption, Value.toJson, h]
+
+private theorem stakePolicyValue_toJson (p : StakePolicy) :
+    (stakePolicyValue p).toJson = encodeStakePolicy p := by
+  cases p <;>
+    simp [stakePolicyValue, encodeStakePolicy, Value.toJson, listValue_toJson natValue_toJson,
+      digestValue_toJson]
+
+private theorem selectionValue_toJson (s : Selection) :
+    (selectionValue s).toJson = encodeSelection s := by
+  cases s <;> simp [selectionValue, encodeSelection, Value.toJson, ratValue_toJson]
+
+private theorem allocationValue_toJson (a : Allocation) :
+    (allocationValue a).toJson = encodeAllocation a := by
+  cases a <;> simp [allocationValue, encodeAllocation, Value.toJson, ratValue_toJson]
+
+private theorem exclusionScopeValue_toJson (s : ExclusionScope) :
+    (exclusionScopeValue s).toJson = encodeExclusionScope s := by
+  cases s <;> simp [exclusionScopeValue, encodeExclusionScope, Value.toJson]
+
+private theorem exclusionRuleValue_toJson (r : ExclusionRule) :
+    (exclusionRuleValue r).toJson = encodeExclusionRule r := by
+  simp [exclusionRuleValue, encodeExclusionRule, Value.toJson, exclusionScopeValue_toJson]
+
+private theorem conditionValue_toJson (c : Condition) :
+    (conditionValue c).toJson = encodeCondition c := by
+  simp [conditionValue, encodeCondition, Value.toJson]
+
+/-- A specification as a `JsonText.Value`: its thirteen fields in key order. -/
+def specValue (s : StudySpec) : Value :=
+  .obj
+    [("allocation", optionValue allocationValue s.allocation),
+     ("alpha", ratValue s.alpha),
+     ("bound", ratValue s.bound),
+     ("budgetAccount", optionValue accountIdValue s.budgetAccount),
+     ("conditions", listValue conditionValue s.conditions),
+     ("design", designValue s.design),
+     ("exclusions", listValue exclusionRuleValue s.exclusions),
+     ("margin", ratValue s.margin),
+     ("maxAdmitted", natValue s.maxAdmitted),
+     ("minAdmitted", natValue s.minAdmitted),
+     ("scoreDigest", digestValue s.scoreDigest),
+     ("selection", selectionValue s.selection),
+     ("stakes", stakePolicyValue s.stakes)]
+
+/-- The text value of a specification converts to its encoding. -/
+theorem specValue_toJson (s : StudySpec) : (specValue s).toJson = encodeStudySpec s := by
+  simp [specValue, encodeStudySpec, fields, Value.toJson, ratValue_toJson, natValue_toJson,
+    digestValue_toJson, designValue_toJson, stakePolicyValue_toJson, selectionValue_toJson,
+    optionValue_toJson allocationValue_toJson, optionValue_toJson accountIdValue_toJson,
+    listValue_toJson exclusionRuleValue_toJson, listValue_toJson conditionValue_toJson]
+
+/-- The `specification` column: the compact text of the specification, its
+keys in order. -/
+def specToText (s : StudySpec) : String := JsonText.render (specValue s)
 
 /-- The specification read back from the column's text. -/
-def specOfText? (t : String) : Except String StudySpec := Json.parse t >>= decodeStudySpec
+def specOfText? (t : String) : Except String StudySpec :=
+  JsonText.parse t >>= fun v => decodeStudySpec v.toJson
+
+/-- The text of a specification reads back as that specification. -/
+theorem specOfText?_specToText (s : StudySpec) : specOfText? (specToText s) = .ok s := by
+  unfold specOfText? specToText
+  rw [JsonText.parse_render]
+  show decodeStudySpec (specValue s).toJson = .ok s
+  rw [specValue_toJson, decodeStudySpec_encodeStudySpec]
 
 end Savi.Store.Json

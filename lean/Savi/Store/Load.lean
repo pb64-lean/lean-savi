@@ -1,15 +1,16 @@
+import Std.Data.HashMap.Lemmas
 import Savi.Store.Codec
 import Savi.Store.Json
 
 /-!
-# Loading a study
+# Decoding a study
 
-The rows of one study read through the generated selects and assembled into
-a `Store` value: its study row, its enrollments by ordinal, its scores by
-unit and arm, its admissions by position, its exclusions by unit and its
-evaluations by prefix length with their components and verdicts; and the
-store `register` reads, an account's budget and charges. A stored value that
-is not one the runtime writes is refused as `Error.corrupt`.
+The rows of one study, as the generated selects return them, decoded and
+assembled into a `Store` value: its study row, its enrollments by ordinal,
+its scores by unit and arm, its admissions by position, its exclusions by
+unit and its evaluations by prefix length with their components and
+verdicts; and the rows of an account's budget and charges. A stored value
+that is not one the runtime writes is refused as `Error.corrupt`.
 -/
 
 namespace Savi.Store
@@ -165,66 +166,140 @@ def evaluationOfRows (terminal : Option EvaluationId) (terminalFailing : List St
     (components.filter fun c => c.val.evaluationId == r.val.id)
     (verdicts.filter fun v => v.val.evaluationId == r.val.id)
 
-/-- The rows of one study as a `Store`: its study row and its enrollments,
-scores, admissions, exclusions and evaluations, each paired with the
-identity the study row carries, and no other study, budget or charge;
-`none` when no study row has the identity. -/
-def loadStudy (conn : Session) (id : StudyId) : DbM (Option Store) := do
-  match ← DbM.query (SelectStudy.run conn { id := id.value }) with
-  | none => pure none
-  | some row =>
-    let study ← DbM.ofExcept (studyOfRow row)
-    let enrollments ← DbM.query (SelectEnrollments.run conn { studyId := id.value })
-    let scores ← DbM.query (SelectScores.run conn { studyId := id.value })
-    let admissions ← DbM.query (SelectAdmissions.run conn { studyId := id.value })
-    let exclusions ← DbM.query (SelectExclusions.run conn { studyId := id.value })
-    let evaluations ← DbM.query (SelectEvaluations.run conn { studyId := id.value })
-    let components ← DbM.query (SelectEvaluationComponents.run conn { studyId := id.value })
-    let verdicts ← DbM.query (SelectVerdicts.run conn { studyId := id.value })
-    let enrollmentRows ← DbM.ofExcept (enrollments.toList.mapM enrollmentOfRow)
-    let scoreRows ← DbM.ofExcept (scores.toList.mapM scoreOfRow)
-    let admissionRows ← DbM.ofExcept (admissions.toList.mapM admissionOfRow)
-    let exclusionRows := exclusions.toList.map exclusionOfRow
-    let componentsById := byEvaluation (fun c => c.val.evaluationId) components
-    let verdictsById := byEvaluation (fun v => v.val.evaluationId) verdicts
-    let terminalFailing ← match study.terminalEvaluation with
-      | none => pure []
-      | some t => DbM.ofExcept (((verdictsById.getD t.value []).mapM verdictOfRow).map failingOf)
-    let evaluationRows ← DbM.ofExcept (evaluations.toList.mapM fun r =>
-      evaluationOfGroup study.terminalEvaluation terminalFailing r
-        (componentsById.getD r.val.id []) (verdictsById.getD r.val.id []))
-    pure (some { Store.initial [] with
-      studies := [study],
-      enrollmentRows := enrollmentRows.map (study.id, ·),
-      scoreRows := scoreRows.map (study.id, ·),
-      admissionRows := admissionRows.map (study.id, ·),
-      exclusionRows := exclusionRows.map (study.id, ·),
-      evaluationRows := evaluationRows.map (study.id, ·) })
+/-- The evaluation as its `evaluations` row alone decodes: no component, no
+verdict and no failing name. -/
+def _root_.Savi.Evaluation.header (e : Evaluation) : Evaluation :=
+  { e with components := [], verdicts := [], decision := Decision.ofLabel e.decision.toLabel [] }
 
-/-- The charges of an error budget account. -/
-def loadCharges (conn : Session) (a : AccountId) : DbM (List ErrorBudgetCharge) := do
-  let charges ← DbM.query (SelectAccountCharges.run conn { accountId := a.value })
-  DbM.ofExcept (charges.toList.mapM fun c =>
-    chargeOf c.val.accountId c.val.studyId c.val.alphaNumerator c.val.alphaDenominator)
+/-- An evaluation decodes as its row alone, then its components by
+`componentsOf` and its verdicts by `verdictsOf`, with the decision rebuilt
+from the label. -/
+theorem evaluationOfRows_eq (terminal : Option EvaluationId) (terminalFailing : List String)
+    (r : SelectEvaluations.Row) (components : List SelectEvaluationComponents.Row)
+    (verdicts : List SelectVerdicts.Row) :
+    evaluationOfRows terminal terminalFailing r components verdicts =
+      (do
+        let x ← evaluationOfRows none [] r [] []
+        let comps ← componentsOf r.val.id components
+        let vs ← verdictsOf r.val.id verdicts
+        pure { x with
+          components := comps
+          verdicts := vs
+          decision := Decision.ofLabel r.val.decision
+            (match terminal with
+             | some t =>
+               if t.value ≠ r.val.id ∧ r.val.decision = .vetoed then terminalFailing else failingOf vs
+             | none => failingOf vs) }) := by
+  unfold evaluationOfRows evaluationOfGroup componentsOf verdictsOf
+  cases natOf "evaluations" "prefix_length" r.val.prefixLength with
+  | error e => rfl
+  | ok n =>
+    cases digestOf "evaluations" "prefix_digest" r.val.prefixDigest with
+    | error e => rfl
+    | ok d₁ =>
+      cases digestOf "evaluations" "runtime_digest" r.val.runtimeDigest with
+      | error e => rfl
+      | ok d₂ =>
+        cases ratOf "evaluations" "evidence" r.val.evidenceNumerator r.val.evidenceDenominator with
+        | error e => rfl
+        | ok q =>
+          cases componentValues (components.filter fun c => c.val.evaluationId == r.val.id) with
+          | error e => rfl
+          | ok comps =>
+            cases (verdicts.filter fun v => v.val.evaluationId == r.val.id).mapM verdictOfRow with
+            | error e => rfl
+            | ok vs => rfl
 
-/-- The store `register` reads: the named account's budget and charges, and
-no study. -/
-def loadAccount (conn : Session) (account : Option AccountId) : DbM Store := do
-  match account with
-  | none => pure (Store.initial [])
-  | some a =>
-    let budget ← DbM.query (SelectBudget.run conn { id := a.value })
-    let budgets ← match budget with
-      | none => pure []
-      | some b => do
-        let row ← DbM.ofExcept (budgetOf b.val.id b.val.boundNumerator b.val.boundDenominator)
-        pure [row]
-    pure { Store.initial budgets with errorBudgetCharges := ← loadCharges conn a }
+/-- The row of an evaluation alone decodes to a header under its identity
+and label. -/
+theorem evaluationOfRows_header {r : SelectEvaluations.Row} {x : Evaluation}
+    (h : evaluationOfRows none [] r [] [] = .ok x) :
+    x.id = ⟨r.val.id⟩ ∧ x.decision.toLabel = r.val.decision ∧ x.header = x := by
+  unfold evaluationOfRows evaluationOfGroup at h
+  cases h₁ : natOf "evaluations" "prefix_length" r.val.prefixLength with
+  | error e => rw [h₁] at h; cases h
+  | ok n =>
+    cases h₂ : digestOf "evaluations" "prefix_digest" r.val.prefixDigest with
+    | error e => rw [h₁, h₂] at h; cases h
+    | ok d₁ =>
+      cases h₃ : digestOf "evaluations" "runtime_digest" r.val.runtimeDigest with
+      | error e => rw [h₁, h₂, h₃] at h; cases h
+      | ok d₂ =>
+        cases h₄ : ratOf "evaluations" "evidence" r.val.evidenceNumerator
+            r.val.evidenceDenominator with
+        | error e => rw [h₁, h₂, h₃, h₄] at h; cases h
+        | ok q =>
+          rw [h₁, h₂, h₃, h₄] at h
+          cases h
+          exact ⟨rfl, Decision.toLabel_ofLabel _ _,
+            by simp only [Evaluation.header, Decision.toLabel_ofLabel]; rfl⟩
 
-/-- `loadStudy`, refusing an unknown study. -/
-def load (conn : Session) (id : StudyId) : DbM Store := do
-  match ← loadStudy conn id with
-  | some st => pure st
-  | none => throw (.refused .unknownStudy)
+/-- The decoded rows of one study as a `Store`: its study row and its
+enrollments, scores, admissions, exclusions and evaluations, each paired with
+the identity the study row carries, and no other study, budget or charge. -/
+def storeOfRows (study : Study) (enrollments : Array SelectEnrollments.Row)
+    (scores : Array SelectScores.Row) (admissions : Array SelectAdmissions.Row)
+    (exclusions : Array SelectExclusions.Row) (evaluations : Array SelectEvaluations.Row)
+    (components : Array SelectEvaluationComponents.Row) (verdicts : Array SelectVerdicts.Row) :
+    Except Error Store := do
+  let enrollmentRows ← enrollments.toList.mapM enrollmentOfRow
+  let scoreRows ← scores.toList.mapM scoreOfRow
+  let admissionRows ← admissions.toList.mapM admissionOfRow
+  let exclusionRows := exclusions.toList.map exclusionOfRow
+  let componentsById := byEvaluation (fun c => c.val.evaluationId) components
+  let verdictsById := byEvaluation (fun v => v.val.evaluationId) verdicts
+  let terminalFailing ← match study.terminalEvaluation with
+    | none => pure []
+    | some t => ((verdictsById.getD t.value []).mapM verdictOfRow).map failingOf
+  let evaluationRows ← evaluations.toList.mapM fun r =>
+    evaluationOfGroup study.terminalEvaluation terminalFailing r
+      (componentsById.getD r.val.id []) (verdictsById.getD r.val.id [])
+  pure { Store.initial [] with
+    studies := [study],
+    enrollmentRows := enrollmentRows.map (study.id, ·),
+    scoreRows := scoreRows.map (study.id, ·),
+    admissionRows := admissionRows.map (study.id, ·),
+    exclusionRows := exclusionRows.map (study.id, ·),
+    evaluationRows := evaluationRows.map (study.id, ·) }
+
+/-- A group holds the rows of its evaluation in query order. -/
+private theorem getD_byEvaluation {α : Type} (key : α → String) (rows : Array α) (id : String) :
+    (byEvaluation key rows).getD id [] = rows.toList.filter fun row => key row == id := by
+  unfold byEvaluation
+  rw [← Array.foldr_toList]
+  induction rows.toList with
+  | nil => simp
+  | cons row rest ih =>
+    simp only [List.foldr_cons, Std.HashMap.getD_insert, List.filter_cons]
+    split
+    · rename_i h
+      rw [← ih, eq_of_beq h]
+    · exact ih
+
+/-- The grouped decoding of a study's rows is the row-wise one: the terminal
+failing names by `terminalFailingOf` and each evaluation by
+`evaluationOfRows`. -/
+theorem storeOfRows_eq (study : Study) (enrollments : Array SelectEnrollments.Row)
+    (scores : Array SelectScores.Row) (admissions : Array SelectAdmissions.Row)
+    (exclusions : Array SelectExclusions.Row) (evaluations : Array SelectEvaluations.Row)
+    (components : Array SelectEvaluationComponents.Row) (verdicts : Array SelectVerdicts.Row) :
+    storeOfRows study enrollments scores admissions exclusions evaluations components verdicts =
+      (do
+        let enrollmentRows ← enrollments.toList.mapM enrollmentOfRow
+        let scoreRows ← scores.toList.mapM scoreOfRow
+        let admissionRows ← admissions.toList.mapM admissionOfRow
+        let terminalFailing ← terminalFailingOf study.terminalEvaluation verdicts.toList
+        let evaluationRows ← evaluations.toList.mapM fun r =>
+          evaluationOfRows study.terminalEvaluation terminalFailing r components.toList
+            verdicts.toList
+        pure { Store.initial [] with
+          studies := [study],
+          enrollmentRows := enrollmentRows.map (study.id, ·),
+          scoreRows := scoreRows.map (study.id, ·),
+          admissionRows := admissionRows.map (study.id, ·),
+          exclusionRows := (exclusions.toList.map exclusionOfRow).map (study.id, ·),
+          evaluationRows := evaluationRows.map (study.id, ·) }) := by
+  simp only [storeOfRows, getD_byEvaluation, terminalFailingOf, verdictsOf, evaluationOfRows]
+  cases study.terminalEvaluation <;> rfl
 
 end Savi.Store

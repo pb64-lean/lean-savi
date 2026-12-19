@@ -216,8 +216,8 @@ with idle timeouts for external access. [Application guide](apps/experiments/REA
 
 **[Complete theorem inventory for the library and experiments application](docs/theorems.md)**
 
-The facade [pins 335 principal theorems](lean/BUILD.bazel) among the library’s
-759 public theorems. The tables highlight selected results.
+The facade [pins 389 principal theorems](lean/BUILD.bazel) among the library’s
+813 public theorems. The tables highlight selected results.
 Names are relative to `Savi`. On a probability space, the anytime bounds
 cover arbitrary host verdicts. Rejection is contained in a
 measurable evidence crossing, so the bound applies to its **outer measure**
@@ -259,9 +259,11 @@ even when the verdict event is nonmeasurable.
 | `Protocol.readyPrefix_longestPrefix`, `Protocol.delivery_order_independent` | Settlement stops at the first missing input. On a fixed roster, consistent delivery order, batching and duplicates leave final admissions, inputs, component wealths, evidence and fixed-verdict decisions unchanged. |
 | `Protocol.ProtocolStep.receipt_sound`, `Protocol.ProtocolStep.receipt_traceRejections` | A returned receipt binds the valuation digest, resolved stake rules, deciding rejection, committed prefix and bounded charge. It witnesses a trace rejection at the requested ID. |
 | `InMemory.sound`, `Store.Postgres.sound` | The in-memory runtime satisfies the storage contract over a lawful monad with a ticket source. PostgreSQL satisfies it under `Store.Postgres.Faithful`. |
+| `Store.SqlContract.sound`, `Store.Postgres.sound_of_contract`, `Store.SqlContract.enroll_ticket` | Under the per-query contract `Store.SqlContract` on transactions, selects in the order of their `ORDER BY`, inserts and the terminal update, the runtime over a backend of checked queries is a sound storage backend: from a store with the invariant it writes each ordered row at a key beyond the keys stored, where its select reads it back last. PostgreSQL is a sound storage backend under the contract on its generated queries. An enrollment that returns carries the ticket its run drew. |
 | `Storage.Sound.evaluate_rejectNull`, `Storage.Sound.resume_rejectNull`, `Storage.Sound.read_rejectNull` | A rejection returned by evaluation between trace states, resumption at a trace state or a read there, including through the terminal pointer, belongs to the stored study’s trace rejection event. |
 | `Storage.Sound.evaluate_rejectNull_of_registered`, `Storage.Sound.resume_rejectNull_of_registered`, `Storage.Sound.read_rejectNull_of_registered` | If the supplied ID is registered when the call starts, the rejection belongs to that ID’s own trace event. The same holds for PostgreSQL under `Store.Postgres.Faithful`. |
 | `anytime_typeI_le_trace`, `expected_falseRejections_le_trace` | On a sound trace with aligned inputs and the per-rule nulls, the study’s alpha bounds the outer measure of ever storing a rejection. For a fixed finite family of distinct studies charged to one account in a trace state, a measurable function dominates false rejections and has integral at most the account bound. |
+| `Store.Json.specOfText?_specToText`, `Store.studyOfRow_studyParams_total` | The JSON text of every specification parses and decodes back to that specification, so the stored columns of a study with a valid specification decode to the study. |
 | `Store.sortVerdicts_idempotent`, `Store.evaluationOfRows_evaluationParams` | Sorting verdicts by condition name twice gives the same order. Under the invariant and stored verdict order, decoding the columns of successful evaluation and component parameters recovers the evaluation, including a repeated veto. |
 
 ### Certified inference

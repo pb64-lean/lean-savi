@@ -14,9 +14,12 @@ A public theorem is a constant of theorem kind declared in one of the checked
 modules whose name is neither internal (a component starting with `_`,
 including the names of private declarations) nor one the toolchain generates
 next to a definition: equation lemmas, injectivity lemmas, `sizeOf` lemmas,
-constructor-index lemmas, congruence lemmas and the auxiliary proofs of
-compiled matches and derived instances. Projections of `Prop`-valued
-structure fields are theorems and are public.
+constructor-index lemmas, congruence lemmas, the unfolding equations of the
+course-of-values recursors of an inductive type (`brecOn.eq`, `brecOn_N.eq`)
+and the auxiliary proofs of compiled matches and derived instances.
+Projections of `Prop`-valued structure fields are theorems and are public,
+and so is the course-of-values recursor `brecOn` of an inductive
+proposition.
 -/
 
 namespace Test.AxiomCheck
@@ -39,10 +42,20 @@ def isGeneratedComponent (s : String) : Bool :=
     ["eq_", "proof_", "match_", "simp_", "spec_"].any fun p =>
       p.isPrefixOf s && (s.drop p.length).all Char.isDigit && s.length > p.length
 
+/-- Recognizes the unfolding equation `brecOn.eq` or `brecOn_N.eq` of a
+course-of-values recursor. The recursor itself is not recognized: that of an
+inductive proposition is a theorem. -/
+def isRecursorEquation : Name → Bool
+  | .str (.str _ r) "eq" =>
+    r == "brecOn" ||
+      ("brecOn_".isPrefixOf r && (r.drop "brecOn_".length).all Char.isDigit &&
+        r.length > "brecOn_".length)
+  | _ => false
+
 /-- Whether any component of the name marks it as generated. -/
 def isGenerated : Name → Bool
   | .anonymous => false
-  | .str p s => isGeneratedComponent s || isGenerated p
+  | .str p s => isGeneratedComponent s || isRecursorEquation (.str p s) || isGenerated p
   | .num _ _ => true
 
 /-- Whether a checked module name lies under one of the given prefixes. -/

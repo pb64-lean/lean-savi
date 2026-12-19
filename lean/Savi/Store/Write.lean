@@ -1,12 +1,12 @@
 import Savi.Store.Load
 
 /-!
-# Writing what a transition appended
+# What a transition appended
 
 The rows a transition of `Savi.Runtime.Ops` appended to a store, relation by
-relation, and their insertion through the generated queries: the suffix of
-each list past its length before the transition, and the terminal marks,
-the one update path of a study row.
+relation, and the parameters of their insertion through the generated
+queries: the suffix of each list past its length before the transition, and
+the terminal marks, the one update path of a study row.
 -/
 
 namespace Savi.Store
@@ -169,47 +169,5 @@ def componentParams (e : Evaluation) (index : Nat) (wealth : Rat) :
 def verdictParams (e : Evaluation) (v : Verdict) : InsertVerdict.Params :=
   { evaluationId := e.id.value, condition := v.name, holds := v.holds,
     inputsDigest := v.inputsDigest.bytes }
-
-/-- Writes the appended rows in relation order: studies, charges,
-enrollments, scores, admissions, exclusions, evaluations, each with its
-components then its verdicts, then the terminal marks, each of which must
-change one row. -/
-def write (conn : Session) (a : Appended) : DbM Unit := do
-  for s in a.studies do
-    -- A concurrent registration can claim the identity after the lookup.
-    let result ← DbM.query (InsertStudy.run conn (studyParams s))
-    if result.tag == "INSERT 0 0" then throw (.refused .duplicateStudy)
-    unless result.tag == "INSERT 0 1" do throw (.writeRefused "insert_study")
-  for c in a.charges do
-    let params := chargeParams c
-    DbM.ofExcept (checkNumericPair "error_budget_charges" "alpha" params.alphaNumerator params.alphaDenominator)
-    let _ ← DbM.query (InsertCharge.run conn params)
-  for (id, e) in a.enrollments do
-    let params ← DbM.ofExcept (enrollmentParams id e)
-    let _ ← DbM.query (InsertEnrollment.run conn params)
-  for (id, r) in a.scores do
-    let params := scoreParams id r
-    DbM.ofExcept (checkNumericPair "scores" "value" params.valueNumerator params.valueDenominator)
-    let _ ← DbM.query (InsertScore.run conn params)
-  for (id, ad) in a.admissions do
-    let params ← DbM.ofExcept (admissionParams id ad)
-    let _ ← DbM.query (InsertAdmission.run conn params)
-  for (id, x) in a.exclusions do
-    let _ ← DbM.query (InsertExclusion.run conn (exclusionParams id x))
-  for (id, e) in a.evaluations do
-    let params ← DbM.ofExcept (evaluationParams id e)
-    -- Another study can claim the same identity even while this study is locked.
-    let result ← DbM.query (InsertEvaluation.run conn params)
-    if result.tag == "INSERT 0 0" then throw (.refused .duplicateEvaluation)
-    unless result.tag == "INSERT 0 1" do throw (.writeRefused "insert_evaluation")
-    for (index, wealth) in (List.range e.components.length).zip e.components do
-      let params ← DbM.ofExcept (componentParams e index wealth)
-      let _ ← DbM.query (InsertEvaluationComponent.run conn params)
-    for v in e.verdicts do
-      let _ ← DbM.query (InsertVerdict.run conn (verdictParams e v))
-  for (id, e) in a.terminal do
-    let result ← DbM.query (MarkTerminal.run conn { id := id.value, terminalEvaluation := e.value })
-    unless result.tag == "UPDATE 1" do
-      throw (.writeRefused "mark_terminal")
 
 end Savi.Store

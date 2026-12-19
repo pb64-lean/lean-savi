@@ -1,17 +1,13 @@
-import Savi.Runtime.InMemory
-import Savi.Store.Write
+import Savi.Store.SqlOps
 
 /-!
 # The PostgreSQL runtime
 
-The `Runtime` instance over PostgreSQL: each operation loads the study's
-rows into a `Store` value inside one transaction, runs the pure transition of
-`Savi.Runtime.Ops` on it and writes back the rows the transition appended,
-so that the theorems about the transitions cover the executed path. Writers
-of one study are serialized by locking its row, writers of one account by
-locking the account's row; the reads `resume` and `read` take one read-only
-snapshot. Identities are drawn from the host's tickets as the in-memory
-runtime draws them, three per identity.
+The `Runtime` instance over PostgreSQL: the runtime over checked queries of
+`Savi.Store.SqlOps` on the generated queries and the transactions of a
+connection. Writers of one study are serialized by locking its row, writers
+of one account by locking the account's row; the reads `resume` and `read`
+take one read-only snapshot.
 -/
 
 namespace Savi.Store
@@ -104,60 +100,87 @@ def transaction {α : Type} (conn : Conn) (readOnly : Bool)
           | .transaction _ _ => pure (.error (.transaction "rollback" e))
           | _ => pure (.error err)
 
-/-- Loads the study in a snapshot for reads or under its row lock for writes. -/
-private def withStudy {Outcome α : Type} (id : StudyId) (readOnly : Bool)
-    (f : Session → Host Outcome → StudyId → Store → DbM α) : Postgres Outcome α := do
-  let env ← MonadReader.read
-  transaction env.conn readOnly fun conn => do
-    unless readOnly do
-      unless (← DbM.query (LockStudy.run conn { id := id.value })).isSome do
-        throw (.refused .unknownStudy)
-    let st ← load conn id
-    let some s := st.studies.head? | throw (.refused .unknownStudy)
-    f conn env.host s.id st
+/-- The generated queries on a session. -/
+def Postgres.sqlSession (session : Session) : SqlSession DbM where
+  selectStudy p := DbM.query (SelectStudy.run session p)
+  lockStudy p := DbM.query (LockStudy.run session p)
+  selectEnrollments p := DbM.query (SelectEnrollments.run session p)
+  selectScores p := DbM.query (SelectScores.run session p)
+  selectAdmissions p := DbM.query (SelectAdmissions.run session p)
+  selectExclusions p := DbM.query (SelectExclusions.run session p)
+  selectEvaluations p := DbM.query (SelectEvaluations.run session p)
+  selectEvaluationComponents p := DbM.query (SelectEvaluationComponents.run session p)
+  selectVerdicts p := DbM.query (SelectVerdicts.run session p)
+  selectBudget p := DbM.query (SelectBudget.run session p)
+  lockBudget p := DbM.query (LockBudget.run session p)
+  selectAccountCharges p := DbM.query (SelectAccountCharges.run session p)
+  selectEvaluationId p := DbM.query (SelectEvaluationId.run session p)
+  insertStudy p := DbM.query (InsertStudy.run session p)
+  insertCharge p := DbM.query (InsertCharge.run session p)
+  insertEnrollment p := DbM.query (InsertEnrollment.run session p)
+  insertScore p := DbM.query (InsertScore.run session p)
+  insertAdmission p := DbM.query (InsertAdmission.run session p)
+  insertExclusion p := DbM.query (InsertExclusion.run session p)
+  insertEvaluation p := DbM.query (InsertEvaluation.run session p)
+  insertEvaluationComponent p := DbM.query (InsertEvaluationComponent.run session p)
+  insertVerdict p := DbM.query (InsertVerdict.run session p)
+  markTerminal p := DbM.query (MarkTerminal.run session p)
+
+/-- The PostgreSQL backend: the generated queries in the transactions of a
+connection. -/
+def Postgres.sqlBackend (conn : Conn) : SqlBackend DbM where
+  Session := Session
+  ops := Postgres.sqlSession
+  transact := transaction conn
+
+/-- The entropy of an environment as the ticket source of the layer's monad. -/
+@[reducible] def Postgres.ticketSource {Outcome : Type} (env : Env Outcome) : TicketSource DbM :=
+  ⟨monadLift env.draw⟩
+
+/-- The rows of one study as a `Store`: its study row and its enrollments,
+scores, admissions, exclusions and evaluations, each paired with the
+identity the study row carries, and no other study, budget or charge;
+`none` when no study row has the identity. -/
+def loadStudy (conn : Session) (id : StudyId) : DbM (Option Store) :=
+  loadStudyWith (Postgres.sqlSession conn) id
+
+/-- The charges of an error budget account. -/
+def loadCharges (conn : Session) (a : AccountId) : DbM (List ErrorBudgetCharge) :=
+  loadChargesWith (Postgres.sqlSession conn) a
+
+/-- The store `register` reads: the named account's budget and charges, and
+no study. -/
+def loadAccount (conn : Session) (account : Option AccountId) : DbM Store :=
+  loadAccountWith (Postgres.sqlSession conn) account
+
+/-- `loadStudy`, refusing an unknown study. -/
+def load (conn : Session) (id : StudyId) : DbM Store :=
+  loadWith (Postgres.sqlSession conn) id
+
+/-- Writes the appended rows in relation order: studies, charges,
+enrollments, scores, admissions, exclusions, evaluations, each with its
+components then its verdicts, then the terminal marks, each of which must
+change one row. -/
+def write (conn : Session) (a : Appended) : DbM Unit :=
+  writeWith (Postgres.sqlSession conn) a
 
 /-- Locks the study row, loads the study, runs the transition and writes
 what it appended, in one transaction. The transition receives the stored
 study identity in PostgreSQL's canonical UUID spelling. -/
 def studyOp {Outcome α : Type} (id : StudyId)
     (f : Host Outcome → StudyId → Store → Except Savi.Error (α × Store)) : Postgres Outcome α :=
-  withStudy id false fun conn host id st => do
-    let (a, st') ← DbM.ofExcept ((f host id st).mapError .refused)
-    write conn (appended st st')
-    pure a
+  fun env => studyOpWith (Postgres.sqlBackend env.conn) env.host id f
 
 /-- Loads the study in a read-only snapshot and runs a read on it. -/
 def studyRead {Outcome α : Type} (id : StudyId)
     (f : Host Outcome → StudyId → Store → Except Savi.Error α) : Postgres Outcome α :=
-  withStudy id true fun _ host id st => DbM.ofExcept ((f host id st).mapError .refused)
-
-/-- A study load omits the evaluation identities owned by other studies. -/
-private def checkEvaluationId (conn : Session) (id : EvaluationId) : DbM Unit := do
-  if (← DbM.query (SelectEvaluationId.run conn { id := id.value })).isSome then
-    throw (.refused .duplicateEvaluation)
+  fun env => studyReadWith (Postgres.sqlBackend env.conn) env.host id f
 
 /-- Resumes a loaded study in the same transaction. Only a rebuilt evaluation
 needs a fresh identity across the database. A cache hit uses its stored identity. -/
 def resumeLoaded {Outcome : Type} (conn : Session) (host : Host Outcome) (id : StudyId)
-    (evalId : EvaluationId) (st : Store) : DbM Evaluation := do
-  let e ← DbM.ofExcept ((st.resume host id evalId).mapError .refused)
-  if (st.evaluation e.id).isNone then checkEvaluationId conn e.id
-  pure e
-
-/-- Supply the rows registration can inspect, leaving the order of all
-refusals to `Store.register`. An existing study precludes a charge. A
-missing account contributes no rows and cannot be charged without a lock. -/
-private def loadRegistration (conn : Session) (id : StudyId) (account : Option AccountId) :
-    DbM Store := do
-  let locked ← match account with
-    | none => pure none
-    | some a => do
-      let row ← DbM.query (LockBudget.run conn { id := a.value })
-      pure (row.map fun _ => a)
-  if let some row ← DbM.query (SelectStudy.run conn { id := id.value }) then
-    let study ← DbM.ofExcept (studyOfRow row)
-    return { Store.initial [] with studies := [study] }
-  loadAccount conn locked
+    (evalId : EvaluationId) (st : Store) : DbM Evaluation :=
+  resumeLoadedWith (Postgres.sqlSession conn) host id evalId st
 
 /-- An identity from three tickets, as the in-memory runtime draws it. -/
 def identity {Outcome : Type} : Postgres Outcome String := do
@@ -166,53 +189,25 @@ def identity {Outcome : Type} : Postgres Outcome String := do
   let c ← (TicketSource.draw : Postgres Outcome Ticket)
   pure (uuidOfTickets a b c)
 
-/-- Verdicts ordered by condition name in code-point order, which is the
-byte order of the names' UTF-8 encoding and so the order
-`select_verdicts.sql` reads them back under the collation `"C"`, whatever
-the database's default collation: the evaluation `evaluate` returns is the
-row a later load yields. -/
-def sortVerdicts (verdicts : List Verdict) : List Verdict :=
-  verdicts.mergeSort fun a b => Decidable.decide (a.name ≤ b.name)
-
-/-- The PostgreSQL runtime: `register` draws a study identity, locks the
-named account's row, loads the account and runs `Store.register`; `enroll`
-draws the ticket and runs `Store.enroll`; `score`, `admit` and `evaluate`
-run their transitions, `evaluate` with the verdicts ordered by condition
-name (`sortVerdicts`); `resume` and `read` run on a snapshot. -/
+/-- The PostgreSQL runtime: the runtime over checked queries
+(`SqlRuntime`) on the environment's connection, host and entropy. -/
 instance {Outcome : Type} : Runtime (Postgres Outcome) where
-  register spec := do
-    let id : StudyId := ⟨← identity⟩
-    let env ← MonadReader.read
-    transaction env.conn false fun conn => do
-      let st ← loadRegistration conn id spec.budgetAccount
-      match st.register env.host id spec with
-      | .error e => throw (.refused e)
-      | .ok st' =>
-        write conn (appended st st')
-        pure id
-  enroll id unit data := do
-    let ticket ← (TicketSource.draw : Postgres Outcome Ticket)
-    studyOp id fun host id st => st.enroll host id unit data ticket
-  score id unit arm value :=
-    studyOp id fun host id st => (st.score host id unit arm value).map fun st' => ((), st')
-  admit id unit := studyOp id fun host id st => st.admit host id unit
-  evaluate id verdicts := do
-    let evalId : EvaluationId := ⟨← identity⟩
-    withStudy id false fun conn host id st => do
-      match st.evaluate host id (sortVerdicts verdicts) evalId with
-      | .error .alreadyEvaluated =>
-        -- The identity check precedes the prefix check in the pure transition.
-        checkEvaluationId conn evalId
-        throw (.refused .alreadyEvaluated)
-      | .error e => throw (.refused e)
-      | .ok (e, st') =>
-        -- The insert checks global uniqueness atomically with the write.
-        write conn (appended st st')
-        pure e
-  resume id := do
-    let evalId : EvaluationId := ⟨← identity⟩
-    withStudy id true fun conn host id st => resumeLoaded conn host id evalId st
-  read id := studyRead id fun _ id st => Store.read id st
+  register spec := fun env =>
+    letI := Postgres.ticketSource env
+    registerWith (Postgres.sqlBackend env.conn) env.host spec
+  enroll id unit data := fun env =>
+    letI := Postgres.ticketSource env
+    enrollWith (Postgres.sqlBackend env.conn) env.host id unit data
+  score id unit arm value := fun env =>
+    scoreWith (Postgres.sqlBackend env.conn) env.host id unit arm value
+  admit id unit := fun env => admitWith (Postgres.sqlBackend env.conn) env.host id unit
+  evaluate id verdicts := fun env =>
+    letI := Postgres.ticketSource env
+    evaluateWith (Postgres.sqlBackend env.conn) env.host id verdicts
+  resume id := fun env =>
+    letI := Postgres.ticketSource env
+    resumeWith (Postgres.sqlBackend env.conn) env.host id
+  read id := fun env => readWith (Postgres.sqlBackend env.conn) env.host id
 
 /-- The parameters of `insert_error_budget.sql` for an account. -/
 def budgetParams (b : ErrorBudget) : InsertErrorBudget.Params :=

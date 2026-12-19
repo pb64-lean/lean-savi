@@ -133,6 +133,22 @@ theorem studyOfRow_registered (id : StudyId) (s : StudySpec) (hv : s.Valid)
       (SelectStudy.specializedPred_iff_validPred _).mp trivial⟩ = .ok (Study.registered id s) :=
   studyOfRow_studyParams (Study.registered id s) hv ht
 
+/-- Study parameters with the stored status and terminal pointer decode to the study:
+the text of a specification always reads back as that specification. -/
+theorem studyOfRow_studyParams_total (s : Study) (hv : s.specification.Valid) :
+    let p := studyParams s
+    studyOfRow ⟨⟨p.id, p.specification, p.specificationDigest, p.scoreDigest, s.status.toDb,
+      s.terminalEvaluation.map EvaluationId.value⟩,
+      (SelectStudy.specializedPred_iff_validPred _).mp trivial⟩ = .ok s :=
+  studyOfRow_studyParams s hv (Json.specOfText?_specToText s.specification)
+
+/-- The active row inserted at registration round-trips for every valid specification. -/
+theorem studyOfRow_registered_total (id : StudyId) (s : StudySpec) (hv : s.Valid) :
+    let p := studyParams (Study.registered id s)
+    studyOfRow ⟨⟨p.id, p.specification, p.specificationDigest, p.scoreDigest, .active, none⟩,
+      (SelectStudy.specializedPred_iff_validPred _).mp trivial⟩ = .ok (Study.registered id s) :=
+  studyOfRow_registered id s hv (Json.specOfText?_specToText s)
+
 /-! ### Components -/
 
 /-- The selected columns of a component insertion. -/
@@ -372,5 +388,48 @@ theorem evaluationOfRows_evaluationParams {st : Store} (hst : st.Invariant) {s :
   refine bind_ok.mpr ⟨_, verdictsOf_verdictParams e e.verdicts, ?_⟩
   exact congrArg (fun d => Except.ok (ε := Error) { e with decision := d })
     (decision_of_stored hst hs hterminal he)
+
+/-- The inserted evaluation row carries the identities of the evaluation and
+the study and decodes alone to the header of the evaluation. -/
+theorem evaluationOfRows_header_evaluationParams {id : StudyId} {e : Evaluation}
+    {p : InsertEvaluation.Params} (hp : evaluationParams id e = .ok p) :
+    p.id = e.id.value ∧ p.studyId = id.value ∧
+      ∃ r : SelectEvaluations.Row, r.val = evaluationData p ∧
+        evaluationOfRows none [] r [] [] = .ok e.header := by
+  simp only [evaluationParams, bind_ok] at hp
+  obtain ⟨i, hi, _, _, hp⟩ := hp
+  cases hp
+  obtain ⟨hpos, hnat⟩ := int64_ok hi
+  refine ⟨rfl, rfl, ⟨_, (SelectEvaluations.specializedPred_iff_validPred _).mp ?_⟩, rfl, ?_⟩
+  · exact ⟨bne_iff_ne.mpr hpos, rfl⟩
+  refine bind_ok.mpr ⟨_, hnat, ?_⟩
+  refine bind_ok.mpr ⟨_, digestOf_bytes _ _ e.prefixDigest, ?_⟩
+  refine bind_ok.mpr ⟨_, digestOf_bytes _ _ e.runtimeDigest, ?_⟩
+  refine bind_ok.mpr ⟨_, ratOf_pair _ _ e.evidence, ?_⟩
+  rfl
+
+/-- The inserted component row names its evaluation and its wealth columns
+decode to the wealth. -/
+theorem ratOf_componentParams {e : Evaluation} {i : Nat} {w : Rat}
+    {p : InsertEvaluationComponent.Params} (h : componentParams e i w = .ok p) :
+    p.evaluationId = e.id.value ∧
+      ratOf "evaluation_components" "wealth" p.wealthNumerator p.wealthDenominator = .ok w := by
+  obtain ⟨r, hr, hid, -, hw⟩ := component_ok h
+  rw [hr] at hid hw
+  exact ⟨hid, hw⟩
+
+/-- The component column of the inserted component row decodes to the index. -/
+theorem natOf32_componentParams {e : Evaluation} {i : Nat} {w : Rat}
+    {p : InsertEvaluationComponent.Params} (h : componentParams e i w = .ok p) :
+    natOf32 "evaluation_components" "component" p.component = .ok i := by
+  obtain ⟨r, hr, -, hi, -⟩ := component_ok h
+  rw [hr] at hi
+  exact hi
+
+/-- The inserted verdict row decodes to the verdict. -/
+theorem verdictOfRow_verdictParams (e : Evaluation) (v : Verdict) :
+    verdictOfRow (verdictRow (verdictParams e v)) = .ok v := by
+  simp only [verdictRow, verdictParams, verdictOfRow, digestOf_bytes]
+  rfl
 
 end Savi.Store

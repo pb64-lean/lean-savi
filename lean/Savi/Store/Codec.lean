@@ -247,6 +247,11 @@ def Decision.ofLabel (label : SaviDb.Types.SaviDecision) (failing : List String)
 theorem Decision.ofLabel_toLabel (d : Decision) : Decision.ofLabel d.toLabel d.failing = d := by
   cases d <;> rfl
 
+/-- A decision read from a label has that label. -/
+theorem Decision.toLabel_ofLabel (label : SaviDb.Types.SaviDecision) (failing : List String) :
+    (Decision.ofLabel label failing).toLabel = label := by
+  cases label <;> rfl
+
 /-- The failing names of verdicts: the names of those that do not hold, in
 order. -/
 def failingOf (verdicts : List Verdict) : List String :=
