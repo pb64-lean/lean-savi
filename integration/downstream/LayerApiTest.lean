@@ -3,6 +3,7 @@ import Savi.Spec
 import Savi.Runtime
 import Savi.Theory
 import Savi.ProtocolSoundness
+import Savi.ProtocolStore
 
 /-! A scored study registered through the public in-memory runtime. -/
 
@@ -31,6 +32,8 @@ def registered : Bool :=
 #check anytime_typeI_le
 #check Protocol.execTrace_fromTape
 #check InMemory.certified_anytime_typeI_le_assigned_sharp
+#check ProtocolStore.ProtocolSqlContract.runMove_sound
+#check @ProtocolStore.PostgresProtocol.runMove
 
 def main : IO UInt32 := do
   unless registered do

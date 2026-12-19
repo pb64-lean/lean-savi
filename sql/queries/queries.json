@@ -658,5 +658,282 @@
     "leanName": "SelectBudgets",
     "cardinality": "many",
     "parameters": []
+  },
+  "lock_protocol.sql": {
+    "leanName": "LockProtocol",
+    "cardinality": "zeroOrOne",
+    "parameters": []
+  },
+  "select_protocol_offers.sql": {
+    "leanName": "SelectProtocolOffers",
+    "cardinality": "many",
+    "parameters": []
+  },
+  "select_protocol_releases.sql": {
+    "leanName": "SelectProtocolReleases",
+    "cardinality": "many",
+    "parameters": []
+  },
+  "select_protocol_studies.sql": {
+    "leanName": "SelectProtocolStudies",
+    "cardinality": "many",
+    "parameters": []
+  },
+  "select_protocol_allocations.sql": {
+    "leanName": "SelectProtocolAllocations",
+    "cardinality": "many",
+    "parameters": []
+  },
+  "select_protocol_commitments.sql": {
+    "leanName": "SelectProtocolCommitments",
+    "cardinality": "many",
+    "parameters": []
+  },
+  "select_protocol_deliveries.sql": {
+    "leanName": "SelectProtocolDeliveries",
+    "cardinality": "many",
+    "parameters": []
+  },
+  "select_protocol_enrollments.sql": {
+    "leanName": "SelectProtocolEnrollments",
+    "cardinality": "many",
+    "parameters": []
+  },
+  "select_study_ids.sql": {
+    "leanName": "SelectStudyIds",
+    "cardinality": "many",
+    "parameters": []
+  },
+  "insert_protocol_offer.sql": {
+    "leanName": "InsertProtocolOffer",
+    "cardinality": "execute",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "sourceIdx",
+        "nullable": false
+      },
+      {
+        "position": 2,
+        "name": "unitId",
+        "nullable": false
+      },
+      {
+        "position": 3,
+        "name": "data",
+        "nullable": false
+      }
+    ]
+  },
+  "insert_protocol_release.sql": {
+    "leanName": "InsertProtocolRelease",
+    "cardinality": "execute",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "seq",
+        "nullable": false
+      },
+      {
+        "position": 2,
+        "name": "unitId",
+        "nullable": false
+      }
+    ]
+  },
+  "insert_protocol_study.sql": {
+    "leanName": "InsertProtocolStudy",
+    "cardinality": "execute",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "studyId",
+        "nullable": false
+      },
+      {
+        "position": 2,
+        "name": "sourceStart",
+        "nullable": false
+      },
+      {
+        "position": 3,
+        "name": "paused",
+        "nullable": false
+      }
+    ]
+  },
+  "update_protocol_paused.sql": {
+    "leanName": "UpdateProtocolPaused",
+    "cardinality": "execute",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "studyId",
+        "nullable": false
+      },
+      {
+        "position": 2,
+        "name": "paused",
+        "nullable": false
+      }
+    ]
+  },
+  "insert_protocol_allocation.sql": {
+    "leanName": "InsertProtocolAllocation",
+    "cardinality": "execute",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "studyId",
+        "nullable": false
+      },
+      {
+        "position": 2,
+        "name": "ordinal",
+        "nullable": false
+      },
+      {
+        "position": 3,
+        "name": "unitId",
+        "nullable": false
+      },
+      {
+        "position": 4,
+        "name": "sourceIdx",
+        "nullable": false
+      },
+      {
+        "position": 5,
+        "name": "allocationPrefix",
+        "nullable": false
+      },
+      {
+        "position": 6,
+        "name": "deliveryCount",
+        "nullable": false
+      }
+    ]
+  },
+  "insert_protocol_commitment.sql": {
+    "leanName": "InsertProtocolCommitment",
+    "cardinality": "execute",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "seq",
+        "nullable": false
+      },
+      {
+        "position": 2,
+        "name": "studyId",
+        "nullable": false
+      },
+      {
+        "position": 3,
+        "name": "kind",
+        "nullable": false
+      },
+      {
+        "position": 4,
+        "name": "sourceStart",
+        "nullable": true
+      },
+      {
+        "position": 5,
+        "name": "allocationOrdinal",
+        "nullable": true
+      }
+    ]
+  },
+  "insert_protocol_delivery.sql": {
+    "leanName": "InsertProtocolDelivery",
+    "cardinality": "execute",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "seq",
+        "nullable": false
+      },
+      {
+        "position": 2,
+        "name": "studyId",
+        "nullable": false
+      },
+      {
+        "position": 3,
+        "name": "unitId",
+        "nullable": false
+      },
+      {
+        "position": 4,
+        "name": "arm",
+        "nullable": true
+      },
+      {
+        "position": 5,
+        "name": "outcome",
+        "nullable": false
+      }
+    ]
+  },
+  "check_protocol_offers_dense.sql": {
+    "leanName": "CheckProtocolOffersDense",
+    "cardinality": "many",
+    "parameters": []
+  },
+  "check_protocol_releases_dense.sql": {
+    "leanName": "CheckProtocolReleasesDense",
+    "cardinality": "many",
+    "parameters": []
+  },
+  "check_protocol_commitments_dense.sql": {
+    "leanName": "CheckProtocolCommitmentsDense",
+    "cardinality": "many",
+    "parameters": []
+  },
+  "check_protocol_commitments_indexed.sql": {
+    "leanName": "CheckProtocolCommitmentsIndexed",
+    "cardinality": "many",
+    "parameters": []
+  },
+  "check_protocol_studies_indexed.sql": {
+    "leanName": "CheckProtocolStudiesIndexed",
+    "cardinality": "many",
+    "parameters": []
+  },
+  "check_protocol_studies_registered.sql": {
+    "leanName": "CheckProtocolStudiesRegistered",
+    "cardinality": "many",
+    "parameters": []
+  },
+  "check_protocol_allocations_dense.sql": {
+    "leanName": "CheckProtocolAllocationsDense",
+    "cardinality": "many",
+    "parameters": []
+  },
+  "check_protocol_allocations_offered.sql": {
+    "leanName": "CheckProtocolAllocationsOffered",
+    "cardinality": "many",
+    "parameters": []
+  },
+  "check_protocol_allocations_enrolled.sql": {
+    "leanName": "CheckProtocolAllocationsEnrolled",
+    "cardinality": "many",
+    "parameters": []
+  },
+  "check_protocol_deliveries_dense.sql": {
+    "leanName": "CheckProtocolDeliveriesDense",
+    "cardinality": "many",
+    "parameters": []
+  },
+  "check_protocol_deliveries_released.sql": {
+    "leanName": "CheckProtocolDeliveriesReleased",
+    "cardinality": "many",
+    "parameters": []
+  },
+  "check_protocol_deliveries_enrolled.sql": {
+    "leanName": "CheckProtocolDeliveriesEnrolled",
+    "cardinality": "many",
+    "parameters": []
   }
 }

@@ -35,6 +35,11 @@ alias(
 )
 
 alias(
+    name = "protocol_store",
+    actual = "//lean:protocol_store",
+)
+
+alias(
     name = "store",
     actual = "//lean:store",
 )
@@ -65,18 +70,22 @@ lean_lsp_server(
         "//apps/experiments:server_runtime",
         "//lean:protocol",
         "//lean:protocol_soundness",
+        "//lean:protocol_store",
         "//lean:savi",
         "//lean:soundness",
         "//lean:store_soundness",
         "//lean/Savi/Core:core",
         "//lean/Savi/Protocol:protocol",
+        "//lean/Savi/ProtocolStore:protocol_store",
         "//lean/Savi/Runtime:runtime",
         "//lean/Savi/Spec:spec",
         "//lean/Savi/Store:savi_db",
         "//lean/Savi/Store:store",
         "//lean/Savi/Theory:theory",
         "//lean/Test:axiom_check",
+        "//lean/Test:protocol_emulator",
         "//lean/Test:scripts",
+        "//lean/Test:sql_emulator",
         "@mathlib//:Mathlib",
         "@pg_lean//:pg_lean",
         "@pg_lean//Pg/Crypto:crypto",

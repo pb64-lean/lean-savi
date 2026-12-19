@@ -67,6 +67,57 @@ structure SqlSession (m : Type → Type) where
   /-- `mark_terminal.sql`. -/
   markTerminal : MarkTerminal.Params → m Pgx.Typed.CommandResult
 
+/-- The programs of `m` that are queries of the session. -/
+inductive SqlSession.Query {m : Type → Type} (q : SqlSession m) : {α : Type} → m α → Prop
+  /-- `select_study.sql`. -/
+  | selectStudy (p : SelectStudy.Params) : q.Query (q.selectStudy p)
+  /-- `lock_study.sql`. -/
+  | lockStudy (p : LockStudy.Params) : q.Query (q.lockStudy p)
+  /-- `select_enrollments.sql`. -/
+  | selectEnrollments (p : SelectEnrollments.Params) : q.Query (q.selectEnrollments p)
+  /-- `select_scores.sql`. -/
+  | selectScores (p : SelectScores.Params) : q.Query (q.selectScores p)
+  /-- `select_admissions.sql`. -/
+  | selectAdmissions (p : SelectAdmissions.Params) : q.Query (q.selectAdmissions p)
+  /-- `select_exclusions.sql`. -/
+  | selectExclusions (p : SelectExclusions.Params) : q.Query (q.selectExclusions p)
+  /-- `select_evaluations.sql`. -/
+  | selectEvaluations (p : SelectEvaluations.Params) : q.Query (q.selectEvaluations p)
+  /-- `select_evaluation_components.sql`. -/
+  | selectEvaluationComponents (p : SelectEvaluationComponents.Params) :
+      q.Query (q.selectEvaluationComponents p)
+  /-- `select_verdicts.sql`. -/
+  | selectVerdicts (p : SelectVerdicts.Params) : q.Query (q.selectVerdicts p)
+  /-- `select_budget.sql`. -/
+  | selectBudget (p : SelectBudget.Params) : q.Query (q.selectBudget p)
+  /-- `lock_budget.sql`. -/
+  | lockBudget (p : LockBudget.Params) : q.Query (q.lockBudget p)
+  /-- `select_account_charges.sql`. -/
+  | selectAccountCharges (p : SelectAccountCharges.Params) : q.Query (q.selectAccountCharges p)
+  /-- `select_evaluation_id.sql`. -/
+  | selectEvaluationId (p : SelectEvaluationId.Params) : q.Query (q.selectEvaluationId p)
+  /-- `insert_study.sql`. -/
+  | insertStudy (p : InsertStudy.Params) : q.Query (q.insertStudy p)
+  /-- `insert_charge.sql`. -/
+  | insertCharge (p : InsertCharge.Params) : q.Query (q.insertCharge p)
+  /-- `insert_enrollment.sql`. -/
+  | insertEnrollment (p : InsertEnrollment.Params) : q.Query (q.insertEnrollment p)
+  /-- `insert_score.sql`. -/
+  | insertScore (p : InsertScore.Params) : q.Query (q.insertScore p)
+  /-- `insert_admission.sql`. -/
+  | insertAdmission (p : InsertAdmission.Params) : q.Query (q.insertAdmission p)
+  /-- `insert_exclusion.sql`. -/
+  | insertExclusion (p : InsertExclusion.Params) : q.Query (q.insertExclusion p)
+  /-- `insert_evaluation.sql`. -/
+  | insertEvaluation (p : InsertEvaluation.Params) : q.Query (q.insertEvaluation p)
+  /-- `insert_evaluation_component.sql`. -/
+  | insertEvaluationComponent (p : InsertEvaluationComponent.Params) :
+      q.Query (q.insertEvaluationComponent p)
+  /-- `insert_verdict.sql`. -/
+  | insertVerdict (p : InsertVerdict.Params) : q.Query (q.insertVerdict p)
+  /-- `mark_terminal.sql`. -/
+  | markTerminal (p : MarkTerminal.Params) : q.Query (q.markTerminal p)
+
 /-- A backend of the runtime over checked queries: its sessions, the queries
 of a session and its transactions. -/
 structure SqlBackend (m : Type → Type) where
@@ -250,22 +301,31 @@ def loadLockedWith (q : SqlSession m) (id : StudyId) (readOnly : Bool) : m (Stud
   | none => throw (.refused .unknownStudy)
 
 /-- Locks the study row, loads the study, runs the transition and writes
-what it appended, in one transaction. The transition receives the stored
-study identity in the backend's canonical spelling. -/
+what it appended, on the session of an open transaction. The transition
+receives the stored study identity in the backend's canonical spelling. -/
+def studyOpIn (q : SqlSession m) (host : Host Outcome) (id : StudyId)
+    (f : Host Outcome → StudyId → Store → Except Savi.Error (α × Store)) : m α := do
+  let loaded ← loadLockedWith q id false
+  let result ← MonadExcept.ofExcept ((f host loaded.1 loaded.2).mapError Error.refused)
+  writeWith q (appended loaded.2 result.2)
+  pure result.1
+
+/-- `studyOpIn` in one transaction. -/
 def studyOpWith (sql : SqlBackend m) (host : Host Outcome) (id : StudyId)
     (f : Host Outcome → StudyId → Store → Except Savi.Error (α × Store)) : m α :=
-  sql.transact false fun s => do
-    let loaded ← loadLockedWith (sql.ops s) id false
-    let result ← MonadExcept.ofExcept ((f host loaded.1 loaded.2).mapError Error.refused)
-    writeWith (sql.ops s) (appended loaded.2 result.2)
-    pure result.1
+  sql.transact false fun s => studyOpIn (sql.ops s) host id f
 
-/-- Loads the study in a read-only snapshot and runs a read on it. -/
+/-- Loads the study and runs a read on it, on the session of an open
+transaction. -/
+def studyReadIn (q : SqlSession m) (host : Host Outcome) (id : StudyId)
+    (f : Host Outcome → StudyId → Store → Except Savi.Error α) : m α := do
+  let loaded ← loadLockedWith q id true
+  MonadExcept.ofExcept ((f host loaded.1 loaded.2).mapError Error.refused)
+
+/-- `studyReadIn` in a read-only snapshot. -/
 def studyReadWith (sql : SqlBackend m) (host : Host Outcome) (id : StudyId)
     (f : Host Outcome → StudyId → Store → Except Savi.Error α) : m α :=
-  sql.transact true fun s => do
-    let loaded ← loadLockedWith (sql.ops s) id true
-    MonadExcept.ofExcept ((f host loaded.1 loaded.2).mapError Error.refused)
+  sql.transact true fun s => studyReadIn (sql.ops s) host id f
 
 /-- Refuses an evaluation identity stored under any study: a study load
 omits the evaluations of other studies. -/
@@ -302,17 +362,22 @@ def identityWith : m String := do
   let c ← (TicketSource.draw : m Ticket)
   pure (uuidOfTickets a b c)
 
+/-- Locks the named account's row, loads the account and writes
+`Store.register` under the identity, on the session of an open transaction. -/
+def registerIn (q : SqlSession m) (host : Host Outcome) (id : StudyId) (spec : StudySpec) :
+    m StudyId := do
+  let st ← loadRegistrationWith q id spec.budgetAccount
+  match st.register host id spec with
+  | .error e => throw (.refused e)
+  | .ok st' =>
+    writeWith q (appended st st')
+    pure id
+
 /-- Draws a study identity, locks the named account's row, loads the account
 and commits `Store.register`. -/
 def registerWith (sql : SqlBackend m) (host : Host Outcome) (spec : StudySpec) : m StudyId := do
   let id ← identityWith
-  sql.transact false fun s => do
-    let st ← loadRegistrationWith (sql.ops s) ⟨id⟩ spec.budgetAccount
-    match st.register host ⟨id⟩ spec with
-    | .error e => throw (.refused e)
-    | .ok st' =>
-      writeWith (sql.ops s) (appended st st')
-      pure ⟨id⟩
+  sql.transact false fun s => registerIn (sql.ops s) host ⟨id⟩ spec
 
 /-- Draws the ticket and commits `Store.enroll`. -/
 def enrollWith (sql : SqlBackend m) (host : Host Outcome) (id : StudyId) (unit : UnitId)
@@ -330,31 +395,41 @@ def admitWith (sql : SqlBackend m) (host : Host Outcome) (id : StudyId) (unit : 
     m (Option String) :=
   studyOpWith sql host id fun host id st => st.admit host id unit
 
-/-- Draws an evaluation identity and commits `Store.evaluate` on the verdicts
-ordered by condition name (`sortVerdicts`). The identity check precedes the
-prefix check in the pure transition, so a refusal as already evaluated
-checks the identity across the database first; the insert checks it
-atomically with the write. -/
+/-- Locks the study row, loads the study and writes `Store.evaluate` on the
+verdicts ordered by condition name (`sortVerdicts`) under the identity, on
+the session of an open transaction. The identity check precedes the prefix
+check in the pure transition, so a refusal as already evaluated checks the
+identity across the database first; the insert checks it atomically with the
+write. -/
+def evaluateIn (q : SqlSession m) (host : Host Outcome) (id : StudyId)
+    (verdicts : List Verdict) (evalId : EvaluationId) : m Evaluation := do
+  let loaded ← loadLockedWith q id false
+  match loaded.2.evaluate host loaded.1 (sortVerdicts verdicts) evalId with
+  | .error .alreadyEvaluated =>
+    checkEvaluationIdWith q evalId
+    throw (.refused .alreadyEvaluated)
+  | .error e => throw (.refused e)
+  | .ok (e, st') =>
+    writeWith q (appended loaded.2 st')
+    pure e
+
+/-- Draws an evaluation identity and commits `evaluateIn`. -/
 def evaluateWith (sql : SqlBackend m) (host : Host Outcome) (id : StudyId)
     (verdicts : List Verdict) : m Evaluation := do
   let evalId ← identityWith
-  sql.transact false fun s => do
-    let loaded ← loadLockedWith (sql.ops s) id false
-    match loaded.2.evaluate host loaded.1 (sortVerdicts verdicts) ⟨evalId⟩ with
-    | .error .alreadyEvaluated =>
-      checkEvaluationIdWith (sql.ops s) ⟨evalId⟩
-      throw (.refused .alreadyEvaluated)
-    | .error e => throw (.refused e)
-    | .ok (e, st') =>
-      writeWith (sql.ops s) (appended loaded.2 st')
-      pure e
+  sql.transact false fun s => evaluateIn (sql.ops s) host id verdicts ⟨evalId⟩
+
+/-- Loads the study and resumes it under the identity, on the session of an
+open transaction. -/
+def resumeIn (q : SqlSession m) (host : Host Outcome) (id : StudyId) (evalId : EvaluationId) :
+    m Evaluation := do
+  let loaded ← loadLockedWith q id true
+  resumeLoadedWith q host loaded.1 evalId loaded.2
 
 /-- Draws an identity for a rebuilt evaluation and resumes on a snapshot. -/
 def resumeWith (sql : SqlBackend m) (host : Host Outcome) (id : StudyId) : m Evaluation := do
   let evalId ← identityWith
-  sql.transact true fun s => do
-    let loaded ← loadLockedWith (sql.ops s) id true
-    resumeLoadedWith (sql.ops s) host loaded.1 ⟨evalId⟩ loaded.2
+  sql.transact true fun s => resumeIn (sql.ops s) host id ⟨evalId⟩
 
 /-- Reads the study on a snapshot. -/
 def readWith (sql : SqlBackend m) (host : Host Outcome) (id : StudyId) : m StudyView :=
@@ -389,5 +464,47 @@ instance : Runtime (SqlRuntime sql host) where
   read := readWith sql host
 
 end SqlRuntime
+
+/-! ### The runtime inside one transaction -/
+
+/-- The runtime on the session of an open transaction of a backend under a
+host: the session in a reader over the monad of the backend. Its operations
+are the transaction bodies of `SqlRuntime`, so several run in one
+transaction. -/
+def SessionRuntime (sql : SqlBackend m) (_host : Host Outcome) : Type → Type :=
+  ReaderT sql.Session m
+
+namespace SessionRuntime
+
+variable {sql : SqlBackend m} {host : Host Outcome}
+
+instance : Monad (SessionRuntime sql host) := inferInstanceAs (Monad (ReaderT sql.Session m))
+
+instance : TicketSource (SessionRuntime sql host) where
+  draw := fun _ => (TicketSource.draw : m Ticket)
+
+/-- The operations of `SqlRuntime` without their transactions: identities
+and tickets are drawn as there, a writing operation locks the row of its
+study, or of the account a registration names, before it reads. -/
+instance : Runtime (SessionRuntime sql host) where
+  register spec := fun s => do
+    let id ← identityWith
+    registerIn (sql.ops s) host ⟨id⟩ spec
+  enroll id unit data := fun s => do
+    let ticket ← (TicketSource.draw : m Ticket)
+    studyOpIn (sql.ops s) host id fun host id st => st.enroll host id unit data ticket
+  score id unit arm value := fun s =>
+    studyOpIn (sql.ops s) host id fun host id st =>
+      (st.score host id unit arm value).map fun st' => ((), st')
+  admit id unit := fun s => studyOpIn (sql.ops s) host id fun host id st => st.admit host id unit
+  evaluate id verdicts := fun s => do
+    let evalId ← identityWith
+    evaluateIn (sql.ops s) host id verdicts ⟨evalId⟩
+  resume id := fun s => do
+    let evalId ← identityWith
+    resumeIn (sql.ops s) host id ⟨evalId⟩
+  read id := fun s => studyReadIn (sql.ops s) host id fun _ id st => Store.read id st
+
+end SessionRuntime
 
 end Savi.Store

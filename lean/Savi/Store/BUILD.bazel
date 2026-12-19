@@ -23,6 +23,18 @@ pg_query_set(
         "//sql:queries/check_inputs_complete.sql",
         "//sql:queries/check_propensities_on_grid.sql",
         "//sql:queries/check_propensities_within_floor.sql",
+        "//sql:queries/check_protocol_allocations_dense.sql",
+        "//sql:queries/check_protocol_allocations_enrolled.sql",
+        "//sql:queries/check_protocol_allocations_offered.sql",
+        "//sql:queries/check_protocol_commitments_dense.sql",
+        "//sql:queries/check_protocol_commitments_indexed.sql",
+        "//sql:queries/check_protocol_deliveries_dense.sql",
+        "//sql:queries/check_protocol_deliveries_enrolled.sql",
+        "//sql:queries/check_protocol_deliveries_released.sql",
+        "//sql:queries/check_protocol_offers_dense.sql",
+        "//sql:queries/check_protocol_releases_dense.sql",
+        "//sql:queries/check_protocol_studies_indexed.sql",
+        "//sql:queries/check_protocol_studies_registered.sql",
         "//sql:queries/check_scores_bounded.sql",
         "//sql:queries/check_selection_recorded.sql",
         "//sql:queries/check_specification_digests_recorded.sql",
@@ -34,10 +46,17 @@ pg_query_set(
         "//sql:queries/insert_evaluation.sql",
         "//sql:queries/insert_evaluation_component.sql",
         "//sql:queries/insert_exclusion.sql",
+        "//sql:queries/insert_protocol_allocation.sql",
+        "//sql:queries/insert_protocol_commitment.sql",
+        "//sql:queries/insert_protocol_delivery.sql",
+        "//sql:queries/insert_protocol_offer.sql",
+        "//sql:queries/insert_protocol_release.sql",
+        "//sql:queries/insert_protocol_study.sql",
         "//sql:queries/insert_score.sql",
         "//sql:queries/insert_study.sql",
         "//sql:queries/insert_verdict.sql",
         "//sql:queries/lock_budget.sql",
+        "//sql:queries/lock_protocol.sql",
         "//sql:queries/lock_study.sql",
         "//sql:queries/mark_terminal.sql",
         "//sql:queries/select_account_charges.sql",
@@ -49,9 +68,18 @@ pg_query_set(
         "//sql:queries/select_evaluation_id.sql",
         "//sql:queries/select_evaluations.sql",
         "//sql:queries/select_exclusions.sql",
+        "//sql:queries/select_protocol_allocations.sql",
+        "//sql:queries/select_protocol_commitments.sql",
+        "//sql:queries/select_protocol_deliveries.sql",
+        "//sql:queries/select_protocol_enrollments.sql",
+        "//sql:queries/select_protocol_offers.sql",
+        "//sql:queries/select_protocol_releases.sql",
+        "//sql:queries/select_protocol_studies.sql",
         "//sql:queries/select_scores.sql",
         "//sql:queries/select_study.sql",
+        "//sql:queries/select_study_ids.sql",
         "//sql:queries/select_verdicts.sql",
+        "//sql:queries/update_protocol_paused.sql",
     ],
     manifest = "//sql:queries/queries.json",
 )
@@ -77,6 +105,7 @@ lean_pg_library(
         "//sql:migrations/0011_error_budget_charges.sql",
         "//sql:migrations/0012_triggers.sql",
         "//sql:migrations/0013_terminal_evaluation.sql",
+        "//sql:migrations/0014_protocol.sql",
     ],
     queries = ":queries",
     schemas = ["savi"],
@@ -124,9 +153,9 @@ lean_library(
 # rationals and on the stripped forms PostgreSQL returns, the decimal and
 # hexadecimal text, the JSON encoding through its text form, the rows a
 # transition appends, the report of a store, a model of the PostgreSQL
-# runtime that meets the transactional contract, and a relational emulator
-# of the checked queries, its selects sorted as the queries order their
-# rows, that meets the per-query contract; both run the fixtures' studies.
+# runtime that meets the transactional contract, and the relational emulator
+# of the checked queries (`//lean/Test:sql_emulator`), its selects sorted as
+# the queries order their rows; both run the fixtures' studies.
 lean_test(
     name = "store_test",
     size = "small",
@@ -135,6 +164,7 @@ lean_test(
     deps = [
         ":store",
         "//lean/Test:scripts",
+        "//lean/Test:sql_emulator",
     ],
 )
 
@@ -348,6 +378,11 @@ lean_assurance_test(
         "Savi.Store.SqlContract.enroll_ticket",
         "Savi.Store.SqlContract.sound",
         "Savi.Store.Postgres.sound_of_contract",
+        "Savi.Store.LoadsStudy.reads",
+        "Savi.Store.SqlContract.loadLockedWith_sound",
+        "Savi.Store.SqlContract.sessionSound",
+        "Savi.Store.SqlContract.sessionEnroll_ticket",
+        "Savi.Store.SqlContract.kept",
     ],
     principal_theorem_types = {
         "Savi.Store.Decimal.nat?_natDigits": "∀ (n : Nat), Savi.Store.Decimal.nat? (Pg.natDigits n) = Option.some n",
@@ -485,6 +520,11 @@ lean_assurance_test(
         "Savi.Store.SqlContract.enroll_ticket": "∀ {m : Type → Type} [Monad m] [MonadExcept Savi.Store.Error m] [Savi.TicketSource m] {B : Savi.Storage m Savi.Store.Error} {sql : Savi.Store.SqlBackend m} {Outcome : Type} {host : Savi.Host Outcome}, Savi.Store.SqlContract B sql → ∀ {id : Savi.StudyId} {unit : Savi.UnitId} {data : Savi.EnrollmentData} {d d' : B.State} {e : Savi.Enrollment}, B.Runs (Savi.Store.enrollWith sql host id unit data) d (Except.ok e) d' → ∃ (d₁ : B.State), B.Runs Savi.TicketSource.draw d (Except.ok e.ticket) d₁ ∧ B.Runs (Savi.Store.studyOpWith sql host id fun (host : Savi.Host Outcome) (id : Savi.StudyId) (st : Savi.Store) => Savi.Store.enroll host id unit data e.ticket st) d₁ (Except.ok e) d'",
         "Savi.Store.SqlContract.sound": "∀ {m : Type → Type} [Monad m] [MonadExcept Savi.Store.Error m] [Savi.TicketSource m] {B : Savi.Storage m Savi.Store.Error} {sql : Savi.Store.SqlBackend m} {Outcome : Type}, Savi.Store.SqlContract B sql → ∀ (host : Savi.Host Outcome), Savi.Storage.Sound (m := Savi.Store.SqlRuntime sql host) B host",
         "Savi.Store.Postgres.sound_of_contract": "∀ {Outcome : Type} {B : Savi.Storage Savi.Store.DbM Savi.Store.Error} {env : Savi.Store.Env Outcome}, Savi.Store.Postgres.Contract B env → (Savi.Store.Postgres.storage B env).Sound env.host",
+        "Savi.Store.LoadsStudy.reads": "∀ {st p : Savi.Store} {s : Savi.Study}, st.LoadsStudy s p → p.study s.id = Option.some s ∧ p.enrollments s.id = st.enrollments s.id ∧ p.admissions s.id = st.admissions s.id ∧ p.evaluations s.id = st.evaluations s.id ∧ (st.Invariant → (∀ (unit : Savi.UnitId), p.excluded s.id unit = st.excluded s.id unit) ∧ (∀ (design : Savi.Design) (e : Savi.Enrollment) (unit : Savi.UnitId), Savi.inputOf design e (p.scores s.id unit) = Savi.inputOf design e (st.scores s.id unit)) ∧ Savi.inputs p s = Savi.inputs st s)",
+        "Savi.Store.SqlContract.loadLockedWith_sound": "∀ {m : Type → Type} [Monad m] [MonadExcept Savi.Store.Error m] [Savi.TicketSource m] {B : Savi.Storage m Savi.Store.Error} {sql : Savi.Store.SqlBackend m}, Savi.Store.SqlContract B sql → ∀ {s : sql.Session} {id : Savi.StudyId} {readOnly : Bool} {d d' : B.State} {x : Savi.StudyId × Savi.Store}, B.Runs (Savi.Store.loadLockedWith (sql.ops s) id readOnly) d (Except.ok x) d' → B.view d' = B.view d ∧ ∃ (st : Savi.Study), st.id = B.key id ∧ x.fst = st.id ∧ (B.view d).LoadsStudy st x.snd",
+        "Savi.Store.SqlContract.sessionSound": "∀ {m : Type → Type} [Monad m] [MonadExcept Savi.Store.Error m] [Savi.TicketSource m] {B : Savi.Storage m Savi.Store.Error} {sql : Savi.Store.SqlBackend m} {Outcome : Type}, Savi.Store.SqlContract B sql → ∀ (host : Savi.Host Outcome), (Savi.Store.sessionStorage B sql host).Sound host",
+        "Savi.Store.SqlContract.sessionEnroll_ticket": "∀ {m : Type → Type} [Monad m] [MonadExcept Savi.Store.Error m] [Savi.TicketSource m] {B : Savi.Storage m Savi.Store.Error} {sql : Savi.Store.SqlBackend m} {Outcome : Type} {host : Savi.Host Outcome}, Savi.Store.SqlContract B sql → ∀ {s : sql.Session} {id : Savi.StudyId} {unit : Savi.UnitId} {data : Savi.EnrollmentData} {d d' : B.State} {e : Savi.Enrollment}, B.Runs ((Savi.Runtime.enroll id unit data : Savi.Store.SessionRuntime sql host Savi.Enrollment) s) d (Except.ok e) d' → ∃ (d₁ : B.State), B.Runs Savi.TicketSource.draw d (Except.ok e.ticket) d₁ ∧ B.Runs (Savi.Store.studyOpIn (sql.ops s) host id fun (host : Savi.Host Outcome) (id : Savi.StudyId) (st : Savi.Store) => Savi.Store.enroll host id unit data e.ticket st) d₁ (Except.ok e) d'",
+        "Savi.Store.SqlContract.kept": "∀ {m : Type → Type} [Monad m] [MonadExcept Savi.Store.Error m] [Savi.TicketSource m] {B : Savi.Storage m Savi.Store.Error} {sql : Savi.Store.SqlBackend m}, Savi.Store.SqlContract B sql → ∀ {R : B.State → B.State → Prop}, Savi.Store.Kept B sql R → ∀ (s : sql.Session), (∀ (id : Savi.StudyId) (readOnly : Bool) (d : B.State) (x : Savi.StudyId × Savi.Store) (d' : B.State), B.Runs (Savi.Store.loadLockedWith (sql.ops s) id readOnly) d (Except.ok x) d' → R d d') ∧ ∀ {Outcome : Type} (host : Savi.Host Outcome), (∀ {α : Type} (id : Savi.StudyId) (f : Savi.Host Outcome → Savi.StudyId → Savi.Store → Except Savi.Error (α × Savi.Store)) (d : B.State) (a : α) (d' : B.State), B.Runs (Savi.Store.studyOpIn (sql.ops s) host id f) d (Except.ok a) d' → R d d') ∧ (∀ (id : Savi.StudyId) (spec : Savi.StudySpec) (d : B.State) (a : Savi.StudyId) (d' : B.State), B.Runs (Savi.Store.registerIn (sql.ops s) host id spec) d (Except.ok a) d' → R d d') ∧ (∀ (id : Savi.StudyId) (verdicts : List Savi.Verdict) (evalId : Savi.EvaluationId) (d : B.State) (a : Savi.Evaluation) (d' : B.State), B.Runs (Savi.Store.evaluateIn (sql.ops s) host id verdicts evalId) d (Except.ok a) d' → R d d') ∧ (∀ (id : Savi.StudyId) (evalId : Savi.EvaluationId) (d : B.State) (a : Savi.Evaluation) (d' : B.State), B.Runs (Savi.Store.resumeIn (sql.ops s) host id evalId) d (Except.ok a) d' → R d d') ∧ ∀ {α : Type} (id : Savi.StudyId) (f : Savi.Host Outcome → Savi.StudyId → Savi.Store → Except Savi.Error α) (d : B.State) (a : α) (d' : B.State), B.Runs (Savi.Store.studyReadIn (sql.ops s) host id f) d (Except.ok a) d' → R d d'",
     },
     allowed_axioms = [
         "propext",

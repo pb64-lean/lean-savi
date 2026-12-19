@@ -1,0 +1,208 @@
+load("@lean-pgx//bazel:defs.bzl", "pg_live_test")
+load("@rules_lean//lean:defs.bzl", "lean_assurance_test", "lean_binary", "lean_library", "lean_test")
+
+package(default_visibility = ["//visibility:public"])
+
+# The protocol over the store: the codecs of the journal's rows with their
+# round trips, one protocol move as one transaction of a backend of checked
+# queries, the per-query contract under which a committed move is a protocol
+# step, the protocol over PostgreSQL on the generated runners, and the
+# run-checkable predicates of a persisted journal.
+# Imports Protocol, Store and the generated library, never Theory or Mathlib.
+lean_library(
+    name = "protocol_store",
+    srcs = [
+        "Check.lean",
+        "Codec.lean",
+        "Ops.lean",
+        "Postgres.lean",
+        "RoundTrip.lean",
+        "Soundness.lean",
+    ],
+    strip_module_prefix = "lean",
+    deps = [
+        "//lean/Savi/Protocol:protocol",
+        "//lean/Savi/Store:savi_db",
+        "//lean/Savi/Store:store",
+        "@pg_lean//:pg_lean",
+    ],
+)
+
+# Unit tests of the protocol over the store that need no database: the
+# codecs of the journal's rows, and the emulator of the protocol's checked
+# queries, its selects sorted as the queries order their rows, running the
+# moves of the protocol.
+lean_test(
+    name = "protocol_store_test",
+    size = "small",
+    srcs = ["Test/ProtocolStoreTest.lean"],
+    strip_module_prefix = "lean",
+    deps = [
+        ":protocol_store",
+        "//lean/Test:protocol_emulator",
+    ],
+)
+
+# The axiom check of the layer: every public theorem enumerated by name.
+lean_test(
+    name = "protocol_store_axioms_test",
+    size = "small",
+    srcs = ["Test/AxiomsTest.lean"],
+    strip_module_prefix = "lean",
+    deps = [
+        ":protocol_store",
+        "//lean/Test:axiom_check",
+    ],
+)
+
+# Every public theorem of the layer with its axioms limited to the three of
+# the toolchain. The layers beneath, pg-lean, lean-pgx, the generated
+# library and the TLS foundation beneath the connection are audited by
+# their own targets or pinned. The native target list covers the PostgreSQL
+# client's CString scanner and the TLS libraries it links.
+lean_assurance_test(
+    name = "protocol_store_assurance",
+    size = "small",
+    policy_mode = "exact",
+    module_prefixes = ["Savi.ProtocolStore"],
+    unaudited_module_prefixes = [
+        "Savi.Core",
+        "Savi.Spec",
+        "Savi.Runtime",
+        "Savi.Protocol",
+        "Savi.Store",
+        "Pg",
+        "Pgx",
+        "SaviDb",
+        "Tls",
+        "TLS13",
+        "HaclStar",
+    ],
+    principal_theorems = [
+        "Savi.ProtocolStore.OutcomeCodec.decode_encode",
+        "Savi.ProtocolStore.OutcomeCodec.stringOfBytes_toByteArray",
+        "Savi.ProtocolStore.OutcomeCodec.ratOfText_ratToText",
+        "Savi.ProtocolStore.dataOfText?_dataToText",
+        "Savi.ProtocolStore.offerOfRow_offerParams",
+        "Savi.ProtocolStore.releaseOfRow_releaseParams",
+        "Savi.ProtocolStore.metaOfRow_metaParams",
+        "Savi.ProtocolStore.allocationOfRow_allocationParams",
+        "Savi.ProtocolStore.commitmentOfRow_registration",
+        "Savi.ProtocolStore.commitmentOfRow_allocation",
+        "Savi.ProtocolStore.deliveryOfRow_deliveryParams",
+        "Savi.ProtocolStore.ProtocolSqlContract.toSqlContract",
+        "Savi.ProtocolStore.ProtocolSqlContract.pureKeeps",
+        "Savi.ProtocolStore.ProtocolSqlContract.drawKeeps",
+        "Savi.ProtocolStore.ProtocolSqlContract.rawFixed",
+        "Savi.ProtocolStore.ProtocolSqlContract.snapshotKeeps",
+        "Savi.ProtocolStore.ProtocolSqlContract.commitKeeps",
+        "Savi.ProtocolStore.ProtocolSqlContract.runtimeKeeps",
+        "Savi.ProtocolStore.ProtocolSqlContract.lockProtocol",
+        "Savi.ProtocolStore.ProtocolSqlContract.selectProtocolOffers",
+        "Savi.ProtocolStore.ProtocolSqlContract.selectProtocolReleases",
+        "Savi.ProtocolStore.ProtocolSqlContract.selectProtocolStudies",
+        "Savi.ProtocolStore.ProtocolSqlContract.selectProtocolAllocations",
+        "Savi.ProtocolStore.ProtocolSqlContract.selectProtocolCommitments",
+        "Savi.ProtocolStore.ProtocolSqlContract.selectProtocolDeliveries",
+        "Savi.ProtocolStore.ProtocolSqlContract.insertProtocolOffer",
+        "Savi.ProtocolStore.ProtocolSqlContract.insertProtocolRelease",
+        "Savi.ProtocolStore.ProtocolSqlContract.insertProtocolStudy",
+        "Savi.ProtocolStore.ProtocolSqlContract.updateProtocolPaused",
+        "Savi.ProtocolStore.ProtocolSqlContract.insertProtocolAllocation",
+        "Savi.ProtocolStore.ProtocolSqlContract.insertProtocolCommitment",
+        "Savi.ProtocolStore.ProtocolSqlContract.insertProtocolDelivery",
+        "Savi.ProtocolStore.ProtocolSqlContract.runMove_sound",
+        "Savi.ProtocolStore.ProtocolSqlContract.runMove_enroll_ticket",
+        "Savi.ProtocolStore.ProtocolSqlContract.resume_keeps",
+    ],
+    principal_theorem_types = {
+        "Savi.ProtocolStore.OutcomeCodec.decode_encode": "∀ {O : Type} (self : Savi.ProtocolStore.OutcomeCodec O) (o : O), self.decode (self.encode o) = Except.ok o",
+        "Savi.ProtocolStore.OutcomeCodec.stringOfBytes_toByteArray": "∀ (s : String), Savi.ProtocolStore.OutcomeCodec.stringOfBytes s.toByteArray = Except.ok s",
+        "Savi.ProtocolStore.OutcomeCodec.ratOfText_ratToText": "∀ (q : Rat), Savi.ProtocolStore.OutcomeCodec.ratOfText (Savi.ProtocolStore.OutcomeCodec.ratToText q) = Except.ok q",
+        "Savi.ProtocolStore.dataOfText?_dataToText": "∀ (d : Savi.EnrollmentData), Savi.ProtocolStore.dataOfText? (Savi.ProtocolStore.dataToText d) = Except.ok d",
+        "Savi.ProtocolStore.offerOfRow_offerParams": "∀ {idx : Nat} {x : Savi.Protocol.Offer} {p : SaviDb.Queries.InsertProtocolOffer.Params}, Savi.ProtocolStore.offerParams idx x = Except.ok p → ∃ (r : SaviDb.Queries.SelectProtocolOffers.Row), r.val = { sourceIdx := p.sourceIdx, unitId := p.unitId, data := p.data } ∧ Savi.ProtocolStore.offerOfRow r = Except.ok (idx, x)",
+        "Savi.ProtocolStore.releaseOfRow_releaseParams": "∀ {seq : Nat} {unit : Savi.UnitId} {p : SaviDb.Queries.InsertProtocolRelease.Params}, Savi.ProtocolStore.releaseParams seq unit = Except.ok p → ∃ (r : SaviDb.Queries.SelectProtocolReleases.Row), r.val = { seq := p.seq, unitId := p.unitId } ∧ Savi.ProtocolStore.releaseOfRow r = Except.ok (seq, unit)",
+        "Savi.ProtocolStore.metaOfRow_metaParams": "∀ {id : Savi.StudyId} {sourceStart : Nat} {paused : Bool} {p : SaviDb.Queries.InsertProtocolStudy.Params}, Savi.ProtocolStore.metaParams id sourceStart paused = Except.ok p → ∃ (r : SaviDb.Queries.SelectProtocolStudies.Row), r.val = { studyId := p.studyId, sourceStart := p.sourceStart, paused := p.paused } ∧ Savi.ProtocolStore.metaOfRow r = Except.ok (id, sourceStart, paused)",
+        "Savi.ProtocolStore.allocationOfRow_allocationParams": "∀ {id : Savi.StudyId} {ordinal : Nat} {a : Savi.Protocol.AllocationRecord} {p : SaviDb.Queries.InsertProtocolAllocation.Params}, Savi.ProtocolStore.allocationParams id ordinal a = Except.ok p → ∃ (r : SaviDb.Queries.SelectProtocolAllocations.Row), r.val = { studyId := p.studyId, ordinal := p.ordinal, unitId := p.unitId, sourceIdx := p.sourceIdx, allocationPrefix := p.allocationPrefix, deliveryCount := p.deliveryCount, data := Savi.ProtocolStore.dataToText a.offer.data } ∧ Savi.ProtocolStore.allocationOfRow r = Except.ok (id, ordinal, a)",
+        "Savi.ProtocolStore.commitmentOfRow_registration": "∀ {seq : Nat} {id : Savi.StudyId} {sourceStart ordinal : Nat} {p : SaviDb.Queries.InsertProtocolCommitment.Params}, Savi.ProtocolStore.commitmentParams seq id (Savi.Protocol.Commitment.registration sourceStart) ordinal = Except.ok p → ∃ (r : SaviDb.Queries.SelectProtocolCommitments.Row), r.val = { seq := Option.some p.seq, studyId := Option.some p.studyId, kind := Option.some p.kind, sourceStart := p.sourceStart, allocationOrdinal := p.allocationOrdinal, unitId := Option.none, sourceIdx := Option.none, allocationPrefix := Option.none, deliveryCount := Option.none, data := Option.none } ∧ Savi.ProtocolStore.commitmentOfRow r = Except.ok (seq, id, Savi.Protocol.Commitment.registration sourceStart)",
+        "Savi.ProtocolStore.commitmentOfRow_allocation": "∀ {seq : Nat} {id : Savi.StudyId} {a : Savi.Protocol.AllocationRecord} {ordinal : Nat} {p : SaviDb.Queries.InsertProtocolCommitment.Params} {q : SaviDb.Queries.InsertProtocolAllocation.Params}, Savi.ProtocolStore.commitmentParams seq id (Savi.Protocol.Commitment.allocation a) ordinal = Except.ok p → Savi.ProtocolStore.allocationParams id ordinal a = Except.ok q → ∃ (r : SaviDb.Queries.SelectProtocolCommitments.Row), r.val = { seq := Option.some p.seq, studyId := Option.some p.studyId, kind := Option.some p.kind, sourceStart := p.sourceStart, allocationOrdinal := p.allocationOrdinal, unitId := Option.some q.unitId, sourceIdx := Option.some q.sourceIdx, allocationPrefix := Option.some q.allocationPrefix, deliveryCount := Option.some q.deliveryCount, data := Option.some (Savi.ProtocolStore.dataToText a.offer.data) } ∧ Savi.ProtocolStore.commitmentOfRow r = Except.ok (seq, id, Savi.Protocol.Commitment.allocation a) ∧ p.allocationOrdinal = Option.some q.ordinal ∧ Savi.Store.Codec.natOfInt64? q.ordinal = Option.some ordinal",
+        "Savi.ProtocolStore.deliveryOfRow_deliveryParams": "∀ {O : Type} {codec : Savi.ProtocolStore.OutcomeCodec O} {seq : Nat} {d : Savi.Protocol.Delivery O} {p : SaviDb.Queries.InsertProtocolDelivery.Params}, Savi.ProtocolStore.deliveryParams codec seq d = Except.ok p → ∃ (r : SaviDb.Queries.SelectProtocolDeliveries.Row), r.val = { seq := p.seq, studyId := p.studyId, unitId := p.unitId, arm := p.arm, outcome := p.outcome } ∧ Savi.ProtocolStore.deliveryOfRow codec r = Except.ok (seq, d)",
+        "Savi.ProtocolStore.ProtocolSqlContract.toSqlContract": "∀ {O : Type} {m : Type → Type} [Monad m] [MonadExcept Savi.Store.Error m] [Savi.TicketSource m] {B : Savi.Storage m Savi.Store.Error} {sql : Savi.ProtocolStore.ProtocolSqlBackend m} {codec : Savi.ProtocolStore.OutcomeCodec O} {tables : B.State → Savi.ProtocolStore.Tables O} {entropy : B.State → Savi.ProtocolStore.Entropy}, Savi.ProtocolStore.ProtocolSqlContract B sql codec tables entropy → Savi.Store.SqlContract B sql.toSqlBackend",
+        "Savi.ProtocolStore.ProtocolSqlContract.pureKeeps": "∀ {O : Type} {m : Type → Type} [Monad m] [MonadExcept Savi.Store.Error m] [Savi.TicketSource m] {B : Savi.Storage m Savi.Store.Error} {sql : Savi.ProtocolStore.ProtocolSqlBackend m} {codec : Savi.ProtocolStore.OutcomeCodec O} {tables : B.State → Savi.ProtocolStore.Tables O} {entropy : B.State → Savi.ProtocolStore.Entropy}, Savi.ProtocolStore.ProtocolSqlContract B sql codec tables entropy → ∀ {α : Type} (a : α) (d : B.State) (r : Except Savi.Store.Error α) (d' : B.State), B.Runs (Pure.pure a) d r d' → tables d' = tables d ∧ entropy d' = entropy d",
+        "Savi.ProtocolStore.ProtocolSqlContract.drawKeeps": "∀ {O : Type} {m : Type → Type} [Monad m] [MonadExcept Savi.Store.Error m] [Savi.TicketSource m] {B : Savi.Storage m Savi.Store.Error} {sql : Savi.ProtocolStore.ProtocolSqlBackend m} {codec : Savi.ProtocolStore.OutcomeCodec O} {tables : B.State → Savi.ProtocolStore.Tables O} {entropy : B.State → Savi.ProtocolStore.Entropy}, Savi.ProtocolStore.ProtocolSqlContract B sql codec tables entropy → ∀ (d : B.State) (r : Except Savi.Store.Error Savi.Ticket) (d' : B.State), B.Runs Savi.TicketSource.draw d r d' → tables d' = tables d ∧ ∀ (t : Savi.Ticket), r = Except.ok t → t = (entropy d).raw (entropy d).drawn ∧ (entropy d').drawn = (entropy d).drawn + 1",
+        "Savi.ProtocolStore.ProtocolSqlContract.rawFixed": "∀ {O : Type} {m : Type → Type} [Monad m] [MonadExcept Savi.Store.Error m] [Savi.TicketSource m] {B : Savi.Storage m Savi.Store.Error} {sql : Savi.ProtocolStore.ProtocolSqlBackend m} {codec : Savi.ProtocolStore.OutcomeCodec O} {tables : B.State → Savi.ProtocolStore.Tables O} {entropy : B.State → Savi.ProtocolStore.Entropy}, Savi.ProtocolStore.ProtocolSqlContract B sql codec tables entropy → ∀ {α : Type} (x : m α) (d : B.State) (r : Except Savi.Store.Error α) (d' : B.State), B.Runs x d r d' → (entropy d').raw = (entropy d).raw",
+        "Savi.ProtocolStore.ProtocolSqlContract.snapshotKeeps": "∀ {O : Type} {m : Type → Type} [Monad m] [MonadExcept Savi.Store.Error m] [Savi.TicketSource m] {B : Savi.Storage m Savi.Store.Error} {sql : Savi.ProtocolStore.ProtocolSqlBackend m} {codec : Savi.ProtocolStore.OutcomeCodec O} {tables : B.State → Savi.ProtocolStore.Tables O} {entropy : B.State → Savi.ProtocolStore.Entropy}, Savi.ProtocolStore.ProtocolSqlContract B sql codec tables entropy → ∀ {α : Type} (body : sql.Session → m α) (d : B.State) (r : Except Savi.Store.Error α) (d' : B.State), B.Runs (sql.transact Bool.true body) d r d' → tables d' = tables d",
+        "Savi.ProtocolStore.ProtocolSqlContract.commitKeeps": "∀ {O : Type} {m : Type → Type} [Monad m] [MonadExcept Savi.Store.Error m] [Savi.TicketSource m] {B : Savi.Storage m Savi.Store.Error} {sql : Savi.ProtocolStore.ProtocolSqlBackend m} {codec : Savi.ProtocolStore.OutcomeCodec O} {tables : B.State → Savi.ProtocolStore.Tables O} {entropy : B.State → Savi.ProtocolStore.Entropy}, Savi.ProtocolStore.ProtocolSqlContract B sql codec tables entropy → ∀ {α : Type} (body : sql.Session → m α) (d : B.State) (r : Except Savi.Store.Error α) (d' : B.State), B.Runs (sql.transact Bool.false body) d r d' → (B.view d' = B.view d ∧ tables d' = tables d ∧ ∀ (a : α), r ≠ Except.ok a) ∨ ∃ (s : sql.Session), ∃ (a : α), B.Runs (body s) d (Except.ok a) d' ∧ ∀ (b : α), r = Except.ok b → b = a",
+        "Savi.ProtocolStore.ProtocolSqlContract.runtimeKeeps": "∀ {O : Type} {m : Type → Type} [Monad m] [MonadExcept Savi.Store.Error m] [Savi.TicketSource m] {B : Savi.Storage m Savi.Store.Error} {sql : Savi.ProtocolStore.ProtocolSqlBackend m} {codec : Savi.ProtocolStore.OutcomeCodec O} {tables : B.State → Savi.ProtocolStore.Tables O} {entropy : B.State → Savi.ProtocolStore.Entropy}, Savi.ProtocolStore.ProtocolSqlContract B sql codec tables entropy → ∀ (s : sql.Session) {α : Type} (x : m α), (sql.ops s).Query x → ∀ (d : B.State) (a : α) (d' : B.State), B.Runs x d (Except.ok a) d' → tables d' = tables d ∧ entropy d' = entropy d",
+        "Savi.ProtocolStore.ProtocolSqlContract.lockProtocol": "∀ {O : Type} {m : Type → Type} [Monad m] [MonadExcept Savi.Store.Error m] [Savi.TicketSource m] {B : Savi.Storage m Savi.Store.Error} {sql : Savi.ProtocolStore.ProtocolSqlBackend m} {codec : Savi.ProtocolStore.OutcomeCodec O} {tables : B.State → Savi.ProtocolStore.Tables O} {entropy : B.State → Savi.ProtocolStore.Entropy}, Savi.ProtocolStore.ProtocolSqlContract B sql codec tables entropy → ∀ (s : sql.Session) (p : SaviDb.Queries.LockProtocol.Params) (d : B.State) (row : Option SaviDb.Queries.LockProtocol.Row) (d' : B.State), B.Runs ((sql.ops s).lockProtocol p) d (Except.ok row) d' → B.view d' = B.view d ∧ tables d' = tables d ∧ entropy d' = entropy d",
+        "Savi.ProtocolStore.ProtocolSqlContract.selectProtocolOffers": "∀ {O : Type} {m : Type → Type} [Monad m] [MonadExcept Savi.Store.Error m] [Savi.TicketSource m] {B : Savi.Storage m Savi.Store.Error} {sql : Savi.ProtocolStore.ProtocolSqlBackend m} {codec : Savi.ProtocolStore.OutcomeCodec O} {tables : B.State → Savi.ProtocolStore.Tables O} {entropy : B.State → Savi.ProtocolStore.Entropy}, Savi.ProtocolStore.ProtocolSqlContract B sql codec tables entropy → ∀ (s : sql.Session) (p : SaviDb.Queries.SelectProtocolOffers.Params) (d : B.State) (rows : Array SaviDb.Queries.SelectProtocolOffers.Row) (d' : B.State), B.Runs ((sql.ops s).selectProtocolOffers p) d (Except.ok rows) d' → B.view d' = B.view d ∧ tables d' = tables d ∧ entropy d' = entropy d ∧ ∀ (xs : List (Nat × Savi.Protocol.Offer)), List.mapM Savi.ProtocolStore.offerOfRow rows.toList = Except.ok xs → xs = (tables d).offers",
+        "Savi.ProtocolStore.ProtocolSqlContract.selectProtocolReleases": "∀ {O : Type} {m : Type → Type} [Monad m] [MonadExcept Savi.Store.Error m] [Savi.TicketSource m] {B : Savi.Storage m Savi.Store.Error} {sql : Savi.ProtocolStore.ProtocolSqlBackend m} {codec : Savi.ProtocolStore.OutcomeCodec O} {tables : B.State → Savi.ProtocolStore.Tables O} {entropy : B.State → Savi.ProtocolStore.Entropy}, Savi.ProtocolStore.ProtocolSqlContract B sql codec tables entropy → ∀ (s : sql.Session) (p : SaviDb.Queries.SelectProtocolReleases.Params) (d : B.State) (rows : Array SaviDb.Queries.SelectProtocolReleases.Row) (d' : B.State), B.Runs ((sql.ops s).selectProtocolReleases p) d (Except.ok rows) d' → B.view d' = B.view d ∧ tables d' = tables d ∧ entropy d' = entropy d ∧ ∀ (xs : List (Nat × Savi.UnitId)), List.mapM Savi.ProtocolStore.releaseOfRow rows.toList = Except.ok xs → xs = (tables d).releases",
+        "Savi.ProtocolStore.ProtocolSqlContract.selectProtocolStudies": "∀ {O : Type} {m : Type → Type} [Monad m] [MonadExcept Savi.Store.Error m] [Savi.TicketSource m] {B : Savi.Storage m Savi.Store.Error} {sql : Savi.ProtocolStore.ProtocolSqlBackend m} {codec : Savi.ProtocolStore.OutcomeCodec O} {tables : B.State → Savi.ProtocolStore.Tables O} {entropy : B.State → Savi.ProtocolStore.Entropy}, Savi.ProtocolStore.ProtocolSqlContract B sql codec tables entropy → ∀ (s : sql.Session) (p : SaviDb.Queries.SelectProtocolStudies.Params) (d : B.State) (rows : Array SaviDb.Queries.SelectProtocolStudies.Row) (d' : B.State), B.Runs ((sql.ops s).selectProtocolStudies p) d (Except.ok rows) d' → B.view d' = B.view d ∧ tables d' = tables d ∧ entropy d' = entropy d ∧ ∀ (xs : List (Savi.StudyId × Nat × Bool)), List.mapM Savi.ProtocolStore.metaOfRow rows.toList = Except.ok xs → ∀ (id : Savi.StudyId), Option.map (fun (x : Savi.StudyId × Nat × Bool) => x.snd) (List.find? (fun (r : Savi.StudyId × Nat × Bool) => Decidable.decide (r.fst = id)) xs) = (tables d).studies id",
+        "Savi.ProtocolStore.ProtocolSqlContract.selectProtocolAllocations": "∀ {O : Type} {m : Type → Type} [Monad m] [MonadExcept Savi.Store.Error m] [Savi.TicketSource m] {B : Savi.Storage m Savi.Store.Error} {sql : Savi.ProtocolStore.ProtocolSqlBackend m} {codec : Savi.ProtocolStore.OutcomeCodec O} {tables : B.State → Savi.ProtocolStore.Tables O} {entropy : B.State → Savi.ProtocolStore.Entropy}, Savi.ProtocolStore.ProtocolSqlContract B sql codec tables entropy → ∀ (s : sql.Session) (p : SaviDb.Queries.SelectProtocolAllocations.Params) (d : B.State) (rows : Array SaviDb.Queries.SelectProtocolAllocations.Row) (d' : B.State), B.Runs ((sql.ops s).selectProtocolAllocations p) d (Except.ok rows) d' → B.view d' = B.view d ∧ tables d' = tables d ∧ entropy d' = entropy d ∧ ∀ (xs : List (Savi.StudyId × Nat × Savi.Protocol.AllocationRecord)), List.mapM Savi.ProtocolStore.allocationOfRow rows.toList = Except.ok xs → ∀ (id : Savi.StudyId), List.map (fun (x : Savi.StudyId × Nat × Savi.Protocol.AllocationRecord) => x.snd) (List.filter (fun (r : Savi.StudyId × Nat × Savi.Protocol.AllocationRecord) => Decidable.decide (r.fst = id)) xs) = (tables d).allocations id",
+        "Savi.ProtocolStore.ProtocolSqlContract.selectProtocolCommitments": "∀ {O : Type} {m : Type → Type} [Monad m] [MonadExcept Savi.Store.Error m] [Savi.TicketSource m] {B : Savi.Storage m Savi.Store.Error} {sql : Savi.ProtocolStore.ProtocolSqlBackend m} {codec : Savi.ProtocolStore.OutcomeCodec O} {tables : B.State → Savi.ProtocolStore.Tables O} {entropy : B.State → Savi.ProtocolStore.Entropy}, Savi.ProtocolStore.ProtocolSqlContract B sql codec tables entropy → ∀ (s : sql.Session) (p : SaviDb.Queries.SelectProtocolCommitments.Params) (d : B.State) (rows : Array SaviDb.Queries.SelectProtocolCommitments.Row) (d' : B.State), B.Runs ((sql.ops s).selectProtocolCommitments p) d (Except.ok rows) d' → B.view d' = B.view d ∧ tables d' = tables d ∧ entropy d' = entropy d ∧ ∀ (xs : List (Nat × Savi.StudyId × Savi.Protocol.Commitment)), List.mapM Savi.ProtocolStore.commitmentOfRow rows.toList = Except.ok xs → xs = (tables d).commitments",
+        "Savi.ProtocolStore.ProtocolSqlContract.selectProtocolDeliveries": "∀ {O : Type} {m : Type → Type} [Monad m] [MonadExcept Savi.Store.Error m] [Savi.TicketSource m] {B : Savi.Storage m Savi.Store.Error} {sql : Savi.ProtocolStore.ProtocolSqlBackend m} {codec : Savi.ProtocolStore.OutcomeCodec O} {tables : B.State → Savi.ProtocolStore.Tables O} {entropy : B.State → Savi.ProtocolStore.Entropy}, Savi.ProtocolStore.ProtocolSqlContract B sql codec tables entropy → ∀ (s : sql.Session) (p : SaviDb.Queries.SelectProtocolDeliveries.Params) (d : B.State) (rows : Array SaviDb.Queries.SelectProtocolDeliveries.Row) (d' : B.State), B.Runs ((sql.ops s).selectProtocolDeliveries p) d (Except.ok rows) d' → B.view d' = B.view d ∧ tables d' = tables d ∧ entropy d' = entropy d ∧ ∀ (xs : List (Nat × Savi.Protocol.Delivery O)), List.mapM (Savi.ProtocolStore.deliveryOfRow codec) rows.toList = Except.ok xs → xs = (tables d).deliveries",
+        "Savi.ProtocolStore.ProtocolSqlContract.insertProtocolOffer": "∀ {O : Type} {m : Type → Type} [Monad m] [MonadExcept Savi.Store.Error m] [Savi.TicketSource m] {B : Savi.Storage m Savi.Store.Error} {sql : Savi.ProtocolStore.ProtocolSqlBackend m} {codec : Savi.ProtocolStore.OutcomeCodec O} {tables : B.State → Savi.ProtocolStore.Tables O} {entropy : B.State → Savi.ProtocolStore.Entropy},   Savi.ProtocolStore.ProtocolSqlContract B sql codec tables entropy →     ∀ (s : sql.Session) (p : SaviDb.Queries.InsertProtocolOffer.Params) (d : B.State) (c : Pgx.Typed.CommandResult) (d' : B.State),       B.Runs ((sql.ops s).insertProtocolOffer p) d (Except.ok c) d' →         B.view d' = B.view d ∧           entropy d' = entropy d ∧             ∀ (row : SaviDb.Queries.SelectProtocolOffers.Row) (x : Nat × Savi.Protocol.Offer),               row.val = { sourceIdx := p.sourceIdx, unitId := p.unitId, data := p.data } →                 Savi.ProtocolStore.offerOfRow row = Except.ok x →                   (∀ (y : Nat × Savi.Protocol.Offer), y ∈ (tables d).offers → y.fst < x.fst) →                     tables d' =                       let __src := tables d;                       { offers := (tables d).offers ++ [x], releases := __src.releases, studies := __src.studies, allocations := __src.allocations, commitments := __src.commitments, deliveries := __src.deliveries }",
+        "Savi.ProtocolStore.ProtocolSqlContract.insertProtocolRelease": "∀ {O : Type} {m : Type → Type} [Monad m] [MonadExcept Savi.Store.Error m] [Savi.TicketSource m] {B : Savi.Storage m Savi.Store.Error} {sql : Savi.ProtocolStore.ProtocolSqlBackend m} {codec : Savi.ProtocolStore.OutcomeCodec O} {tables : B.State → Savi.ProtocolStore.Tables O} {entropy : B.State → Savi.ProtocolStore.Entropy},   Savi.ProtocolStore.ProtocolSqlContract B sql codec tables entropy →     ∀ (s : sql.Session) (p : SaviDb.Queries.InsertProtocolRelease.Params) (d : B.State) (c : Pgx.Typed.CommandResult) (d' : B.State),       B.Runs ((sql.ops s).insertProtocolRelease p) d (Except.ok c) d' →         B.view d' = B.view d ∧           entropy d' = entropy d ∧             ∀ (row : SaviDb.Queries.SelectProtocolReleases.Row) (x : Nat × Savi.UnitId),               row.val = { seq := p.seq, unitId := p.unitId } →                 Savi.ProtocolStore.releaseOfRow row = Except.ok x →                   (∀ (y : Nat × Savi.UnitId), y ∈ (tables d).releases → y.fst < x.fst) →                     tables d' =                       let __src := tables d;                       { offers := __src.offers, releases := (tables d).releases ++ [x], studies := __src.studies, allocations := __src.allocations, commitments := __src.commitments, deliveries := __src.deliveries }",
+        "Savi.ProtocolStore.ProtocolSqlContract.insertProtocolStudy": "∀ {O : Type} {m : Type → Type} [Monad m] [MonadExcept Savi.Store.Error m] [Savi.TicketSource m] {B : Savi.Storage m Savi.Store.Error} {sql : Savi.ProtocolStore.ProtocolSqlBackend m} {codec : Savi.ProtocolStore.OutcomeCodec O} {tables : B.State → Savi.ProtocolStore.Tables O} {entropy : B.State → Savi.ProtocolStore.Entropy},   Savi.ProtocolStore.ProtocolSqlContract B sql codec tables entropy →     ∀ (s : sql.Session) (p : SaviDb.Queries.InsertProtocolStudy.Params) (d : B.State) (c : Pgx.Typed.CommandResult) (d' : B.State),       B.Runs ((sql.ops s).insertProtocolStudy p) d (Except.ok c) d' →         B.view d' = B.view d ∧           entropy d' = entropy d ∧             ∀ (row : SaviDb.Queries.SelectProtocolStudies.Row) (x : Savi.StudyId × Nat × Bool),               row.val = { studyId := p.studyId, sourceStart := p.sourceStart, paused := p.paused } →                 Savi.ProtocolStore.metaOfRow row = Except.ok x →                   (tables d).studies (B.key x.fst) = Option.none ∧                     (tables d).allocations (B.key x.fst) = [] ∧                       tables d' =                         let __src := tables d;                         { offers := __src.offers, releases := __src.releases, studies := fun (i : Savi.StudyId) => if i = B.key x.fst then Option.some x.snd else (tables d).studies i, allocations := __src.allocations, commitments := __src.commitments, deliveries := __src.deliveries }",
+        "Savi.ProtocolStore.ProtocolSqlContract.updateProtocolPaused": "∀ {O : Type} {m : Type → Type} [Monad m] [MonadExcept Savi.Store.Error m] [Savi.TicketSource m] {B : Savi.Storage m Savi.Store.Error} {sql : Savi.ProtocolStore.ProtocolSqlBackend m} {codec : Savi.ProtocolStore.OutcomeCodec O} {tables : B.State → Savi.ProtocolStore.Tables O} {entropy : B.State → Savi.ProtocolStore.Entropy},   Savi.ProtocolStore.ProtocolSqlContract B sql codec tables entropy →     ∀ (s : sql.Session) (p : SaviDb.Queries.UpdateProtocolPaused.Params) (d : B.State) (c : Pgx.Typed.CommandResult) (d' : B.State),       B.Runs ((sql.ops s).updateProtocolPaused p) d (Except.ok c) d' →         B.view d' = B.view d ∧           entropy d' = entropy d ∧             (c.tag = \"UPDATE 1\" →               ∀ (x : Nat × Bool),                 (tables d).studies (B.key { value := p.studyId }) = Option.some x →                   tables d' =                     let __src := tables d;                     { offers := __src.offers, releases := __src.releases, studies := fun (i : Savi.StudyId) => if i = B.key { value := p.studyId } then Option.some (x.fst, p.paused) else (tables d).studies i, allocations := __src.allocations, commitments := __src.commitments, deliveries := __src.deliveries })",
+        "Savi.ProtocolStore.ProtocolSqlContract.insertProtocolAllocation": "∀ {O : Type} {m : Type → Type} [Monad m] [MonadExcept Savi.Store.Error m] [Savi.TicketSource m] {B : Savi.Storage m Savi.Store.Error} {sql : Savi.ProtocolStore.ProtocolSqlBackend m} {codec : Savi.ProtocolStore.OutcomeCodec O} {tables : B.State → Savi.ProtocolStore.Tables O} {entropy : B.State → Savi.ProtocolStore.Entropy},   Savi.ProtocolStore.ProtocolSqlContract B sql codec tables entropy →     ∀ (s : sql.Session) (p : SaviDb.Queries.InsertProtocolAllocation.Params) (d : B.State) (c : Pgx.Typed.CommandResult) (d' : B.State),       B.Runs ((sql.ops s).insertProtocolAllocation p) d (Except.ok c) d' →         B.view d' = B.view d ∧           entropy d' = entropy d ∧             ∀ (row : SaviDb.Queries.SelectProtocolAllocations.Row) (x : Savi.StudyId × Nat × Savi.Protocol.AllocationRecord),               row.val = { studyId := p.studyId, ordinal := p.ordinal, unitId := p.unitId, sourceIdx := p.sourceIdx, allocationPrefix := p.allocationPrefix, deliveryCount := p.deliveryCount, data := row.val.data } →                 Savi.ProtocolStore.allocationOfRow row = Except.ok x →                   (x.snd.snd.sourceIdx, x.snd.snd.offer) ∈ (tables d).offers →                     (∀ (y : Nat × Savi.Protocol.AllocationRecord), y ∈ (tables d).allocations (B.key x.fst) → y.fst < x.snd.fst) →                       tables d' =                         let __src := tables d;                         { offers := __src.offers, releases := __src.releases, studies := __src.studies, allocations := fun (i : Savi.StudyId) => if i = B.key x.fst then (tables d).allocations i ++ [x.snd] else (tables d).allocations i, commitments := __src.commitments, deliveries := __src.deliveries }",
+        "Savi.ProtocolStore.ProtocolSqlContract.insertProtocolCommitment": "∀ {O : Type} {m : Type → Type} [Monad m] [MonadExcept Savi.Store.Error m] [Savi.TicketSource m] {B : Savi.Storage m Savi.Store.Error} {sql : Savi.ProtocolStore.ProtocolSqlBackend m} {codec : Savi.ProtocolStore.OutcomeCodec O} {tables : B.State → Savi.ProtocolStore.Tables O} {entropy : B.State → Savi.ProtocolStore.Entropy},   Savi.ProtocolStore.ProtocolSqlContract B sql codec tables entropy →     ∀ (s : sql.Session) (p : SaviDb.Queries.InsertProtocolCommitment.Params) (d : B.State) (c : Pgx.Typed.CommandResult) (d' : B.State),       B.Runs ((sql.ops s).insertProtocolCommitment p) d (Except.ok c) d' →         B.view d' = B.view d ∧           entropy d' = entropy d ∧             ∀ (row : SaviDb.Queries.SelectProtocolCommitments.Row) (x : Nat × Savi.StudyId × Savi.Protocol.Commitment),               row.val.seq = Option.some p.seq →                 row.val.studyId = Option.some p.studyId →                   row.val.kind = Option.some p.kind →                     row.val.sourceStart = p.sourceStart →                       row.val.allocationOrdinal = p.allocationOrdinal →                         Savi.ProtocolStore.commitmentOfRow row = Except.ok x →                           (∀ (a : Savi.Protocol.AllocationRecord), x.snd.snd = Savi.Protocol.Commitment.allocation a → ∃ (i : Int64), ∃ (k : Nat), p.allocationOrdinal = Option.some i ∧ Savi.Store.Codec.natOfInt64? i = Option.some k ∧ (k, a) ∈ (tables d).allocations (B.key x.snd.fst)) →                             (∀ (y : Nat × Savi.StudyId × Savi.Protocol.Commitment), y ∈ (tables d).commitments → y.fst < x.fst) →                               tables d' =                                 let __src := tables d;                                 { offers := __src.offers, releases := __src.releases, studies := __src.studies, allocations := __src.allocations, commitments := (tables d).commitments ++ [(x.fst, B.key x.snd.fst, x.snd.snd)], deliveries := __src.deliveries }",
+        "Savi.ProtocolStore.ProtocolSqlContract.insertProtocolDelivery": "∀ {O : Type} {m : Type → Type} [Monad m] [MonadExcept Savi.Store.Error m] [Savi.TicketSource m] {B : Savi.Storage m Savi.Store.Error} {sql : Savi.ProtocolStore.ProtocolSqlBackend m} {codec : Savi.ProtocolStore.OutcomeCodec O} {tables : B.State → Savi.ProtocolStore.Tables O} {entropy : B.State → Savi.ProtocolStore.Entropy},   Savi.ProtocolStore.ProtocolSqlContract B sql codec tables entropy →     ∀ (s : sql.Session) (p : SaviDb.Queries.InsertProtocolDelivery.Params) (d : B.State) (c : Pgx.Typed.CommandResult) (d' : B.State),       B.Runs ((sql.ops s).insertProtocolDelivery p) d (Except.ok c) d' →         B.view d' = B.view d ∧           entropy d' = entropy d ∧             ∀ (row : SaviDb.Queries.SelectProtocolDeliveries.Row) (x : Nat × Savi.Protocol.Delivery O),               row.val = { seq := p.seq, studyId := p.studyId, unitId := p.unitId, arm := p.arm, outcome := p.outcome } →                 Savi.ProtocolStore.deliveryOfRow codec row = Except.ok x →                   (∀ (y : Nat × Savi.Protocol.Delivery O), y ∈ (tables d).deliveries → y.fst < x.fst) →                     tables d' =                       let __src := tables d;                       { offers := __src.offers, releases := __src.releases, studies := __src.studies, allocations := __src.allocations, commitments := __src.commitments,                         deliveries :=                           (tables d).deliveries ++                             [(x.fst,                                 let __src := x.snd;                                 { toOutcomeDelivery := __src.toOutcomeDelivery, study := B.key x.snd.study })] }",
+        "Savi.ProtocolStore.ProtocolSqlContract.runMove_sound": "∀ {O : Type} {m : Type → Type} [Monad m] [MonadExcept Savi.Store.Error m] [Savi.TicketSource m] {B : Savi.Storage m Savi.Store.Error} {sql : Savi.ProtocolStore.ProtocolSqlBackend m} {codec : Savi.ProtocolStore.OutcomeCodec O} {tables : B.State → Savi.ProtocolStore.Tables O} {entropy : B.State → Savi.ProtocolStore.Entropy} {A : Savi.Protocol.Authority O}, Savi.ProtocolStore.ProtocolSqlContract B sql codec tables entropy → ∀ {move : Savi.Protocol.Move O} {d d' : B.State} {r : Except Savi.Store.Error Savi.Protocol.Reply}, (Savi.ProtocolStore.stateOf B sql A tables d).Invariant A → B.Runs (Savi.ProtocolStore.runMoveWith sql A codec move) d r d' → (Savi.ProtocolStore.stateOf B sql A tables d' = Savi.ProtocolStore.stateOf B sql A tables d ∧ ∀ (reply : Savi.Protocol.Reply), r ≠ Except.ok reply) ∨ ∃ (reply : Savi.Protocol.Reply), Savi.Protocol.ProtocolStep A (Savi.ProtocolStore.stateOf B sql A tables d) move reply (Savi.ProtocolStore.stateOf B sql A tables d') ∧ ∀ (b : Savi.Protocol.Reply), r = Except.ok b → b = reply",
+        "Savi.ProtocolStore.ProtocolSqlContract.runMove_enroll_ticket": "∀ {O : Type} {m : Type → Type} [Monad m] [MonadExcept Savi.Store.Error m] [Savi.TicketSource m] {B : Savi.Storage m Savi.Store.Error} {sql : Savi.ProtocolStore.ProtocolSqlBackend m} {codec : Savi.ProtocolStore.OutcomeCodec O} {tables : B.State → Savi.ProtocolStore.Tables O} {entropy : B.State → Savi.ProtocolStore.Entropy} {A : Savi.Protocol.Authority O}, Savi.ProtocolStore.ProtocolSqlContract B sql codec tables entropy → ∀ {id : Savi.StudyId} {unit : Savi.UnitId} {idx : Nat} {data : Savi.EnrollmentData} {d d' : B.State} {r : Except Savi.Store.Error Savi.Protocol.Reply}, (Savi.ProtocolStore.stateOf B sql A tables d).Invariant A → B.Runs (Savi.ProtocolStore.runMoveWith sql A codec (Savi.Protocol.Move.actor (Savi.Protocol.ActorMove.requestEnrollment id unit idx data))) d r d' → (Savi.ProtocolStore.stateOf B sql A tables d' = Savi.ProtocolStore.stateOf B sql A tables d ∧ ∀ (reply : Savi.Protocol.Reply), r ≠ Except.ok reply) ∨ ∃ (e : Savi.Enrollment), Savi.Protocol.ProtocolStep A (Savi.ProtocolStore.stateOf B sql A tables d) (Savi.Protocol.Move.actor (Savi.Protocol.ActorMove.requestEnrollment id unit idx data)) (Savi.Protocol.Reply.enrolled e) (Savi.ProtocolStore.stateOf B sql A tables d') ∧ e.ticket = (entropy d).raw (entropy d).drawn ∧ ∀ (b : Savi.Protocol.Reply), r = Except.ok b → b = Savi.Protocol.Reply.enrolled e",
+        "Savi.ProtocolStore.ProtocolSqlContract.resume_keeps": "∀ {O : Type} {m : Type → Type} [Monad m] [MonadExcept Savi.Store.Error m] [Savi.TicketSource m] {B : Savi.Storage m Savi.Store.Error} {sql : Savi.ProtocolStore.ProtocolSqlBackend m} {codec : Savi.ProtocolStore.OutcomeCodec O} {tables : B.State → Savi.ProtocolStore.Tables O} {entropy : B.State → Savi.ProtocolStore.Entropy} {A : Savi.Protocol.Authority O}, Savi.ProtocolStore.ProtocolSqlContract B sql codec tables entropy → ∀ {id : Savi.StudyId} {d d' : B.State} {r : Except Savi.Store.Error Savi.Evaluation}, B.Runs (Savi.Store.resumeWith sql.toSqlBackend A.host id) d r d' → Savi.ProtocolStore.stateOf B sql A tables d' = Savi.ProtocolStore.stateOf B sql A tables d",
+    },
+    allowed_axioms = [
+        "propext",
+        "Classical.choice",
+        "Quot.sound",
+    ],
+    expected_unsafe_constants = [],
+    expected_partial_definitions = [],
+    expected_opaque_constants = [],
+    expected_implemented_by = {},
+    expected_extern_declarations = {},
+    expected_native_targets = [
+        "@pg-lean+//Pg/Protocol:cstring_ascii",
+        "@pg-lean+//Pg/Protocol:cstring_runtime_headers",
+        "@tls13-lean++_repo_rules+bearssl//:aes_gcm",
+        "@tls13-lean++_repo_rules+fiat_crypto//:fiat_nist",
+        "@tls13-lean++_repo_rules+hacl//:hacl",
+        "@tls13-lean++_repo_rules+mlkem_native//:mlkem768",
+        "@tls13-lean+//HaclStar:hacl_shim",
+        "@tls13-lean+//HaclStar:lean_runtime_headers",
+    ],
+    deps = [":protocol_store"],
+)
+
+# The live test: the runner replays the migrations into the transient
+# database the test provides, attaches, and drives the moves of the protocol
+# end to end through PostgreSQL.
+lean_binary(
+    name = "protocol_live_runner",
+    testonly = True,
+    srcs = ["Test/ProtocolLiveRunner.lean"],
+    strip_module_prefix = "lean",
+    deps = [
+        ":protocol_store",
+        "@pg_lean//:pg_lean",
+    ],
+)
+
+pg_live_test(
+    name = "protocol_live_test",
+    timeout = "short",
+    database = "//lean/Savi/Store:savi_db",
+    runner = ":protocol_live_runner",
+    url_stdin = True,
+)
+
+# The same runner on the other supported PostgreSQL major.
+pg_live_test(
+    name = "protocol_live_test_17",
+    timeout = "short",
+    database = "//lean/Savi/Store:savi_db",
+    major = 17,
+    runner = ":protocol_live_runner",
+    url_stdin = True,
+)

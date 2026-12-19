@@ -273,7 +273,8 @@ including after an exclusion, a failed selection or a pause. Pausing leaves
 settlement enabled. The append-only commitment log fixes the registration
 cursor and each allocation’s offer index, input count and delivery count.
 The study index is checked against this log. These observations are outside
-the persisted runtime rows.
+the persisted runtime rows. `Savi.ProtocolStore` persists them in the
+protocol tables.
 
 **Order is determined at enrollment.** Certified registration requires a budget
 and permits only enrollment exclusions. Each selected, unexcluded unit commits
@@ -316,8 +317,11 @@ validates budgets. `CertifiedState.run` accepts only a state certified for the
 same authority. A refusal returns no new protocol state and retains consumed
 entropy. The general `Storage.Sound` contract permits a failed call to change
 storage by one operation. A persistent implementation must synchronize journal
-changes with backend writes and reconcile failures before continuing. Protocol adds
-no database schema or persistence adapter. `issueReceipt` extracts a reference
+changes with backend writes and reconcile failures before continuing.
+`Savi.Protocol` has no database schema. `Savi.ProtocolStore` persists the
+journal beside the store and commits the rows of both in one transaction, so
+a refusal or a failure rolls both back
+([PostgreSQL persistence](#postgresql-persistence), item 23). `issueReceipt` extracts a reference
 from stored rows. The validity proof requires the protocol invariant under the
 active authority. Digests are neither signatures nor evidence of source authenticity. The [facade test](../lean/Test/FacadeAxiomsTest.lean)
 checks that the protocol’s existential rejection witness inhabits the
@@ -348,7 +352,12 @@ stored rejections and all status receipts possible between adjacent states,
 including inspections leaving the state unchanged.
 `runStrategy_receipt_mem_protocolRejections` includes every such receipt
 in the actor’s history. `ProtocolTrace.protocolRejections_subset` places
-each one in the stored event at the ID on that path.
+each one in the stored event at the ID on that path. For an execution
+through `runMoveWith` on a backend that meets `ProtocolSqlContract`,
+`ProtocolStore.runSqlStrategy_actor_call` relates a scheduled actor move
+whose run returns a reply to the step, the database the run leaves and the
+transcript, and `ProtocolStore.runSqlStrategy_receipt_mem_protocolRejections`
+includes every receipt in the transcript.
 
 **Exposure and consistency.** `SourceModel.release` requires the source to
 close intake globally before exposure, including side channels and information
@@ -415,9 +424,27 @@ matching each committed ticket and matching absence to a missing commitment.
 positions. The PostgreSQL results require `Postgres.Faithful` with the
 authority’s host. Faithfulness supplies storage soundness. Under
 `SqlContract`, `SqlContract.enroll_ticket` identifies the ticket of each
-returned enrollment with the draw of its run; `FromTape` for a PostgreSQL
-trace remains a hypothesis. The entropy law,
-source assumptions and synchronized journal remain separate obligations.
+returned enrollment with the draw of its run; `FromTape` for a trace of the
+PostgreSQL runtime alone remains a hypothesis, with the synchronized journal
+a separate obligation. For the protocol over the store,
+`ProtocolStore.execSqlTrace_fromTape` proves `FromTape` for every strategy
+executed through `runMoveWith` on a backend that meets
+`ProtocolSqlContract`: `sqlDrawIndex` is the number of tickets drawn before
+the committing call, read from the entropy of the database that call starts
+from. The contract fixes the raw tape (`rawFixed`) and the ticket of each
+draw (`drawKeeps`). It does not state the entropy a transaction leaves when
+it rolls back or reads a snapshot: `commitKeeps` restores the store and the
+tables and is silent on the tickets the body drew, and `snapshotKeeps`
+states the tables alone. That a refused or failed move keeps the tickets it
+drew consumed is a property of the backend’s `TicketSource` and of the
+states `SqlEnvironment.exec` computes. Neither the contract nor SQL
+`ROLLBACK` enforces it. In `PostgresProtocol.runMove` the tickets come from
+the host’s `draw`, outside the transaction, and the emulator keeps the count
+of a rolled-back body. The identification of each committed ticket holds
+whatever earlier moves left. The entropy law and the source assumptions
+remain separate obligations: freshness of the committed draw for the past,
+including what earlier replies revealed, is the hypothesis
+`FreshDraws.supply`.
 
 `FreshDraws.supply` requires a common uniform 53-bit law. Each raw draw
 is independent of the specified pre-draw information at its index.
@@ -490,17 +517,17 @@ The following bounds share these qualifications. Names in the table are
 relative to `Savi`. The supporting declarations above are in `Savi.Protocol`
 except for `Savi.sum_alpha_le_bound`.
 
-| Sound backend | Executed strategy | Faithful PostgreSQL backend |
-| --- | --- | --- |
-| `Protocol.certified_anytime_typeI_le` | `InMemory.certified_anytime_typeI_le` | `Store.Postgres.certified_anytime_typeI_le` |
-| `Protocol.certified_anytime_typeI_le_assigned` | `InMemory.certified_anytime_typeI_le_assigned` | `Store.Postgres.certified_anytime_typeI_le_assigned` |
-| `Protocol.certified_anytime_typeI_le_assigned_sharp` | `InMemory.certified_anytime_typeI_le_assigned_sharp` | `Store.Postgres.certified_anytime_typeI_le_assigned_sharp` |
-| `Protocol.certified_anytime_typeI_le_cond` | `InMemory.certified_anytime_typeI_le_cond` | `Store.Postgres.certified_anytime_typeI_le_cond` |
-| `Protocol.certified_anytime_typeI_le_direct` | `InMemory.certified_anytime_typeI_le_direct` | `Store.Postgres.certified_anytime_typeI_le_direct` |
-| `Protocol.certified_anytime_typeI_le_paired` | `InMemory.certified_anytime_typeI_le_paired` | `Store.Postgres.certified_anytime_typeI_le_paired` |
-| `Protocol.certified_anytime_typeI_le_score` | `InMemory.certified_anytime_typeI_le_score` | `Store.Postgres.certified_anytime_typeI_le_score` |
-| `Protocol.certified_expected_falseRejections_le` | `InMemory.certified_expected_falseRejections_le` | `Store.Postgres.certified_expected_falseRejections_le` |
-| `Protocol.certified_familywise_error_le` | `InMemory.certified_familywise_error_le` | `Store.Postgres.certified_familywise_error_le` |
+| Sound backend | Executed strategy | Faithful PostgreSQL backend | Executed strategy over the protocol’s queries |
+| --- | --- | --- | --- |
+| `Protocol.certified_anytime_typeI_le` | `InMemory.certified_anytime_typeI_le` | `Store.Postgres.certified_anytime_typeI_le` | `ProtocolStore.certified_anytime_typeI_le` |
+| `Protocol.certified_anytime_typeI_le_assigned` | `InMemory.certified_anytime_typeI_le_assigned` | `Store.Postgres.certified_anytime_typeI_le_assigned` | `ProtocolStore.certified_anytime_typeI_le_assigned` |
+| `Protocol.certified_anytime_typeI_le_assigned_sharp` | `InMemory.certified_anytime_typeI_le_assigned_sharp` | `Store.Postgres.certified_anytime_typeI_le_assigned_sharp` | `ProtocolStore.certified_anytime_typeI_le_assigned_sharp` |
+| `Protocol.certified_anytime_typeI_le_cond` | `InMemory.certified_anytime_typeI_le_cond` | `Store.Postgres.certified_anytime_typeI_le_cond` | `ProtocolStore.certified_anytime_typeI_le_cond` |
+| `Protocol.certified_anytime_typeI_le_direct` | `InMemory.certified_anytime_typeI_le_direct` | `Store.Postgres.certified_anytime_typeI_le_direct` | `ProtocolStore.certified_anytime_typeI_le_direct` |
+| `Protocol.certified_anytime_typeI_le_paired` | `InMemory.certified_anytime_typeI_le_paired` | `Store.Postgres.certified_anytime_typeI_le_paired` | `ProtocolStore.certified_anytime_typeI_le_paired` |
+| `Protocol.certified_anytime_typeI_le_score` | `InMemory.certified_anytime_typeI_le_score` | `Store.Postgres.certified_anytime_typeI_le_score` | `ProtocolStore.certified_anytime_typeI_le_score` |
+| `Protocol.certified_expected_falseRejections_le` | `InMemory.certified_expected_falseRejections_le` | `Store.Postgres.certified_expected_falseRejections_le` | `ProtocolStore.certified_expected_falseRejections_le` |
+| `Protocol.certified_familywise_error_le` | `InMemory.certified_familywise_error_le` | `Store.Postgres.certified_familywise_error_le` | `ProtocolStore.certified_familywise_error_le` |
 
 ## PostgreSQL persistence
 
@@ -534,6 +561,14 @@ except for `Savi.sum_alpha_le_bound`.
     If another transaction registers the same ID after the lookup,
     [the insert](../sql/queries/insert_study.sql) reports zero inserted
     rows and the writer returns `.refused .duplicateStudy` before charging.
+    The inserts of a study and of an
+    [evaluation](../sql/queries/insert_evaluation.sql) end in
+    `ON CONFLICT (id) DO NOTHING`, because no row lock exists for an
+    identity that is not stored yet. An insert that meets an uncommitted
+    claim of its identity waits for that transaction. It reports zero rows
+    if the claim commits and inserts if it rolls back. Zero rows become
+    `.refused .duplicateStudy` or `.refused .duplicateEvaluation`, where a
+    unique violation would abort the transaction with a database error.
     The row round trips relate Lean parameters to decoded columns.
     PostgreSQL trace guarantees assume `Postgres.Faithful`, including
     `Storage.Transactional.keyFixed` for registered IDs, snapshot results
@@ -583,11 +618,12 @@ except for `Savi.sum_alpha_le_bound`.
     order. The key fixes stored and drawn identities. Rows store no failing
     names, so the store is required to be one a load rebuilds
     (`Store.Rebuilt`). The SQL text, the server, its triggers and the wire
-    protocol are outside the proof. A relational emulator of the queries in
-    the [store test](../lean/Savi/Store/Test/StoreTest.lean) keeps its
+    protocol are outside the proof. A [relational emulator](../lean/Test/SqlEmulator.lean)
+    of the queries keeps its
     tables in insertion order and sorts each select by the key of its
     `ORDER BY`, components and verdicts within their evaluation, with the
-    order of insertion for `evaluated_at`. It meets the contract, returns
+    order of insertion for `evaluated_at`. It meets the contract. In the
+    [store test](../lean/Savi/Store/Test/StoreTest.lean) it returns
     rows inserted against the order of their keys sorted, and runs the
     fixtures’ studies through the runtime the PostgreSQL runtime runs.
     The loader rejects malformed representations
@@ -619,7 +655,10 @@ except for `Savi.sum_alpha_le_bound`.
 
 20. **Verdict order differs between runtimes.** PostgreSQL sorts submitted
     verdicts by condition name and reloads them under collation `"C"`;
-    the in-memory runtime preserves submission order. This also affects
+    the in-memory runtime preserves submission order. Collation `"C"`
+    compares the bytes of the server encoding. That is the code-point order
+    of Lean’s strings, which the writer sorts by and `SqlContract` states,
+    only in a database whose encoding is `UTF8`. This also affects
     the order of failing names in `Decision.vetoed`. Only the decision
     label is stored; failing names are rebuilt from the row's verdicts,
     or the terminal evaluation's verdicts for another vetoed row of a
@@ -647,7 +686,15 @@ except for `Savi.sum_alpha_le_bound`.
     an exponent and a leading zero, and in strings an unpaired surrogate
     escape and an unescaped control character. That the printed text is
     `Lean.Json.compress` of the encoding, and the round trip through
-    `jsonb`, are tested. See
+    `jsonb`, are tested. The enrollment data of `protocol_offers.data` is
+    stored the same way. `ProtocolStore.dataOfText?_dataToText` is the
+    round trip through the printed text, and `ProtocolSqlContract` relates
+    a stored offer to the text its insert bound. PostgreSQL returns its own
+    rendering of a `jsonb` value, which differs from the bound text in
+    whitespace. That this rendering decodes to the same data under
+    `dataOfText?` relies on `JsonText.parse` accepting whitespace and is a
+    modeling assumption, as for `studies.specification`. The live tests
+    exercise it. See
     [Store/Codec.lean](../lean/Savi/Store/Codec.lean),
     [Store/JsonText.lean](../lean/Savi/Store/JsonText.lean),
     [Store/Json.lean](../lean/Savi/Store/Json.lean) and
@@ -668,9 +715,113 @@ except for `Savi.sum_alpha_le_bound`.
     See [Store/Basic.lean](../lean/Savi/Store/Basic.lean) and
     [Store/Postgres.lean](../lean/Savi/Store/Postgres.lean).
 
+23. **A protocol move is one transaction on the store and the journal.**
+    [0014_protocol.sql](../sql/migrations/0014_protocol.sql) stores the
+    journal of `Savi.Protocol` in the `protocol_*` tables beside the rows of
+    the runtime. `ProtocolStore.runMoveWith` runs `inspect` on one
+    read-only snapshot, planned on the study alone, and every other move in
+    one read-committed writing transaction. A writing move first locks the
+    single row of `protocol_lock`, so writers of the journal run one at a
+    time and the journal a move loads is the one it commits to. It then
+    loads the whole journal and, under its row lock, the study the move
+    names, runs the plan of `Savi.Protocol.plan` with the operations of the
+    runtime on the open session, and writes the journal rows of what the
+    plan changed before the commit. A plan the protocol refuses, a
+    transition the runtime refuses and a failed query each fail the body,
+    and the rollback discards the rows of both. No reconciliation between
+    the store and the journal is needed. The tickets of a move come from
+    the host’s `draw`, outside the transaction: a rollback does not return
+    the tickets the move drew. Each writing move reads every journal row,
+    so its cost grows with the journal.
+    A failed move returns a `Store.Error`. `refusal?` reads a refusal of
+    the protocol or of the runtime from it. Any other failure, such as a
+    database error, is no refusal. An identity that is not the stored
+    spelling of a study is refused by policy. An unknown study fails the
+    load with the runtime’s `unknownStudy`, where the in-memory plan refuses
+    by policy.
+    Update triggers reject changes to every protocol table except the pause
+    flag of `protocol_studies`, whose identity and source cursor
+    `protocol_studies_pause_only` fixes. `protocol_commitments_kind` lets a
+    registration record its source cursor alone and an allocation its
+    ordinal alone. As for the runtime’s tables, these triggers do not cover
+    `DELETE` or `TRUNCATE`.
+    `PostgresProtocol.checkProtocol` evaluates twelve predicates on loaded
+    rows and `checkProtocolSql` one violation query each: dense keys of
+    offers, releases, commitments, deliveries and each study’s allocations,
+    allocations that name offers in source order and equal the study’s
+    enrollments, commitments that are the registration and then the
+    allocations of each study, every stored study registered, and
+    deliveries of released, enrolled units. They do not establish the
+    protocol invariant. `checkProtocol` and writing moves decode
+    `protocol_offers.data` and `protocol_deliveries.outcome` through
+    `dataOfText?` and the outcome codec, failing closed with `Error.corrupt`
+    on malformed out-of-band payloads; `checkProtocolSql` checks relational
+    structure without decoding those payloads. Live tests on PostgreSQL 17 and 18 exercise the
+    moves of all four designs, the rollback of both row sets, the triggers
+    and agreement of the two reports on valid and corrupted journals.
+    See [ProtocolStore/Ops.lean](../lean/Savi/ProtocolStore/Ops.lean),
+    [ProtocolStore/Postgres.lean](../lean/Savi/ProtocolStore/Postgres.lean),
+    [ProtocolStore/Check.lean](../lean/Savi/ProtocolStore/Check.lean) and
+    [ProtocolStore/Test/ProtocolLiveRunner.lean](../lean/Savi/ProtocolStore/Test/ProtocolLiveRunner.lean).
+
+24. **Persisted protocol steps assume the contract of the queries.**
+    `ProtocolSqlContract` extends `SqlContract` with the protocol’s queries
+    on a backend whose states hold the protocol tables and an entropy: a
+    raw tape of tickets and the number drawn. It is a modeling assumption
+    on the database, like `SqlContract`. Each select returns its table in
+    the order of its `ORDER BY`. An insert into a relation read back in an
+    order appends its row only when the key of the row lies beyond the keys
+    stored, which the writer meets by numbering from the loaded journal
+    under the protocol lock. A study insert requires a study with no row
+    and so, by the foreign key, no allocation. An allocation commitment
+    names the allocation stored at its ordinal. `commitKeeps` requires a
+    writing transaction to roll the store and the tables back together or
+    to commit one run of its body. It does not state the entropy after a
+    rollback. A transport failure during commit can
+    leave the outcome unknown to the caller; the contract describes the
+    states of the database. Under the contract,
+    `ProtocolSqlContract.runMove_sound` makes every run of a move from a
+    state with the protocol invariant a rollback that does not return or a
+    `ProtocolStep` on the store and the journal the backend holds, so
+    `ProtocolStep.sound` applies to committed moves.
+    `SqlEnvironment` adds, for a trace, a function `exec` that computes a
+    run of each program. That the runs of the backend are those `exec`
+    computes is a modeling assumption: it makes the database deterministic
+    given its state and tape. The initial database must have the invariant
+    and hold no eligible commitment. `execSqlTrace`, its certification and
+    the nine `ProtocolStore.certified_*` bounds are stated in
+    `Savi.StoreSoundness`, since strategies and traces are defined with
+    the probability model. `SQLSTATE` values, the SQL text, the server, its
+    triggers and the wire protocol stay outside the proof.
+    A [relational emulator](../lean/Test/ProtocolEmulator.lean) of the
+    protocol’s queries beside those of the runtime keeps its tables in
+    insertion order and sorts every ordered select when it reads. It meets
+    `ProtocolSqlContract`, so the contract is satisfiable, and the
+    [unit test](../lean/Savi/ProtocolStore/Test/ProtocolStoreTest.lean)
+    runs protocol moves through `runMoveWith` on it. The
+    [infinite-tape witness](../lean/Test/ProtocolStoreSoundnessTest.lean)
+    instantiates the assigned sharp bound and the portfolio bound on the
+    emulator under a product of uniform laws. Its database starts with one
+    funded assigned study registered and one unit offered. Forward lemmas
+    of the emulator compute the reply and the database of each move for
+    every ticket of the tape. With probability one half the actor requests
+    enrollment, the request commits the raw ticket at the number of tickets
+    drawn and `sqlDrawIndex` is `some 3`. The source then releases the
+    unit, delivers its outcome in the assigned arm and settles the prefix,
+    and the actor submits verdicts. On the candidate arm the reply carries
+    a rejection receipt, which
+    `runSqlStrategy_receipt_mem_protocolRejections` places in the rejection
+    event. On the baseline arm the evaluation continues without a receipt.
+    With probability one half intake stops before the request,
+    `sqlDrawIndex` is `none` and a latent padding draw completes the
+    assignment sequence. Both potential scores equal one, so the sharp null
+    holds on every tape. See
+    [ProtocolStore/Soundness.lean](../lean/Savi/ProtocolStore/Soundness.lean)
+    and [StoreSoundness.lean](../lean/Savi/StoreSoundness.lean).
+
 ## Experiments HTTP application
 
-23. **The application is a restricted adapter, with its own tested contract.**
+25. **The application is a restricted adapter, with its own tested contract.**
     `//apps/experiments:server` serves immutable, two-arm studies with fixed
     allocation, a constant stake grid, and one finalized scalar outcome per
     unit. The application’s order-independence theorem compares successful batch

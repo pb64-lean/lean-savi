@@ -17,6 +17,7 @@ lean_test(
     srcs = ["LayerApiTest.lean"],
     deps = [
         "@lean-savi//:protocol_soundness",
+        "@lean-savi//:protocol_store",
         "@lean-savi//:runtime",
         "@lean-savi//:theory",
     ],

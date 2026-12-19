@@ -12,6 +12,12 @@ open Savi
 -- Importing the facade also supplies the PostgreSQL runtime instance.
 example : Runtime (Store.Postgres Rat) := inferInstance
 
+-- And the protocol over the store with its certified bounds.
+#check @ProtocolStore.PostgresProtocol.runMove
+#check @ProtocolStore.execSqlTrace_fromTape
+#check @ProtocolStore.runSqlStrategy_receipt_mem_protocolRejections
+#check @ProtocolStore.certified_anytime_typeI_le_assigned_sharp
+
 /-- Tickets drawn in order from a counter. -/
 abbrev Counter := StateT Nat Id
 

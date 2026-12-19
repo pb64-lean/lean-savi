@@ -425,6 +425,24 @@ theorem LoadsStudy.read {v : StudyView} (hp : LoadsStudy st s p) (h : p.read s.i
     rw [studyRows, rowsOf_map]
     exact hexclusions
 
+omit Outcome host in
+/-- A load of a study reads as the store does at the study: the study row
+and its enrollments, admissions and evaluations in their order and, from a
+store with the invariant, the exclusion of each unit, the input each design
+reads from the scores of a unit and the inputs of the accepted prefix. -/
+theorem LoadsStudy.reads (hp : LoadsStudy st s p) :
+    p.study s.id = some s ∧ p.enrollments s.id = st.enrollments s.id ∧
+      p.admissions s.id = st.admissions s.id ∧ p.evaluations s.id = st.evaluations s.id ∧
+      (st.Invariant →
+        (∀ unit, p.excluded s.id unit = st.excluded s.id unit) ∧
+        (∀ design e unit, inputOf design e (p.scores s.id unit) =
+          inputOf design e (st.scores s.id unit)) ∧
+        inputs p s = inputs st s) := by
+  obtain ⟨-, scores, exclusions, hscores, hexclusions, rfl⟩ := hp
+  exact ⟨study_studyRows, enrollments_studyRows, admissions_studyRows, evaluations_studyRows,
+    fun hst => ⟨excluded_studyRows hst hexclusions, inputOf_studyRows hst hscores,
+      inputs_studyRows hst hscores⟩⟩
+
 end Frame
 
 end Savi.Store

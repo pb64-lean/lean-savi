@@ -702,6 +702,16 @@ private theorem effects (sound : B.Sound A.host) {p q : ProtocolState O B}
       · obtain ⟨_, _, call, _, rfl⟩ := step
         exact (sound.stepOrNone hp.invariant (.score call)).steps
 
+/-- A commitment a step adds to the eligible roster of a study comes from a request for
+enrollment in that study and is the enrollment the step replies with. -/
+theorem ProtocolStep.commitment (sound : B.Sound A.host) {p q : ProtocolState O B}
+    (hp : p.Invariant A) {move : Move O} {r : Reply} (step : ProtocolStep A p move r q)
+    {i : StudyId} {n : ℕ} {e : Enrollment}
+    (le : (committedEnrollments p.store i).length ≤ n)
+    (he : (committedEnrollments q.store i)[n]? = some e) :
+    ∃ u idx data, move = .actor (.requestEnrollment i u idx data) ∧ r = .enrolled e :=
+  (effects sound hp step).2 i n e le he
+
 /-- The tape cursor just before the first state containing the commitment. -/
 def drawIndex (E : Environment A Ω) (actor : ActorStrategy) (id : Ω → StudyId)
     (n : ℕ) (ω : Ω) : Option ℕ :=

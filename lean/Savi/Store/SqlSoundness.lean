@@ -1975,6 +1975,37 @@ private theorem studyOpWith_result {α : Type} {id : StudyId}
     obtain ⟨rfl, -⟩ := h.pure_ok hbody
     exact ⟨loaded.1, loaded.2, result.2, mapError_ok hres⟩
 
+/-- A run of a transition on a session that returns, from a store with the
+invariant, ran the transition on a load of the study and wrote what it
+appended: the rows plain rows of the study, in the order of their keys. -/
+private theorem studyOpIn_ok {α : Type} {s : sql.Session} {id : StudyId}
+    {f : Host Outcome → StudyId → Store → Except Savi.Error (α × Store)}
+    (hf : ∀ sid p a p', f host sid p = .ok (a, p') → (appended p p').Plain sid)
+    (hordered : ∀ st s p a p', st.Invariant → st.LoadsStudy s p → f host s.id p = .ok (a, p') →
+      (appended p p').Ordered st)
+    {d d' : B.State} {a : α} (hd : (B.view d).Invariant)
+    (hbody : B.Runs (studyOpIn (sql.ops s) host id f) d (.ok a) d') :
+    ∃ p p', (∃ st, st.id = B.key id ∧ (B.view d).LoadsStudy st p ∧ f host st.id p = .ok (a, p')) ∧
+      (B.view d).Commits p p' (B.view d') := by
+  obtain ⟨loaded, d₁, hload, hbody⟩ := h.bind_ok hbody
+  obtain ⟨hv₁, st, hst, hfst, hloads⟩ := h.loadLockedWith_ok hload
+  obtain ⟨result, d₂, hres, hbody⟩ := h.bind_ok hbody
+  obtain ⟨hres, hv₂⟩ := h.ofExcept_ok hres
+  obtain ⟨_, d₃, hwrite, hbody⟩ := h.bind_ok hbody
+  obtain ⟨rfl, hv₃⟩ := h.pure_ok hbody
+  replace hres : f host st.id loaded.2 = .ok (result.1, result.2) := by
+    rw [← hfst]
+    exact mapError_ok hres
+  obtain ⟨hunder, hev, hterm⟩ := hf _ _ _ _ hres
+  have hkey : B.key st.id = st.id := h.keyFixed d st (Store.study_eq_some hloads.1).1
+  have hcommit := h.writeWith_sound hwrite (hunder ⟨st.id.value⟩)
+    ((hv₂.trans hv₁) ▸ hordered _ _ _ _ _ hd hloads hres) hkey
+    (Storage.evaluationKey_eq hkey)
+    (fun _ => Rebuilt.apply_plain (h.rebuilt d₂) hev hterm fun x hx =>
+      ((hunder ⟨st.id.value⟩).1 x hx).2.2.1)
+  rw [hv₂.trans hv₁, ← hv₃] at hcommit
+  exact ⟨loaded.2, result.2, ⟨st, hst, hloads, hres⟩, hcommit⟩
+
 /-- A transaction of a transition that appends plain rows of the study, in
 the order of their keys on a load of a store with the invariant, commits the
 transition on a load of the study. -/
@@ -1989,24 +2020,40 @@ private theorem studyOpWith_transacts {α : Type} (id : StudyId)
   unfold studyOpWith at hrun
   rcases h.commit _ d r d' hrun with hroll | ⟨s, a, hbody, hr⟩
   · exact Or.inl hroll
-  · obtain ⟨loaded, d₁, hload, hbody⟩ := h.bind_ok hbody
-    obtain ⟨hv₁, st, hst, hfst, hloads⟩ := h.loadLockedWith_ok hload
-    obtain ⟨result, d₂, hres, hbody⟩ := h.bind_ok hbody
-    obtain ⟨hres, hv₂⟩ := h.ofExcept_ok hres
-    obtain ⟨_, d₃, hwrite, hbody⟩ := h.bind_ok hbody
-    obtain ⟨rfl, hv₃⟩ := h.pure_ok hbody
-    replace hres : f host st.id loaded.2 = .ok (result.1, result.2) := by
-      rw [← hfst]
-      exact mapError_ok hres
-    obtain ⟨hunder, hev, hterm⟩ := hf _ _ _ _ hres
-    have hkey : B.key st.id = st.id := h.keyFixed d st (Store.study_eq_some hloads.1).1
-    have hcommit := h.writeWith_sound hwrite (hunder ⟨st.id.value⟩)
-      ((hv₂.trans hv₁) ▸ hordered _ _ _ _ _ hd hloads hres) hkey
-      (Storage.evaluationKey_eq hkey)
-      (fun _ => Rebuilt.apply_plain (h.rebuilt d₂) hev hterm fun x hx =>
-        ((hunder ⟨st.id.value⟩).1 x hx).2.2.1)
-    rw [hv₂.trans hv₁, ← hv₃] at hcommit
-    exact Or.inr ⟨result.1, loaded.2, result.2, ⟨st, hst, hloads, hres⟩, hcommit, hr⟩
+  · obtain ⟨p, p', ht, hc⟩ := h.studyOpIn_ok hf hordered hd hbody
+    exact Or.inr ⟨a, p, p', ht, hc, hr⟩
+
+/-- A registration on a session under a drawn identity that returns ran on a
+load of the account and wrote what it appended. -/
+private theorem registerIn_ok {s : sql.Session} {spec : StudySpec} {ta tb tc : Ticket}
+    {d d' : B.State} {a : StudyId}
+    (hbody : B.Runs (registerIn (sql.ops s) host ⟨uuidOfTickets ta tb tc⟩ spec) d (.ok a) d') :
+    a = ⟨uuidOfTickets ta tb tc⟩ ∧ ∃ p p',
+      ((B.view d).LoadsAccount spec.budgetAccount p ∧ p.register host a spec = .ok p') ∧
+        (B.view d).Commits p p' (B.view d') := by
+  have hkey := h.keyDrawn ta tb tc
+  obtain ⟨st, d₁, hload, hbody⟩ := h.bind_ok hbody
+  obtain ⟨hv₁, hst⟩ := h.loadRegistrationWith_sound hload
+  split at hbody
+  · exact (h.throw_ok hbody).elim
+  · rename_i st' hreg
+    obtain ⟨_, d₂, hwrite, hbody⟩ := h.bind_ok hbody
+    obtain ⟨rfl, hv₂⟩ := h.pure_ok hbody
+    obtain ⟨hfresh, ⟨hunder, hev, hterm⟩, hordered⟩ := register_under hreg
+    rcases hst with ⟨-, hacct⟩ | ⟨x, hx, rfl⟩
+    · have hcommit := h.writeWith_sound hwrite (hunder ⟨uuidOfTickets ta tb tc⟩)
+        (hordered _) hkey
+        (Storage.evaluationKey_eq hkey)
+        (fun _ => Rebuilt.apply_plain (h.rebuilt d₁) hev hterm fun x hx =>
+          ((hunder ⟨uuidOfTickets ta tb tc⟩).1 x hx).2.2.1)
+      rw [hv₁, ← hv₂] at hcommit
+      exact ⟨rfl, st, st', ⟨hacct, hreg⟩, hcommit⟩
+    · have hid : x.id = ⟨uuidOfTickets ta tb tc⟩ := (Store.study_eq_some hx).2.trans hkey
+      have hsome : Store.study { Store.initial [] with studies := [x] }
+          ⟨uuidOfTickets ta tb tc⟩ = some x := by
+        simp [Store.study, hid]
+      rw [hsome] at hfresh
+      cases hfresh
 
 private theorem registerWith_transacts (spec : StudySpec) :
     TransactsOn B (registerWith sql host spec) fun st id p p' =>
@@ -2015,32 +2062,11 @@ private theorem registerWith_transacts (spec : StudySpec) :
   refine h.transacts_bind (P := fun x => ∃ a b c, x = uuidOfTickets a b c)
     (fun d r d' hrun => h.identityWith_run hrun) fun id hid => ?_
   obtain ⟨ta, tb, tc, rfl⟩ := hid
-  have hkey := h.keyDrawn ta tb tc
   intro d r d' _ hrun
   rcases h.commit _ d r d' hrun with hroll | ⟨s, a, hbody, hr⟩
   · exact Or.inl hroll
-  · obtain ⟨st, d₁, hload, hbody⟩ := h.bind_ok hbody
-    obtain ⟨hv₁, hst⟩ := h.loadRegistrationWith_sound hload
-    split at hbody
-    · exact (h.throw_ok hbody).elim
-    · rename_i st' hreg
-      obtain ⟨_, d₂, hwrite, hbody⟩ := h.bind_ok hbody
-      obtain ⟨rfl, hv₂⟩ := h.pure_ok hbody
-      obtain ⟨hfresh, ⟨hunder, hev, hterm⟩, hordered⟩ := register_under hreg
-      rcases hst with ⟨-, hacct⟩ | ⟨x, hx, rfl⟩
-      · have hcommit := h.writeWith_sound hwrite (hunder ⟨uuidOfTickets ta tb tc⟩)
-          (hordered _) hkey
-          (Storage.evaluationKey_eq hkey)
-          (fun _ => Rebuilt.apply_plain (h.rebuilt d₁) hev hterm fun x hx =>
-            ((hunder ⟨uuidOfTickets ta tb tc⟩).1 x hx).2.2.1)
-        rw [hv₁, ← hv₂] at hcommit
-        exact Or.inr ⟨_, st, st', ⟨hacct, hreg⟩, hcommit, hr⟩
-      · have hid : x.id = ⟨uuidOfTickets ta tb tc⟩ := (Store.study_eq_some hx).2.trans hkey
-        have hsome : Store.study { Store.initial [] with studies := [x] }
-            ⟨uuidOfTickets ta tb tc⟩ = some x := by
-          simp [Store.study, hid]
-        rw [hsome] at hfresh
-        cases hfresh
+  · obtain ⟨-, p, p', ht, hc⟩ := h.registerIn_ok hbody
+    exact Or.inr ⟨a, p, p', ht, hc, hr⟩
 
 private theorem enrollWith_transacts (id : StudyId) (unit : UnitId) (data : EnrollmentData) :
     TransactsOn B (enrollWith sql host id unit data) fun st e p p' =>
@@ -2056,30 +2082,82 @@ private theorem enrollWith_transacts (id : StudyId) (unit : UnitId) (data : Enro
   · exact Or.inl hroll
   · exact Or.inr ⟨a, p, p', ⟨s, ticket, hs, hp, hf⟩, hc, hr⟩
 
+omit [Monad m] [MonadExcept Error m] [TicketSource m] h in
+private theorem score_map {unit : UnitId} {arm : Option Arm} {value : Rat} {sid : StudyId}
+    {p : Store} {a : Unit} {p' : Store}
+    (hf : ((p.score host sid unit arm value).map fun st' => ((), st')) = .ok (a, p')) :
+    p.score host sid unit arm value = .ok p' := by
+  cases hsc : p.score host sid unit arm value with
+  | error e => rw [hsc] at hf; cases hf
+  | ok q => rw [hsc] at hf; cases hf; rfl
+
 private theorem scoreWith_transacts (id : StudyId) (unit : UnitId) (arm : Option Arm)
     (value : Rat) :
     TransactsOn B (scoreWith sql host id unit arm value) fun st _ p p' =>
       ∃ s, s.id = B.key id ∧ st.LoadsStudy s p ∧ p.score host s.id unit arm value = .ok p' := by
-  have hmap : ∀ {sid : StudyId} {p : Store} {a : Unit} {p' : Store},
-      ((p.score host sid unit arm value).map fun st' => ((), st')) = .ok (a, p') →
-        p.score host sid unit arm value = .ok p' := by
-    intro sid p a p' hf
-    cases hsc : p.score host sid unit arm value with
-    | error e => rw [hsc] at hf; cases hf
-    | ok q => rw [hsc] at hf; cases hf; rfl
   intro d r d' hd hrun
   unfold scoreWith at hrun
-  rcases h.studyOpWith_transacts id _ (fun _ _ _ _ hf => (score_under (hmap hf)).1)
-    (fun st _ _ _ _ _ _ hf => (score_under (hmap hf)).2 st) d r d' hd hrun with
+  rcases h.studyOpWith_transacts id _ (fun _ _ _ _ hf => (score_under (score_map hf)).1)
+    (fun st _ _ _ _ _ _ hf => (score_under (score_map hf)).2 st) d r d' hd hrun with
     hroll | ⟨a, p, p', ⟨s, hs, hp, hf⟩, hc, hr⟩
   · exact Or.inl hroll
-  · exact Or.inr ⟨a, p, p', ⟨s, hs, hp, hmap hf⟩, hc, hr⟩
+  · exact Or.inr ⟨a, p, p', ⟨s, hs, hp, score_map hf⟩, hc, hr⟩
 
 private theorem admitWith_transacts (id : StudyId) (unit : UnitId) :
     TransactsOn B (admitWith sql host id unit) fun st x p p' =>
       ∃ s, s.id = B.key id ∧ st.LoadsStudy s p ∧ p.admit host s.id unit = .ok (x, p') :=
   h.studyOpWith_transacts id _ (fun _ _ _ _ hf => admit_under hf)
     fun _ _ _ _ _ hst hp hf => admit_ordered hst hp hf
+
+/-- An evaluation on a session under a drawn identity that returns, from a
+store with the invariant, ran on a load of the study and wrote what it
+appended. -/
+private theorem evaluateIn_ok {s : sql.Session} {id : StudyId} {verdicts : List Verdict}
+    {ta tb tc : Ticket} {d d' : B.State} {a : Evaluation} (hd : (B.view d).Invariant)
+    (hbody : B.Runs (evaluateIn (sql.ops s) host id verdicts ⟨uuidOfTickets ta tb tc⟩)
+      d (.ok a) d') :
+    ∃ p p', (∃ st evalId, st.id = B.key id ∧ (B.view d).LoadsStudy st p ∧
+        p.evaluate host st.id (sortVerdicts verdicts) evalId = .ok (a, p')) ∧
+      (B.view d).Commits p p' (B.view d') := by
+  have hekey : B.evaluationKey ⟨uuidOfTickets ta tb tc⟩ = ⟨uuidOfTickets ta tb tc⟩ :=
+    Storage.evaluationKey_eq (h.keyDrawn ta tb tc)
+  obtain ⟨loaded, d₁, hload, hbody⟩ := h.bind_ok hbody
+  obtain ⟨hv₁, st, hst, hfst, hloads⟩ := h.loadLockedWith_ok hload
+  split at hbody
+  · obtain ⟨_, d₂, -, hbody⟩ := h.bind_ok hbody
+    exact (h.throw_ok hbody).elim
+  · exact (h.throw_ok hbody).elim
+  · rename_i e st' hev
+    obtain ⟨_, d₂, hwrite, hbody⟩ := h.bind_ok hbody
+    obtain ⟨rfl, hv₂⟩ := h.pure_ok hbody
+    rw [hfst] at hev
+    have hkey : B.key st.id = st.id := h.keyFixed d st (Store.study_eq_some hloads.1).1
+    obtain ⟨hs, scores, exclusions, hsc, hex, hp⟩ := hloads
+    have hev' := hev
+    rw [hp] at hev'
+    obtain ⟨hid, hverdicts, ⟨n, ev, hdec⟩, happ⟩ := evaluate_appended_eq hev'
+    rw [← hp] at happ
+    have hunder : (appended loaded.2 st').Under st.id ⟨uuidOfTickets ta tb tc⟩ := by
+      rw [happ]
+      refine ⟨by simp, by simp, by simp, by simp, by simp, by simp, by simp [hid], ?_⟩
+      intro x hx
+      dsimp only at hx
+      split at hx
+      · cases List.mem_singleton.mp hx
+        exact ⟨rfl, rfl⟩
+      · cases hx
+    have hordered : (appended loaded.2 st').Ordered (B.view d₁) :=
+      hv₁ ▸ evaluate_ordered hd ⟨hs, scores, exclusions, hsc, hex, hp⟩
+        (sortVerdicts_pairwise verdicts) hev
+    have hcommit := h.writeWith_sound hwrite hunder hordered hkey hekey (fun hfresh => by
+      rw [happ, hv₁] at hfresh ⊢
+      have hreb := Rebuilt.apply_evaluation (h.rebuilt d) hd.settled hs
+        (hfresh (st.id, a) (List.mem_singleton_self _)) (n := n) (ev := ev)
+        (by rw [hverdicts]; exact hdec)
+      rw [hid] at hreb
+      exact hreb)
+    rw [hv₁, ← hv₂] at hcommit
+    exact ⟨loaded.2, st', ⟨st, _, hst, ⟨hs, scores, exclusions, hsc, hex, hp⟩, hev⟩, hcommit⟩
 
 private theorem evaluateWith_transacts (id : StudyId) (verdicts : List Verdict) :
     TransactsOn B (evaluateWith sql host id verdicts) fun st e p p' =>
@@ -2089,49 +2167,11 @@ private theorem evaluateWith_transacts (id : StudyId) (verdicts : List Verdict) 
   refine h.transacts_bind (P := fun x => ∃ a b c, x = uuidOfTickets a b c)
     (fun d r d' hrun => h.identityWith_run hrun) fun evalId hid => ?_
   obtain ⟨ta, tb, tc, rfl⟩ := hid
-  have hekey : B.evaluationKey ⟨uuidOfTickets ta tb tc⟩ = ⟨uuidOfTickets ta tb tc⟩ :=
-    Storage.evaluationKey_eq (h.keyDrawn ta tb tc)
   intro d r d' hd hrun
   rcases h.commit _ d r d' hrun with hroll | ⟨s, a, hbody, hr⟩
   · exact Or.inl hroll
-  · obtain ⟨loaded, d₁, hload, hbody⟩ := h.bind_ok hbody
-    obtain ⟨hv₁, st, hst, hfst, hloads⟩ := h.loadLockedWith_ok hload
-    split at hbody
-    · obtain ⟨_, d₂, -, hbody⟩ := h.bind_ok hbody
-      exact (h.throw_ok hbody).elim
-    · exact (h.throw_ok hbody).elim
-    · rename_i e st' hev
-      obtain ⟨_, d₂, hwrite, hbody⟩ := h.bind_ok hbody
-      obtain ⟨rfl, hv₂⟩ := h.pure_ok hbody
-      rw [hfst] at hev
-      have hkey : B.key st.id = st.id := h.keyFixed d st (Store.study_eq_some hloads.1).1
-      obtain ⟨hs, scores, exclusions, hsc, hex, hp⟩ := hloads
-      have hev' := hev
-      rw [hp] at hev'
-      obtain ⟨hid, hverdicts, ⟨n, ev, hdec⟩, happ⟩ := evaluate_appended_eq hev'
-      rw [← hp] at happ
-      have hunder : (appended loaded.2 st').Under st.id ⟨uuidOfTickets ta tb tc⟩ := by
-        rw [happ]
-        refine ⟨by simp, by simp, by simp, by simp, by simp, by simp, by simp [hid], ?_⟩
-        intro x hx
-        dsimp only at hx
-        split at hx
-        · cases List.mem_singleton.mp hx
-          exact ⟨rfl, rfl⟩
-        · cases hx
-      have hordered : (appended loaded.2 st').Ordered (B.view d₁) :=
-        hv₁ ▸ evaluate_ordered hd ⟨hs, scores, exclusions, hsc, hex, hp⟩
-          (sortVerdicts_pairwise verdicts) hev
-      have hcommit := h.writeWith_sound hwrite hunder hordered hkey hekey (fun hfresh => by
-        rw [happ, hv₁] at hfresh ⊢
-        have hreb := Rebuilt.apply_evaluation (h.rebuilt d) hd.settled hs
-          (hfresh (st.id, a) (List.mem_singleton_self _)) (n := n) (ev := ev)
-          (by rw [hverdicts]; exact hdec)
-        rw [hid] at hreb
-        exact hreb)
-      rw [hv₁, ← hv₂] at hcommit
-      exact Or.inr ⟨a, loaded.2, st', ⟨st, _, hst, ⟨hs, scores, exclusions, hsc, hex, hp⟩, hev⟩,
-        hcommit, hr⟩
+  · obtain ⟨p, p', ht, hc⟩ := h.evaluateIn_ok hd hbody
+    exact Or.inr ⟨a, p, p', ht, hc, hr⟩
 
 private theorem resumeWith_reads (id : StudyId) : B.Reads (resumeWith sql host id) := by
   intro d r d' hrun
@@ -2147,50 +2187,50 @@ private theorem readWith_reads (id : StudyId) : B.Reads (readWith sql host id) :
 
 private theorem checkEvaluationIdWith_ok {s : sql.Session} {id : EvaluationId} {d d' : B.State}
     (hrun : B.Runs (checkEvaluationIdWith (sql.ops s) id) d (.ok ()) d') :
-    (B.view d).evaluation (B.evaluationKey id) = none := by
+    B.view d' = B.view d ∧ (B.view d).evaluation (B.evaluationKey id) = none := by
   unfold checkEvaluationIdWith at hrun
   obtain ⟨row, d₁, hq, hrun⟩ := h.bind_ok hrun
-  obtain ⟨-, hrow⟩ := h.selectEvaluationId s _ _ _ _ hq
+  obtain ⟨hv, hrow⟩ := h.selectEvaluationId s _ _ _ _ hq
   cases row with
-  | none => exact hrow rfl
+  | none => exact ⟨(h.pure_ok hrun).2.trans hv, hrow rfl⟩
   | some r => exact (h.throw_ok hrun).elim
 
 private theorem resumeLoadedWith_ok {s : sql.Session} {id : StudyId} {evalId : EvaluationId}
     {st : Store} {d d' : B.State} {e : Evaluation}
     (hrun : B.Runs (resumeLoadedWith (sql.ops s) host id evalId st) d (.ok e) d') :
-    st.resume host id evalId = .ok e ∧
+    B.view d' = B.view d ∧ st.resume host id evalId = .ok e ∧
       ((st.evaluation e.id).isNone → (B.view d).evaluation (B.evaluationKey e.id) = none) := by
   unfold resumeLoadedWith at hrun
   obtain ⟨e', d₁, hres, hrun⟩ := h.bind_ok hrun
   obtain ⟨hres, hv⟩ := h.ofExcept_ok hres
   split at hrun
   · obtain ⟨_, d₂, hcheck, hrun⟩ := h.bind_ok hrun
-    obtain ⟨rfl, -⟩ := h.pure_ok hrun
-    refine ⟨mapError_ok hres, fun _ => ?_⟩
+    obtain ⟨rfl, hv₂⟩ := h.pure_ok hrun
+    obtain ⟨hv₁, hfresh⟩ := h.checkEvaluationIdWith_ok hcheck
+    refine ⟨hv₂.trans (hv₁.trans hv), mapError_ok hres, fun _ => ?_⟩
     rw [← hv]
-    exact h.checkEvaluationIdWith_ok hcheck
+    exact hfresh
   · rename_i hsome
-    obtain ⟨rfl, -⟩ := h.pure_ok hrun
-    exact ⟨mapError_ok hres, fun hnone => absurd hnone hsome⟩
+    obtain ⟨rfl, hv₂⟩ := h.pure_ok hrun
+    exact ⟨hv₂.trans hv, mapError_ok hres, fun hnone => absurd hnone hsome⟩
 
-private theorem resumeWith_result {id : StudyId} {d d' : B.State} {e : Evaluation}
-    (hrun : B.Runs (resumeWith sql host id) d (.ok e) d') :
-    ∃ s p evalId, s.id = B.key id ∧ (B.view d).LoadsStudy s p ∧
-      p.resume host s.id evalId = .ok e ∧
+/-- A resumption on a session under a drawn identity that returns leaves the
+store as it is, ran on a load of the study and checked a rebuilt
+evaluation's identity across the store. -/
+private theorem resumeIn_ok {s : sql.Session} {id : StudyId} {ta tb tc : Ticket}
+    {d d' : B.State} {e : Evaluation}
+    (hbody : B.Runs (resumeIn (sql.ops s) host id ⟨uuidOfTickets ta tb tc⟩) d (.ok e) d') :
+    B.view d' = B.view d ∧ ∃ st p evalId, st.id = B.key id ∧ (B.view d).LoadsStudy st p ∧
+      p.resume host st.id evalId = .ok e ∧
       ((p.evaluation e.id).isNone → (B.view d).evaluation e.id = none) := by
-  unfold resumeWith at hrun
-  obtain ⟨x, d₁, hx, hrun⟩ := h.bind_ok hrun
-  obtain ⟨hv₁, hid⟩ := h.identityWith_run hx
-  obtain ⟨ta, tb, tc, rfl⟩ := hid x rfl
-  obtain ⟨s, d₂, hbody⟩ := (h.snapshot _ d₁ _ d' hrun).2 e rfl
   obtain ⟨loaded, d₃, hload, hbody⟩ := h.bind_ok hbody
   obtain ⟨hv₃, st, hst, hfst, hloads⟩ := h.loadLockedWith_ok hload
-  obtain ⟨hres, hcheck⟩ := h.resumeLoadedWith_ok hbody
-  rw [hv₁] at hloads
+  obtain ⟨hv, hres, hcheck⟩ := h.resumeLoadedWith_ok hbody
   rw [hfst] at hres
-  refine ⟨st, loaded.2, ⟨uuidOfTickets ta tb tc⟩, hst, hloads, hres, fun hnone => ?_⟩
+  refine ⟨hv.trans hv₃, st, loaded.2, ⟨uuidOfTickets ta tb tc⟩, hst, hloads, hres,
+    fun hnone => ?_⟩
   have hfresh := hcheck hnone
-  rw [hv₃, hv₁] at hfresh
+  rw [hv₃] at hfresh
   obtain ⟨-, scores, exclusions, -, -, hp⟩ := hloads
   have hstudy : loaded.2.study st.id = some st := by
     rw [hp]
@@ -2203,17 +2243,40 @@ private theorem resumeWith_result {id : StudyId} {d d' : B.State} {e : Evaluatio
     rw [hid]
     exact hfresh
 
+private theorem resumeWith_result {id : StudyId} {d d' : B.State} {e : Evaluation}
+    (hrun : B.Runs (resumeWith sql host id) d (.ok e) d') :
+    ∃ s p evalId, s.id = B.key id ∧ (B.view d).LoadsStudy s p ∧
+      p.resume host s.id evalId = .ok e ∧
+      ((p.evaluation e.id).isNone → (B.view d).evaluation e.id = none) := by
+  unfold resumeWith at hrun
+  obtain ⟨x, d₁, hx, hrun⟩ := h.bind_ok hrun
+  obtain ⟨hv₁, hid⟩ := h.identityWith_run hx
+  obtain ⟨ta, tb, tc, rfl⟩ := hid x rfl
+  obtain ⟨s, d₂, hbody⟩ := (h.snapshot _ d₁ _ d' hrun).2 e rfl
+  have key := (h.resumeIn_ok hbody).2
+  rw [hv₁] at key
+  exact key
+
+/-- A read on a session that returns leaves the store as it is and ran on a
+load of the study. -/
+private theorem studyReadIn_ok {α : Type} {s : sql.Session} {id : StudyId}
+    {f : Host Outcome → StudyId → Store → Except Savi.Error α} {d d' : B.State} {a : α}
+    (hbody : B.Runs (studyReadIn (sql.ops s) host id f) d (.ok a) d') :
+    B.view d' = B.view d ∧
+      ∃ st p, st.id = B.key id ∧ (B.view d).LoadsStudy st p ∧ f host st.id p = .ok a := by
+  obtain ⟨loaded, d₂, hload, hbody⟩ := h.bind_ok hbody
+  obtain ⟨hv₁, st, hst, hfst, hloads⟩ := h.loadLockedWith_ok hload
+  obtain ⟨hres, hv₂⟩ := h.ofExcept_ok hbody
+  refine ⟨hv₂.trans hv₁, st, loaded.2, hst, hloads, ?_⟩
+  rw [← hfst]
+  exact mapError_ok hres
+
 private theorem readWith_result {id : StudyId} {d d' : B.State} {v : StudyView}
     (hrun : B.Runs (readWith sql host id) d (.ok v) d') :
     ∃ s p, s.id = B.key id ∧ (B.view d).LoadsStudy s p ∧ p.read s.id = .ok v := by
   unfold readWith studyReadWith at hrun
   obtain ⟨s, d₁, hbody⟩ := (h.snapshot _ d _ d' hrun).2 v rfl
-  obtain ⟨loaded, d₂, hload, hbody⟩ := h.bind_ok hbody
-  obtain ⟨-, st, hst, hfst, hloads⟩ := h.loadLockedWith_ok hload
-  obtain ⟨hres, -⟩ := h.ofExcept_ok hbody
-  refine ⟨st, loaded.2, hst, hloads, ?_⟩
-  rw [← hfst]
-  exact mapError_ok hres
+  exact (h.studyReadIn_ok hbody).2
 
 /-- An enrollment that returns carries the ticket its run drew: the run is
 the draw of that ticket and then the transaction that enrolls with it. -/
@@ -2265,6 +2328,339 @@ theorem sound (host : Host Outcome) : Storage.Sound (m := SqlRuntime sql host) B
     obtain ⟨s, p, hs, hp, hf⟩ := h.readWith_result hrun
     exact hs ▸ hp.read hf
   keyFixed := fun d s _ hs => h.keyFixed d s hs
+
+/-! ### The runtime on a session -/
+
+/-- A load of a study under its row lock on a session leaves the store as it
+is and returns the stored identity with a load of the study stored under
+the identity. -/
+theorem loadLockedWith_sound {s : sql.Session} {id : StudyId} {readOnly : Bool}
+    {d d' : B.State} {x : StudyId × Store}
+    (hrun : B.Runs (loadLockedWith (sql.ops s) id readOnly) d (.ok x) d') :
+    B.view d' = B.view d ∧
+      ∃ st, st.id = B.key id ∧ x.1 = st.id ∧ (B.view d).LoadsStudy st x.2 :=
+  h.loadLockedWith_ok hrun
+
+omit h in
+/-- A returning run of an operation of the runtime on a session of the
+backend, from a state with the store of the first to a state with the store
+of the second, relates the two; a failed run is rolled back with its
+transaction and leaves the store as it is. -/
+def _root_.Savi.Store.sessionStorage (B : Storage m Error) (sql : SqlBackend m)
+    (host : Host Outcome) : Storage (SessionRuntime sql host) Error where
+  State := { st : Store // ∃ d, B.view d = st }
+  view := Subtype.val
+  key := B.key
+  Runs x p r p' :=
+    match r with
+    | .ok a => ∃ s d d', B.view d = p.val ∧ B.view d' = p'.val ∧ B.Runs (x s) d (.ok a) d'
+    | .error _ => p' = p
+
+omit [Monad m] [MonadExcept Error m] [TicketSource m] h in
+private theorem transactsOn_session {α : Type} {x : SessionRuntime sql host α}
+    {t : Store → α → Store → Store → Prop}
+    (hx : ∀ s d a d', (B.view d).Invariant → B.Runs (x s) d (.ok a) d' →
+      ∃ p p', t (B.view d) a p p' ∧ (B.view d).Commits p p' (B.view d')) :
+    TransactsOn (sessionStorage B sql host) x t := by
+  intro p r p' hd hrun
+  cases r with
+  | error e => exact Or.inl ⟨congrArg Subtype.val hrun, fun a ha => nomatch ha⟩
+  | ok a =>
+    obtain ⟨s, d, d', hv, hv', hrun⟩ := hrun
+    have hd' : (B.view d).Invariant := by rw [hv]; exact hd
+    obtain ⟨pl, pl', ht, hc⟩ := hx s d a d' hd' hrun
+    rw [hv] at ht
+    rw [hv, hv'] at hc
+    exact Or.inr ⟨a, pl, pl', ht, hc, fun b hb => (Except.ok.inj hb).symm⟩
+
+private theorem session_register (spec : StudySpec) :
+    TransactsOn (sessionStorage B sql host) (Runtime.register spec) fun st id p p' =>
+      st.LoadsAccount spec.budgetAccount p ∧ p.register host id spec = .ok p' :=
+  transactsOn_session fun s d a d' _ hrun => by
+    obtain ⟨x, d₁, hx, hbody⟩ := h.bind_ok hrun
+    obtain ⟨hv₁, hid⟩ := h.identityWith_run hx
+    obtain ⟨ta, tb, tc, rfl⟩ := hid x rfl
+    obtain ⟨-, p, p', ht, hc⟩ := h.registerIn_ok hbody
+    rw [hv₁] at ht hc
+    exact ⟨p, p', ht, hc⟩
+
+private theorem session_enroll (id : StudyId) (unit : UnitId) (data : EnrollmentData) :
+    TransactsOn (sessionStorage B sql host) (Runtime.enroll id unit data) fun st e p p' =>
+      ∃ s ticket, s.id = B.key id ∧ st.LoadsStudy s p ∧
+        p.enroll host s.id unit data ticket = .ok (e, p') :=
+  transactsOn_session fun s d a d' hd hrun => by
+    obtain ⟨ticket, d₁, hdraw, hop⟩ := h.bind_ok hrun
+    have hv₁ := h.runDraw _ _ _ hdraw
+    obtain ⟨p, p', ⟨st, hst, hp, hf⟩, hc⟩ := h.studyOpIn_ok (fun _ _ _ _ hf => enroll_under hf)
+      (fun _ _ _ _ _ hst hp hf => enroll_ordered hst hp hf) (hv₁ ▸ hd) hop
+    rw [hv₁] at hp hc
+    exact ⟨p, p', ⟨st, ticket, hst, hp, hf⟩, hc⟩
+
+private theorem session_score (id : StudyId) (unit : UnitId) (arm : Option Arm) (value : Rat) :
+    TransactsOn (sessionStorage B sql host) (Runtime.score id unit arm value) fun st _ p p' =>
+      ∃ s, s.id = B.key id ∧ st.LoadsStudy s p ∧ p.score host s.id unit arm value = .ok p' :=
+  transactsOn_session fun s d a d' hd hrun => by
+    obtain ⟨p, p', ⟨st, hst, hp, hf⟩, hc⟩ := h.studyOpIn_ok
+      (fun _ _ _ _ hf => (score_under (score_map hf)).1)
+      (fun st _ _ _ _ _ _ hf => (score_under (score_map hf)).2 st) hd hrun
+    exact ⟨p, p', ⟨st, hst, hp, score_map hf⟩, hc⟩
+
+private theorem session_admit (id : StudyId) (unit : UnitId) :
+    TransactsOn (sessionStorage B sql host) (Runtime.admit id unit) fun st x p p' =>
+      ∃ s, s.id = B.key id ∧ st.LoadsStudy s p ∧ p.admit host s.id unit = .ok (x, p') :=
+  transactsOn_session fun _ _ _ _ hd hrun =>
+    h.studyOpIn_ok (fun _ _ _ _ hf => admit_under hf)
+      (fun _ _ _ _ _ hst hp hf => admit_ordered hst hp hf) hd hrun
+
+private theorem session_evaluate (id : StudyId) (verdicts : List Verdict) :
+    TransactsOn (sessionStorage B sql host) (Runtime.evaluate id verdicts) fun st e p p' =>
+      ∃ s evalId, s.id = B.key id ∧ st.LoadsStudy s p ∧
+        p.evaluate host s.id (sortVerdicts verdicts) evalId = .ok (e, p') :=
+  transactsOn_session fun s d a d' hd hrun => by
+    obtain ⟨x, d₁, hx, hbody⟩ := h.bind_ok hrun
+    obtain ⟨hv₁, hid⟩ := h.identityWith_run hx
+    obtain ⟨ta, tb, tc, rfl⟩ := hid x rfl
+    obtain ⟨p, p', ht, hc⟩ := h.evaluateIn_ok (hv₁ ▸ hd) hbody
+    rw [hv₁] at ht hc
+    exact ⟨p, p', ht, hc⟩
+
+private theorem session_resume {id : StudyId} {s : sql.Session} {d d' : B.State}
+    {e : Evaluation}
+    (hrun : B.Runs ((Runtime.resume id : SessionRuntime sql host Evaluation) s) d (.ok e) d') :
+    B.view d' = B.view d ∧ ∃ st p evalId, st.id = B.key id ∧ (B.view d).LoadsStudy st p ∧
+      p.resume host st.id evalId = .ok e ∧
+      ((p.evaluation e.id).isNone → (B.view d).evaluation e.id = none) := by
+  obtain ⟨x, d₁, hx, hbody⟩ := h.bind_ok hrun
+  obtain ⟨hv₁, hid⟩ := h.identityWith_run hx
+  obtain ⟨ta, tb, tc, rfl⟩ := hid x rfl
+  have key := h.resumeIn_ok hbody
+  rw [hv₁] at key
+  exact key
+
+/-- Under the contract the runtime on a session meets the contract of a
+storage backend on the stores of the backend: from a store with the
+invariant each operation that returns ran on a load of the store and wrote
+its rows in the order of their keys. -/
+theorem sessionSound (host : Host Outcome) : (sessionStorage B sql host).Sound host where
+  register spec :=
+    (h.session_register spec).refines (fun _ _ _ ha => Step.register _ spec ha)
+      fun _ _ _ _ _ _ ht hc => hc.register ht.1 ht.2
+  enroll id unit data :=
+    (h.session_enroll id unit data).refines (fun _ _ _ ha => Step.enroll _ unit data _ ha)
+      fun _ _ _ _ _ hst ⟨_, _, hs, hp, hf⟩ hc => by
+        have henroll := hc.enroll hst hp hf
+        rw [← Store.enroll_ticket henroll, hs] at henroll
+        exact henroll
+  score id unit arm value :=
+    (h.session_score id unit arm value).refines
+      (fun _ _ _ ha => Step.score _ unit arm value ha)
+      fun _ _ _ _ _ _ ⟨_, hs, hp, hf⟩ hc => hs ▸ hc.score hp hf
+  admit id unit :=
+    (h.session_admit id unit).refines (fun _ _ _ ha => Step.admit _ unit ha)
+      fun _ _ _ _ _ hst ⟨_, hs, hp, hf⟩ hc => hs ▸ hc.admit hst hp hf
+  evaluate id verdicts :=
+    (h.session_evaluate id verdicts).refines (fun _ _ _ ha => Step.evaluate _ _ _ ha.2)
+      fun _ _ _ _ _ hst ⟨_, _, hs, hp, hf⟩ hc => by
+        have hevaluate := hc.evaluate hst hp hf
+        obtain ⟨hid, hverdicts⟩ := Store.evaluate_row hevaluate
+        rw [← hid, ← hverdicts, hs] at hevaluate
+        exact ⟨hverdicts ▸ List.mergeSort_perm _ _, hevaluate⟩
+  resume id p r p' hrun := by
+    cases r with
+    | error e => exact congrArg Subtype.val hrun
+    | ok e =>
+      obtain ⟨s, d, d', hv, hv', hrun⟩ := hrun
+      exact hv'.symm.trans ((h.session_resume hrun).1.trans hv)
+  read id p r p' hrun := by
+    cases r with
+    | error e => exact congrArg Subtype.val hrun
+    | ok v =>
+      obtain ⟨s, d, d', hv, hv', hrun⟩ := hrun
+      exact hv'.symm.trans ((h.studyReadIn_ok hrun).1.trans hv)
+  resumeResult id p e p' hst hrun := by
+    obtain ⟨s, d, d', hv, -, hrun⟩ := hrun
+    obtain ⟨-, st, pl, evalId, hs, hp, hf, hfresh⟩ := h.session_resume hrun
+    rw [hv] at hp hfresh
+    exact ⟨evalId, hs ▸ hp.resume hst hf hfresh⟩
+  readResult id p v p' _ hrun := by
+    obtain ⟨s, d, d', hv, -, hrun⟩ := hrun
+    obtain ⟨-, st, pl, hs, hp, hf⟩ := h.studyReadIn_ok hrun
+    rw [hv] at hp
+    exact hs ▸ hp.read hf
+  keyFixed p s _ hs := by
+    obtain ⟨d, hd⟩ := p.property
+    exact h.keyFixed d s (hd ▸ hs)
+
+/-- An enrollment on a session that returns carries the ticket its run drew:
+the run is the draw of that ticket and then the enrollment with it on the
+session. -/
+theorem sessionEnroll_ticket {s : sql.Session} {id : StudyId} {unit : UnitId}
+    {data : EnrollmentData} {d d' : B.State} {e : Enrollment}
+    (hrun : B.Runs ((Runtime.enroll id unit data : SessionRuntime sql host Enrollment) s)
+      d (.ok e) d') :
+    ∃ d₁, B.Runs (TicketSource.draw : m Ticket) d (.ok e.ticket) d₁ ∧
+      B.Runs (studyOpIn (sql.ops s) host id fun host id st => st.enroll host id unit data e.ticket)
+        d₁ (.ok e) d' := by
+  obtain ⟨ticket, d₁, hdraw, hop⟩ := h.bind_ok hrun
+  have hf : ∃ (sid : StudyId) (p p' : Store),
+      p.enroll host sid unit data ticket = .ok (e, p') := by
+    obtain ⟨loaded, d₂, -, hbody⟩ := h.bind_ok hop
+    obtain ⟨result, d₃, hres, hbody⟩ := h.bind_ok hbody
+    obtain ⟨hres, -⟩ := h.ofExcept_ok hres
+    obtain ⟨_, d₄, -, hbody⟩ := h.bind_ok hbody
+    obtain ⟨rfl, -⟩ := h.pure_ok hbody
+    exact ⟨loaded.1, loaded.2, result.2, mapError_ok hres⟩
+  obtain ⟨sid, p, p', hf⟩ := hf
+  cases Store.enroll_ticket hf
+  exact ⟨d₁, hdraw, hop⟩
+
+/-! ### What the programs of a session keep -/
+
+omit h in
+/-- `R` relates a state to itself, composes, and relates the states before
+and after every returning run of `pure` and of a query of a session. -/
+def _root_.Savi.Store.Kept (B : Storage m Error) (sql : SqlBackend m)
+    (R : B.State → B.State → Prop) : Prop :=
+  (∀ d, R d d) ∧ (∀ d₁ d₂ d₃, R d₁ d₂ → R d₂ d₃ → R d₁ d₃) ∧
+    (∀ {α : Type} (a : α) d d', B.Runs (pure a : m α) d (.ok a) d' → R d d') ∧
+    ∀ s {α : Type} (x : m α), (sql.ops s).Query x → ∀ d a d', B.Runs x d (.ok a) d' → R d d'
+
+/-- The programs built from the queries of a session, `pure` and `throw`. -/
+private inductive Program (q : SqlSession m) : {α : Type} → m α → Prop
+  | pure {α : Type} (a : α) : Program q (pure a : m α)
+  | throw {α : Type} (e : Error) : Program q (throw e : m α)
+  | query {α : Type} {x : m α} (hx : q.Query x) : Program q x
+  | bind {α β : Type} {x : m α} {f : α → m β} (hx : Program q x)
+      (hf : ∀ a, Program q (f a)) : Program q (x >>= f)
+
+private theorem Program.kept {R : B.State → B.State → Prop} (hR : Kept B sql R)
+    {s : sql.Session} {α : Type} {x : m α} (hx : Program (sql.ops s) x) :
+    ∀ {d a d'}, B.Runs x d (.ok a) d' → R d d' := by
+  induction hx with
+  | pure a =>
+    intro d b d' hrun
+    obtain ⟨rfl, -⟩ := h.pure_ok hrun
+    exact hR.2.2.1 _ _ _ hrun
+  | throw e => exact fun hrun => (h.throw_ok hrun).elim
+  | query hx => exact fun hrun => hR.2.2.2 s _ hx _ _ _ hrun
+  | bind _ _ ihx ihf =>
+    intro d b d' hrun
+    obtain ⟨a, d₁, ha, hrun⟩ := h.bind_ok hrun
+    exact hR.2.1 _ _ _ (ihx ha) (ihf a hrun)
+
+section Programs
+
+omit [TicketSource m] h
+
+variable {q : SqlSession m}
+
+private theorem Program.ofExcept {α : Type} (x : Except Error α) :
+    Program q (MonadExcept.ofExcept x : m α) := by
+  cases x with
+  | ok a => exact .pure a
+  | error e => exact .throw e
+
+private theorem Program.forM {α : Type} {f : α → m Unit} (hf : ∀ a, Program q (f a))
+    (l : List α) : Program q (l.forM f) := by
+  induction l with
+  | nil => exact .pure ()
+  | cons a l ih =>
+    rw [forM_cons_eq]
+    exact .bind (hf a) fun _ => ih
+
+/-- Decomposes a program into its queries. -/
+local macro "program" : tactic =>
+  `(tactic| repeat' first
+    | exact Program.pure _
+    | exact Program.throw _
+    | exact Program.ofExcept _
+    | exact Program.query (by constructor)
+    | apply Program.forM
+    | apply Program.bind
+    | intro _
+    | split)
+
+private theorem program_loadLockedWith (id : StudyId) (readOnly : Bool) :
+    Program q (loadLockedWith q id readOnly) := by
+  unfold loadLockedWith lockStudyWith loadWith loadStudyWith
+  program
+
+private theorem program_writeWith (a : Appended) : Program q (writeWith q a) := by
+  unfold writeWith writeStudyWith writeChargeWith writeEnrollmentWith writeScoreWith
+    writeAdmissionWith writeExclusionWith writeEvaluationWith writeTerminalWith
+  unfold writeComponentWith writeVerdictWith
+  program
+
+private theorem program_studyOpIn {α : Type} (id : StudyId)
+    (f : Host Outcome → StudyId → Store → Except Savi.Error (α × Store)) :
+    Program q (studyOpIn q host id f) := by
+  unfold studyOpIn
+  exact .bind (program_loadLockedWith id false) fun _ =>
+    .bind (.ofExcept _) fun _ => .bind (program_writeWith _) fun _ => .pure _
+
+private theorem program_registerIn (id : StudyId) (spec : StudySpec) :
+    Program q (registerIn q host id spec) := by
+  unfold registerIn loadRegistrationWith lockAccountWith
+  refine .bind ?_ fun st => ?_
+  · unfold loadAccountWith loadChargesWith
+    program
+  · split
+    · exact .throw _
+    · exact .bind (program_writeWith _) fun _ => .pure _
+
+private theorem program_checkEvaluationIdWith (id : EvaluationId) :
+    Program q (checkEvaluationIdWith q id) := by
+  unfold checkEvaluationIdWith
+  program
+
+private theorem program_evaluateIn (id : StudyId) (verdicts : List Verdict)
+    (evalId : EvaluationId) : Program q (evaluateIn q host id verdicts evalId) := by
+  unfold evaluateIn
+  refine .bind (program_loadLockedWith id false) fun _ => ?_
+  split
+  · exact .bind (program_checkEvaluationIdWith _) fun _ => .throw _
+  · exact .throw _
+  · exact .bind (program_writeWith _) fun _ => .pure _
+
+private theorem program_resumeIn (id : StudyId) (evalId : EvaluationId) :
+    Program q (resumeIn q host id evalId) := by
+  unfold resumeIn resumeLoadedWith
+  refine .bind (program_loadLockedWith id true) fun _ => .bind (.ofExcept _) fun _ => ?_
+  split
+  · exact .bind (program_checkEvaluationIdWith _) fun _ => .pure _
+  · exact .pure _
+
+private theorem program_studyReadIn {α : Type} (id : StudyId)
+    (f : Host Outcome → StudyId → Store → Except Savi.Error α) :
+    Program q (studyReadIn q host id f) := by
+  unfold studyReadIn
+  exact .bind (program_loadLockedWith id true) fun _ => .ofExcept _
+
+end Programs
+
+/-- A reflexive, transitive relation on states that every returning run of
+`pure` and of a query of a session keeps (`Kept`) relates the states before
+and after every returning run of the programs the runtime runs on a session: the load of a
+study under its row lock and, under any host, a transition, a registration,
+an evaluation, a resumption and a read. -/
+theorem kept {R : B.State → B.State → Prop} (hR : Kept B sql R) (s : sql.Session) :
+    (∀ id readOnly d x d', B.Runs (loadLockedWith (sql.ops s) id readOnly) d (.ok x) d' →
+      R d d') ∧
+    ∀ {Outcome : Type} (host : Host Outcome),
+      (∀ {α : Type} id (f : Host Outcome → StudyId → Store → Except Savi.Error (α × Store))
+        d a d', B.Runs (studyOpIn (sql.ops s) host id f) d (.ok a) d' → R d d') ∧
+      (∀ id spec d a d', B.Runs (registerIn (sql.ops s) host id spec) d (.ok a) d' → R d d') ∧
+      (∀ id verdicts evalId d a d',
+        B.Runs (evaluateIn (sql.ops s) host id verdicts evalId) d (.ok a) d' → R d d') ∧
+      (∀ id evalId d a d', B.Runs (resumeIn (sql.ops s) host id evalId) d (.ok a) d' → R d d') ∧
+      (∀ {α : Type} id (f : Host Outcome → StudyId → Store → Except Savi.Error α) d a d',
+        B.Runs (studyReadIn (sql.ops s) host id f) d (.ok a) d' → R d d') :=
+  ⟨fun id readOnly _ _ _ => Program.kept h hR (program_loadLockedWith id readOnly),
+    fun _ => ⟨fun id f _ _ _ => Program.kept h hR (program_studyOpIn id f),
+      fun id spec _ _ _ => Program.kept h hR (program_registerIn id spec),
+      fun id verdicts evalId _ _ _ => Program.kept h hR (program_evaluateIn id verdicts evalId),
+      fun id evalId _ _ _ => Program.kept h hR (program_resumeIn id evalId),
+      fun id f _ _ _ => Program.kept h hR (program_studyReadIn id f)⟩⟩
 
 end Transactions
 

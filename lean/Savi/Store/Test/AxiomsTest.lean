@@ -159,7 +159,12 @@ axiom_check "Savi.Store" theorems [
   Savi.Store.SqlContract.writeWith_sound,
   Savi.Store.SqlContract.enroll_ticket,
   Savi.Store.SqlContract.sound,
-  Savi.Store.Postgres.sound_of_contract
+  Savi.Store.Postgres.sound_of_contract,
+  Savi.Store.LoadsStudy.reads,
+  Savi.Store.SqlContract.loadLockedWith_sound,
+  Savi.Store.SqlContract.sessionSound,
+  Savi.Store.SqlContract.sessionEnroll_ticket,
+  Savi.Store.SqlContract.kept
 ]
 
 def main : IO UInt32 := do

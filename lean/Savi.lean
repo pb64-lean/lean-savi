@@ -3,6 +3,7 @@ import Savi.Spec
 import Savi.Runtime
 import Savi.Protocol
 import Savi.Store
+import Savi.ProtocolStore
 import Savi.Theory
 import Savi.Soundness
 import Savi.ProtocolSoundness

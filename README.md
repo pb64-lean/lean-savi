@@ -90,6 +90,13 @@ when the executed trace meets the [source, entropy and scientific assumptions](d
 Run `bazel test //lean/Test:protocol_soundness_test` for the
 [executed history and probability witnesses](lean/Test/ProtocolSoundnessTest.lean).
 
+To persist a certified study, import `Savi.ProtocolStore` and run each move with
+`ProtocolStore.PostgresProtocol.runMove authority codec conn draw move`. One
+move is one transaction: it writes the runtime rows and the journal rows
+together, and a refusal or a failure rolls both back. `ProtocolStore.refusal?`
+reads a refusal from the error. `checkProtocol` and `checkProtocolSql` audit
+a stored journal. [Protocol journal](docs/deviations.md#postgresql-persistence)
+
 ### Use from another Bazel module
 
 Start with the downstream fixture's `MODULE.bazel` and adjust the checkout path.
@@ -137,7 +144,8 @@ In a Lean target's `deps`, choose `@lean-savi//:core`, `@lean-savi//:spec`,
 `@lean-savi//:theory`, `@lean-savi//:runtime` or `@lean-savi//:protocol` for the corresponding layer.
 Use `@lean-savi//:protocol_soundness` for the certified probability bounds
 without the database client.
-`@lean-savi//:store` and the full facade `@lean-savi//:savi` also use Nix to
+`@lean-savi//:store`, `@lean-savi//:protocol_store` and the full facade
+`@lean-savi//:savi` also use Nix to
 provision PostgreSQL during schema and query generation.
 
 ### Build and test this checkout
@@ -191,10 +199,11 @@ in the committed manifest. [Verification script](tools/check.sh) ·
 | `lean/Savi/Runtime/` | `Savi.Runtime` | Store relations, operations, cache, digests, invariants and in-memory execution |
 | `lean/Savi/Protocol/` | `Savi.Protocol` | Prospective enrollment, authoritative scoring, ordered settlement and funded receipts |
 | `lean/Savi/Store/` | `Savi.Store` | PostgreSQL runtime, codecs and persisted checks |
+| `lean/Savi/ProtocolStore/` | `Savi.ProtocolStore` | Protocol journal in PostgreSQL, one move per transaction, its query contract and journal checks |
 | `lean/Savi/Soundness.lean` | `Savi.Soundness` | Rejections and error bounds on runtime traces |
 | `lean/Savi/ProtocolSoundness.lean` | `Savi.ProtocolSoundness` | Executable strategies, predictable ticket selection and certified error bounds |
-| `lean/Savi/StoreSoundness.lean` | `Savi.StoreSoundness` | PostgreSQL trace guarantees under `Postgres.Faithful` |
-| `lean/Savi.lean` | `Savi` | Public facade importing all six layers |
+| `lean/Savi/StoreSoundness.lean` | `Savi.StoreSoundness` | PostgreSQL trace guarantees under `Postgres.Faithful` and under the query contracts |
+| `lean/Savi.lean` | `Savi` | Public facade importing all seven layers |
 | `sql/migrations/`, `sql/queries/` | — | Ordered schema migrations and checked queries |
 | `apps/experiments/` | — | Example HTTP application for two-arm experiments |
 | `lean/Test/` | — | Cross-package unit and axiom checks and shared fixtures |
@@ -203,6 +212,7 @@ in the committed manifest. [Verification script](tools/check.sh) ·
 
 Core uses only the Lean toolchain. Spec depends on Core. Theory and Runtime
 each depend on Spec. Protocol and Store independently extend Runtime.
+ProtocolStore joins them without Mathlib.
 ProtocolSoundness joins Protocol with Soundness without a database dependency. For
 editing across the full tree, `bazel run //:lean_lsp` starts the Lean language
 server with this dependency graph, including the generated database modules.
@@ -216,8 +226,8 @@ with idle timeouts for external access. [Application guide](apps/experiments/REA
 
 **[Complete theorem inventory for the library and experiments application](docs/theorems.md)**
 
-The facade [pins 389 principal theorems](lean/BUILD.bazel) among the library’s
-813 public theorems. The tables highlight selected results.
+The facade [pins 461 principal theorems](lean/BUILD.bazel) among the library’s
+885 public theorems. The tables highlight selected results.
 Names are relative to `Savi`. On a probability space, the anytime bounds
 cover arbitrary host verdicts. Rejection is contained in a
 measurable evidence crossing, so the bound applies to its **outer measure**
@@ -260,9 +270,11 @@ even when the verdict event is nonmeasurable.
 | `Protocol.ProtocolStep.receipt_sound`, `Protocol.ProtocolStep.receipt_traceRejections` | A returned receipt binds the valuation digest, resolved stake rules, deciding rejection, committed prefix and bounded charge. It witnesses a trace rejection at the requested ID. |
 | `InMemory.sound`, `Store.Postgres.sound` | The in-memory runtime satisfies the storage contract over a lawful monad with a ticket source. PostgreSQL satisfies it under `Store.Postgres.Faithful`. |
 | `Store.SqlContract.sound`, `Store.Postgres.sound_of_contract`, `Store.SqlContract.enroll_ticket` | Under the per-query contract `Store.SqlContract` on transactions, selects in the order of their `ORDER BY`, inserts and the terminal update, the runtime over a backend of checked queries is a sound storage backend: from a store with the invariant it writes each ordered row at a key beyond the keys stored, where its select reads it back last. PostgreSQL is a sound storage backend under the contract on its generated queries. An enrollment that returns carries the ticket its run drew. |
+| `Store.SqlContract.sessionSound`, `ProtocolStore.ProtocolSqlContract.runMove_sound`, `ProtocolStore.ProtocolSqlContract.runMove_enroll_ticket` | Under `Store.SqlContract` the runtime on the session of an open transaction is a sound storage backend. Under `ProtocolStore.ProtocolSqlContract`, the same contract with the protocol’s queries, every run of a protocol move as one transaction, from a state whose store and journal have the protocol invariant, rolls the store and the journal back together or is a `ProtocolStep` on both, and a committed enrollment carries the next ticket of the raw tape. |
 | `Storage.Sound.evaluate_rejectNull`, `Storage.Sound.resume_rejectNull`, `Storage.Sound.read_rejectNull` | A rejection returned by evaluation between trace states, resumption at a trace state or a read there, including through the terminal pointer, belongs to the stored study’s trace rejection event. |
 | `Storage.Sound.evaluate_rejectNull_of_registered`, `Storage.Sound.resume_rejectNull_of_registered`, `Storage.Sound.read_rejectNull_of_registered` | If the supplied ID is registered when the call starts, the rejection belongs to that ID’s own trace event. The same holds for PostgreSQL under `Store.Postgres.Faithful`. |
 | `anytime_typeI_le_trace`, `expected_falseRejections_le_trace` | On a sound trace with aligned inputs and the per-rule nulls, the study’s alpha bounds the outer measure of ever storing a rejection. For a fixed finite family of distinct studies charged to one account in a trace state, a measurable function dominates false rejections and has integral at most the account bound. |
+| `Store.Postgres.soundTrace_of_contract`, `Store.Postgres.anytime_typeI_le_trace_of_contract`, `Store.Postgres.expected_falseRejections_le_trace_of_contract` | The trace guarantees hold for the PostgreSQL runtime under `Store.Postgres.Contract`, the per-query contract on its generated queries, without `Store.Postgres.Faithful`. |
 | `Store.Json.specOfText?_specToText`, `Store.studyOfRow_studyParams_total` | The JSON text of every specification parses and decodes back to that specification, so the stored columns of a study with a valid specification decode to the study. |
 | `Store.sortVerdicts_idempotent`, `Store.evaluationOfRows_evaluationParams` | Sorting verdicts by condition name twice gives the same order. Under the invariant and stored verdict order, decoding the columns of successful evaluation and component parameters recovers the evaluation, including a repeated veto. |
 
@@ -273,12 +285,20 @@ certify execution and identify its draws unconditionally. Each statistical
 bound applies when the executed trace satisfies its stated hypotheses.
 There is no further restriction on actor behavior. The general versions
 require a sound backend. The PostgreSQL versions use `Store.Postgres.Faithful`
-with the same host. Portfolio bounds allow dependence between studies.
+with the same host. The `ProtocolStore` versions cover every strategy executed
+through the persisted protocol on a backend that meets
+`ProtocolStore.ProtocolSqlContract`. They also take a
+`ProtocolStore.SqlEnvironment`: a function computing a run of each program,
+an initial database with the protocol invariant and no eligible commitment,
+the source schedule and the raw tape. Portfolio bounds allow dependence
+between studies.
 
 | Theorem | Guarantee |
 | --- | --- |
 | `Protocol.Environment.valid`, `Protocol.run_request_ticket`, `Protocol.execTrace_protocolTrace`, `Protocol.execTrace_fromTape` | Every strategy runs from validated budgets. The runner identifies each eligible enrollment’s raw draw, counting entropy consumed on refusal. |
 | `Protocol.execTrace_commitment` | Each new commitment comes from a scheduled enrollment request for the same study and carries the raw ticket at the pre-call cursor. |
+| `ProtocolStore.execSqlTrace_protocolTrace`, `ProtocolStore.execSqlTrace_commitment`, `ProtocolStore.execSqlTrace_fromTape` | Under `ProtocolStore.ProtocolSqlContract`, every strategy executed through `runMoveWith` generates a certified trace. Each new commitment carries the raw ticket at the number of tickets the database has drawn before its call, whatever earlier refused and failed moves drew. |
+| `ProtocolStore.runSqlStrategy_actor_call`, `ProtocolStore.runSqlStrategy_receipt_mem_protocolRejections` | Under `ProtocolStore.ProtocolSqlContract`, a scheduled actor move whose `runMoveWith` returns a reply is a protocol step with that reply, recorded in the transcript. Every status receipt in the transcript witnesses membership in the rejection event for the ID on that path. |
 | `Protocol.run_call`, `Protocol.runStrategy_actor_call` | A successful backend call determines the certified reply, state and seed. A scheduled actor call records that reply in the transcript and retains the new cursor. |
 | `Protocol.ProtocolTrace.facts`, `Protocol.ProtocolTrace.soundTrace`, `Protocol.ProtocolTrace.registeredAs` | Success and stuttering preserve the journal and store invariants. One registration per path fixes the study specification. |
 | `Protocol.runStrategy_receipt_mem_protocolRejections` | Every successful status receipt in the actor’s history witnesses membership in the rejection event for the ID on that path. |
@@ -302,6 +322,7 @@ with the same host. Portfolio bounds allow dependence between studies.
 | `Protocol.certified_anytime_typeI_le_cond`, `InMemory.certified_anytime_typeI_le_cond`, `Store.Postgres.certified_anytime_typeI_le_cond` | The outer measure of rejection on the registration-measurable true-null event is at most the integral of the adaptive level over that event. |
 | `Protocol.certified_expected_falseRejections_le`, `InMemory.certified_expected_falseRejections_le`, `Store.Postgres.certified_expected_falseRejections_le` | For a countable portfolio, the account bounds the lower integral of the distinct false-rejection count, even for nonmeasurable rejection events. |
 | `Protocol.certified_familywise_error_le`, `InMemory.certified_familywise_error_le`, `Store.Postgres.certified_familywise_error_le` | For a countable portfolio, the account bounds the outer measure of at least one certified false rejection, even for nonmeasurable rejection events. |
+| `ProtocolStore.certified_anytime_typeI_le`, `ProtocolStore.certified_anytime_typeI_le_assigned_sharp`, `ProtocolStore.certified_expected_falseRejections_le`, `ProtocolStore.certified_familywise_error_le` | Each of the nine certified bounds holds on the executed trace `ProtocolStore.execSqlTrace` of every strategy under `ProtocolStore.ProtocolSqlContract`. The assigned versions need no separate draw log. |
 
 ### Application and assurance
 
@@ -314,7 +335,7 @@ The experiments application has its own assurance target.
 Layer and facade axiom checks enumerate public theorems, including proof
 fields, and restrict dependencies to `propext`, `Classical.choice` and
 `Quot.sound`. Exact-mode assurance also scans the package's generated
-declarations. The Store, facade and experiments checks enumerate the
+declarations. The Store, ProtocolStore, facade and experiments checks enumerate the
 PostgreSQL client's native ASCII CString scanner and its Lean runtime headers
 alongside the TLS libraries from BearSSL, Fiat Cryptography, HACL* and
 mlkem-native. [Store assurance](lean/Savi/Store/BUILD.bazel)
@@ -345,6 +366,16 @@ For the stronger protocol order check, use `Store.checkAdmissionsOrdered` on
 loaded rows or `Store.checkAdmissionsOrderedSql` with the [violation query](sql/queries/check_admissions_ordered.sql).
 Both are separate from the eighteen checks in the unrestricted runtime report.
 
+The certified protocol keeps its journal in the `protocol_*` tables of
+[0014_protocol.sql](sql/migrations/0014_protocol.sql): offers, releases,
+registered studies with their pause flags, allocations, the commitment log
+and finalized outcomes. Every writing move locks the single row of
+`protocol_lock` first and writes its journal rows in the transaction that
+writes its runtime rows. Update triggers keep the journal append-only apart
+from the pause flag. `ProtocolStore.PostgresProtocol.checkProtocol` and
+`checkProtocolSql` evaluate twelve predicates of a stored journal, on loaded
+rows and through one violation query each.
+
 All six stored rational pairs require integer numerators and positive integer
 denominators. The writer checks PostgreSQL’s numeric range before binding
 parameters. When audit arithmetic exceeds that range, `checkSql` uses the exact
@@ -356,7 +387,10 @@ To upgrade a database with migrations 0001–0013 already installed, execute
 only the `CREATE OR REPLACE FUNCTION savi.studies_forward_once()` statement
 in [0012_triggers.sql](sql/migrations/0012_triggers.sql). The existing trigger
 uses the updated function. This prevents future representation changes and
-leaves existing rows untouched.
+leaves existing rows untouched. Then apply
+[0014_protocol.sql](sql/migrations/0014_protocol.sql), which adds the
+protocol tables, inserts the single row of `protocol_lock` and creates the
+protocol’s trigger functions and triggers. It changes no existing table.
 [Schema](sql/migrations) · [Queries](sql/queries) · [Persistence qualifications](docs/deviations.md#postgresql-persistence)
 
 ## License

@@ -16,21 +16,25 @@ runtime contracts. `docs/deviations.md` records their qualifications and limits.
   imports Core.
 - `lean/Savi/Theory` imports Spec and Mathlib for measure-theoretic results.
   The soundness bridges import Mathlib through Theory. Core, Spec, Runtime,
-  Protocol and Store stay Mathlib-free.
+  Protocol, Store and ProtocolStore stay Mathlib-free.
 - `lean/Savi/Runtime` holds the store relations, the operations, the cache,
   canonical serialization and digests. It imports Spec, never Theory.
 - `lean/Savi/Protocol` certifies enrollment, settlement and rejection receipts.
   It imports Runtime, never Theory, Mathlib or Store.
 - `lean/Savi/Store` holds the PostgreSQL store over `sql/migrations` and
-  `sql/queries`. It imports Runtime.
+  `sql/queries`. It imports Runtime, never Protocol.
+- `lean/Savi/ProtocolStore` holds the protocol journal in PostgreSQL: one
+  protocol move as one transaction over the store. It imports Protocol and
+  Store, never Theory or Mathlib.
 - `lean/Savi/Soundness.lean` imports Runtime and Theory for trace bounds.
 - `lean/Savi/ProtocolSoundness.lean` imports Protocol and Soundness for
-  certified inference, never Store or SaviDb.
-- `lean/Savi/StoreSoundness.lean` imports ProtocolSoundness, Soundness and
-  Store for the PostgreSQL bounds.
+  certified inference, never Store, ProtocolStore or SaviDb.
+- `lean/Savi/StoreSoundness.lean` imports ProtocolSoundness, Soundness,
+  Store and ProtocolStore for the PostgreSQL bounds.
 - `sql/migrations` and `sql/queries` hold the persistence schema and the
   checked queries the store generates its database library from.
-- `lean/Test/` holds cross-package tests and fixtures. Code used only by tests
+- `lean/Test/` holds cross-package tests and fixtures, including the
+  relational emulators of the checked queries. Code used only by tests
   belongs there, never in a production target.
 - `apps/experiments` is an example HTTP application built on Runtime and Store.
 - `lean/Test/Experiments` holds the application's unit and live integration tests.
@@ -94,7 +98,7 @@ interrupted review rounds.
 
 `bazel test //...` covers, for each layer, its unit tests, its
 `lean_assurance_test` and its axiom check, the live PostgreSQL tests of the
-store, and the consolidated checks
+store and of the protocol store, and the consolidated checks
 `//lean:savi_assurance` and `//lean/Test:facade_axioms_test` over the facade.
 A new public theorem is added to its layer's assurance list, its layer's
 axiom check and the facade check.

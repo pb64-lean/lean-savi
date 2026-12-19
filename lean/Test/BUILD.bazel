@@ -50,6 +50,40 @@ lean_library(
     deps = ["//lean/Savi/Runtime:runtime"],
 )
 
+# A relational emulator of the runtime's checked queries: tables of the
+# generated rows, each select sorted by the key of its `ORDER BY`, proved to
+# meet the per-query contract of the store. Test-only.
+lean_library(
+    name = "sql_emulator",
+    testonly = True,
+    srcs = ["SqlEmulator.lean"],
+    strip_module_prefix = "lean",
+    visibility = [
+        "//:__pkg__",
+        "//lean/Savi/Store:__pkg__",
+    ],
+    deps = ["//lean/Savi/Store:store"],
+)
+
+# The emulator with the protocol tables beside the runtime's and a raw tape
+# of tickets, proved to meet the per-query contract of the protocol over the
+# store, with the forward lemmas that compute the reply and the database of
+# a move. Test-only.
+lean_library(
+    name = "protocol_emulator",
+    testonly = True,
+    srcs = ["ProtocolEmulator.lean"],
+    strip_module_prefix = "lean",
+    visibility = [
+        "//:__pkg__",
+        "//lean/Savi/ProtocolStore:__pkg__",
+    ],
+    deps = [
+        ":sql_emulator",
+        "//lean/Savi/ProtocolStore:protocol_store",
+    ],
+)
+
 # The axiom check: a command that enumerates every public theorem of a layer
 # by name and fails the build of the test unless each depends on no axiom
 # outside propext, Classical.choice and Quot.sound, and unless every public
@@ -66,6 +100,7 @@ lean_library(
         "//:__pkg__",
         "//lean/Test/Experiments:__pkg__",
         "//lean/Savi/Protocol:__pkg__",
+        "//lean/Savi/ProtocolStore:__pkg__",
         "//lean/Savi/Runtime:__pkg__",
         "//lean/Savi/Store:__pkg__",
     ],
@@ -125,6 +160,21 @@ lean_test(
     strip_module_prefix = "lean",
     deps = [
         "//lean:protocol_soundness",
+        "@mathlib//:Mathlib",
+    ],
+)
+
+# Kernel-checked probabilistic witnesses over the emulator of the protocol's
+# checked queries: the certified bounds on an executed trace that enrolls,
+# settles and evaluates, under a law on an infinite tape of tickets.
+lean_test(
+    name = "protocol_store_soundness_test",
+    size = "small",
+    srcs = ["ProtocolStoreSoundnessTest.lean"],
+    strip_module_prefix = "lean",
+    deps = [
+        ":protocol_emulator",
+        "//lean:store_soundness",
         "@mathlib//:Mathlib",
     ],
 )
