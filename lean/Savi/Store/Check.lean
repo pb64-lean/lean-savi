@@ -4,9 +4,9 @@ import Savi.Store.Postgres
 /-!
 # The run-checkable predicates on a persisted store
 
-The seventeen predicates of `Savi.Runtime.Checks` evaluated on a study two
+The eighteen predicates of `Savi.Runtime.Checks` evaluated on a study two
 ways: on the loaded store, which is the definition, and through the shipped
-queries under `sql/queries`, one per predicate. Fifteen queries compute
+queries under `sql/queries`, one per predicate. Sixteen queries compute
 their predicate on the loaded store as the set of violating rows, empty
 exactly when the predicate holds (`check_evaluations_absorbing.sql` and
 `check_evaluations_decided.sql` compare decision labels and, where a loaded
@@ -22,7 +22,7 @@ namespace Savi.Store
 
 open SaviDb.Queries
 
-/-- The seventeen run-checkable predicates of a study, each as evaluated. -/
+/-- The eighteen run-checkable predicates of a study, each as evaluated. -/
 structure Report where
   /-- `enrollmentsDense`. -/
   enrollmentsDense : Bool
@@ -58,6 +58,8 @@ structure Report where
   budgetsDistinct : Bool
   /-- `budgetsNonneg`. -/
   budgetsNonneg : Bool
+  /-- `chargesComplete`. -/
+  chargesComplete : Bool
 deriving DecidableEq, Repr
 
 /-- Whether every predicate holds. -/
@@ -66,7 +68,7 @@ def Report.all (r : Report) : Bool :=
     r.armsFromTickets && r.propensitiesWithinFloor && r.propensitiesOnGrid && r.selectionRecorded &&
     r.inputsComplete && r.admittedNotExcluded && r.evaluationsAbsorbing && r.evaluationsSound &&
     r.specificationDigestsRecorded && r.evaluationsDecided && r.scoresBounded &&
-    r.budgetsDistinct && r.budgetsNonneg
+    r.budgetsDistinct && r.budgetsNonneg && r.chargesComplete
 
 /-- The report of a store for one of its studies: the predicates of
 `Savi.Runtime.Checks`. -/
@@ -87,7 +89,8 @@ def Report.ofStore (st : Store) (s : Study) : Report :=
     evaluationsDecided := Savi.evaluationsDecided st s
     scoresBounded := Savi.scoresBounded st s
     budgetsDistinct := Savi.budgetsDistinct st
-    budgetsNonneg := Savi.budgetsNonneg st }
+    budgetsNonneg := Savi.budgetsNonneg st
+    chargesComplete := Savi.chargesComplete st s }
 
 /-- The error budget accounts, which the two budget predicates read. -/
 def loadBudgets (conn : Session) : DbM (List ErrorBudget) := do
@@ -95,16 +98,20 @@ def loadBudgets (conn : Session) : DbM (List ErrorBudget) := do
   DbM.ofExcept (budgets.toList.mapM fun b =>
     budgetOf b.val.id b.val.boundNumerator b.val.boundDenominator)
 
-/-- Loads the study and the error budget accounts in a read-only snapshot
-and evaluates the predicates on the loaded store. -/
+private def loadedReport (conn : Session) (st : Store) (s : Study) : DbM Report := do
+  let budgets ← loadBudgets conn
+  let charges ← match s.specification.budgetAccount with
+    | none => pure []
+    | some a => loadCharges conn a
+  pure (Report.ofStore { st with errorBudgets := budgets, errorBudgetCharges := charges } s)
+
+/-- Loads the study, the budgets and the charges of the study's account
+in a read-only snapshot and evaluates the predicates on the loaded store. -/
 def check (conn : Conn) (id : StudyId) : DbM Report :=
   transaction conn true fun conn => do
     let st ← load conn id
-    let budgets ← loadBudgets conn
-    let st := { st with errorBudgets := budgets }
-    match st.studies.head? with
-    | some s => pure (Report.ofStore st s)
-    | none => throw (.refused .unknownStudy)
+    let some s := st.studies.head? | throw (.refused .unknownStudy)
+    loadedReport conn st s
 
 /-- The elements of an array column; `corrupt` on a null element, `[]` for a
 null array. -/
@@ -155,6 +162,7 @@ private def sqlReport (conn : Session) (st : Store) (s : Study) : DbM Report := 
   let scoresBounded := (← DbM.query (CheckScoresBounded.run conn { studyId := params })).isEmpty
   let budgetsDistinct := (← DbM.query (CheckBudgetsDistinct.run conn {})).isEmpty
   let budgetsNonneg := (← DbM.query (CheckBudgetsNonneg.run conn {})).isEmpty
+  let chargesComplete := (← DbM.query (CheckChargesComplete.run conn { studyId := params })).isEmpty
   let row ← DbM.query (CheckSpecificationDigestsRecorded.run conn { studyId := params })
   let specificationDigestsRecorded ←
     match row.val.id, row.val.specification, row.val.specificationDigest with
@@ -171,7 +179,7 @@ private def sqlReport (conn : Session) (st : Store) (s : Study) : DbM Report := 
   pure (Report.mk enrollmentsDense admissionsScored valuationFixed admissionsDense armsFromTickets
     propensitiesWithinFloor propensitiesOnGrid selectionRecorded inputsComplete
     admittedNotExcluded evaluationsAbsorbing evaluationsSound specificationDigestsRecorded
-    evaluationsDecided scoresBounded budgetsDistinct budgetsNonneg)
+    evaluationsDecided scoresBounded budgetsDistinct budgetsNonneg chargesComplete)
 
 /-- Evaluates the shipped queries in a read-only snapshot on a study the
 loader finds, refusing `unknownStudy` otherwise: a query computing its
@@ -196,8 +204,7 @@ def checkSql (conn : Conn) (id : StudyId) : DbM Report :=
         if cause.sqlState? == some "22003" then
           if let .error e ← session.raw.exec "ROLLBACK TO SAVEPOINT savi_audit" then
             throw (.transaction "rollback to savepoint" e)
-          let budgets ← loadBudgets session
-          return Report.ofStore { st with errorBudgets := budgets } s
+          return ← loadedReport session st s
       throw err
 
 end Savi.Store

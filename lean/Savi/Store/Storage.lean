@@ -66,6 +66,16 @@ structure Transactional (B : Storage m ε) (host : Host Outcome) : Prop where
   resume : ∀ id, B.Reads (Runtime.resume id)
   /-- `read` leaves the store as it is. -/
   read : ∀ id, B.Reads (Runtime.read id)
+  /-- `resume` runs on a load and checks a rebuilt evaluation's identity across the store. -/
+  resumeResult : ∀ id d e d', B.Runs (Runtime.resume id) d (.ok e) d' →
+    ∃ s p evalId, s.id = B.key id ∧ Store.LoadsStudy (B.view d) s p ∧
+      p.resume host s.id evalId = .ok e ∧
+      ((p.evaluation e.id).isNone → (B.view d).evaluation e.id = none)
+  /-- `read` returns the view of a load of the study. -/
+  readResult : ∀ id d v d', B.Runs (Runtime.read id) d (.ok v) d' →
+    ∃ s p, s.id = B.key id ∧ Store.LoadsStudy (B.view d) s p ∧ p.read s.id = .ok v
+  /-- Every registered study's identity is a fixed point of `B.key`. -/
+  keyFixed : ∀ d s, (B.view d).Invariant → s ∈ (B.view d).studies → B.key s.id = s.id
 
 variable {B : Storage m ε} {host : Host Outcome}
 
@@ -94,6 +104,13 @@ theorem Transactional.sound (h : B.Transactional host) : B.Sound host where
         exact ⟨hverdicts ▸ List.mergeSort_perm _ _, hevaluate⟩
   resume := h.resume
   read := h.read
+  resumeResult id d e d' hst hrun := by
+    obtain ⟨s, p, evalId, hs, hp, hf, hfresh⟩ := h.resumeResult id d e d' hrun
+    exact ⟨evalId, hs ▸ hp.resume hst hf hfresh⟩
+  readResult id d v d' _ hrun := by
+    obtain ⟨s, p, hs, hp, hf⟩ := h.readResult id d v d' hrun
+    exact hs ▸ hp.read hf
+  keyFixed := h.keyFixed
 
 end Storage
 

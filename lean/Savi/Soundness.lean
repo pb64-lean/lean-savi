@@ -70,6 +70,19 @@ theorem Steps.inputs_persists (hst : st.Invariant) (h : Steps host st st') {s : 
     rw [inputs_study_congr _ hid hspec, inputs_study_congr _ hid hspec] at this
     exact ih.trans this
 
+/-- Every account named by a study reachable from the initial store carries its charge. -/
+theorem registered_charged {budgets : List ErrorBudget}
+    (h : Steps host (Store.initial budgets) st) {s : Study} (hs : s ∈ st.studies)
+    {account : AccountId} (ha : s.specification.budgetAccount = some account) :
+    ∃ c ∈ st.errorBudgetCharges,
+      c.study = s.id ∧ c.account = account ∧ c.alpha = s.specification.alpha := by
+  have hc : st.ChargesComplete := by
+    clear hs
+    induction h with
+    | refl => exact Store.ChargesComplete.initial budgets
+    | tail _ h ih => exact ih.step h
+  exact hc s hs account ha
+
 end Steps
 
 /-! ### Storage backends -/
@@ -120,6 +133,35 @@ def Aligned (tr : ℕ → Ω → Store) (id : StudyId) (spec : StudySpec) (X : �
 def traceRejections (tr : ℕ → Ω → Store) (id : StudyId) : Set Ω :=
   {ω | ∃ t s e, (tr t ω).study id = some s ∧ e ∈ (tr t ω).evaluations id ∧
     e.decision = .rejectNull}
+
+/-- A rejection returned by an evaluation between trace states belongs to the trace. -/
+theorem SoundTrace.evaluate_rejectNull (htr : SoundTrace host tr) {ω : Ω} {t t' : ℕ}
+    {verdicts : List Verdict} {evalId : EvaluationId} {e : Evaluation}
+    (h : (tr t ω).evaluate host id verdicts evalId = .ok (e, tr t' ω))
+    (hr : e.decision = .rejectNull) : ω ∈ traceRejections tr id := by
+  obtain ⟨he, s, hs⟩ := (htr t ω).1.evaluate_mem h
+  exact ⟨t', s, e, hs, he, hr⟩
+
+private theorem mem_traceRejections (htr : SoundTrace host tr) {ω : Ω} {t : ℕ}
+    (h : ∃ e ∈ (tr t ω).evaluations id, e.decision = .rejectNull) :
+    ω ∈ traceRejections tr id := by
+  obtain ⟨e, he, hr⟩ := h
+  obtain ⟨s, hs, rfl, _⟩ := evaluation_binds_spec (htr t ω).1 id e he
+  exact ⟨t, s, e, (htr t ω).1.study_of_mem hs, he, hr⟩
+
+/-- A rejection returned by a resumption belongs to the trace. -/
+theorem SoundTrace.resume_rejectNull (htr : SoundTrace host tr) {ω : Ω} {t : ℕ}
+    {evalId : EvaluationId} {e : Evaluation} (h : (tr t ω).resume host id evalId = .ok e)
+    (hr : e.decision = .rejectNull) : ω ∈ traceRejections tr id :=
+  mem_traceRejections htr ((htr t ω).1.resume_rejectNull h hr)
+
+/-- A rejection read in a view or through its terminal pointer belongs to the trace. -/
+theorem SoundTrace.read_rejectNull (htr : SoundTrace host tr) {ω : Ω} {t : ℕ} {v : StudyView}
+    (h : (tr t ω).read id = .ok v)
+    (hr : (∃ e ∈ v.evaluations, e.decision = .rejectNull) ∨
+      ∃ e, v.study.terminalEvaluation.bind (tr t ω).evaluation = some e ∧ e.decision = .rejectNull) :
+    ω ∈ traceRejections tr id :=
+  mem_traceRejections htr ((htr t ω).1.read_rejectNull h hr)
 
 private theorem take_prefixOf (X : ℕ → Ω → Input) {k n : ℕ} (h : k ≤ n) (ω : Ω) :
     (prefixOf X n ω).take k = prefixOf X k ω := by
@@ -421,6 +463,72 @@ theorem soundTrace (hB : B.Sound host) (htr : B.Trace host states) :
   induction t with
   | zero => exact htr.1 ω
   | succ t ih => exact ⟨hB.invariant (htr.2 t ω) ih.1, hB.hostSound (htr.2 t ω) ih.1 ih.2⟩
+
+/-- A rejection returned by `evaluate` between trace states belongs to the stored study. -/
+theorem evaluate_rejectNull (hB : B.Sound host) (htr : B.Trace host states)
+    {ω : Ω} {t t' : ℕ} {verdicts : List Verdict} {e : Evaluation}
+    (h : B.Runs (Runtime.evaluate id verdicts) (states t ω) (.ok e) (states t' ω))
+    (hr : e.decision = .rejectNull) : ω ∈ traceRejections (B.stores states) (B.key id) := by
+  have hs := hB.soundTrace htr
+  have he := hB.evaluate id verdicts _ _ _ (hs t ω).1 h
+  exact hs.evaluate_rejectNull (t := t) (t' := t') he.2 hr
+
+/-- A rejection returned by `resume` at a trace state belongs to the stored study. -/
+theorem resume_rejectNull (hB : B.Sound host) (htr : B.Trace host states)
+    {ω : Ω} {t : ℕ} {e : Evaluation} {s' : B.State}
+    (h : B.Runs (Runtime.resume id) (states t ω) (.ok e) s')
+    (hr : e.decision = .rejectNull) : ω ∈ traceRejections (B.stores states) (B.key id) := by
+  have hs := hB.soundTrace htr
+  obtain ⟨_, he⟩ := hB.resumeResult id _ _ _ (hs t ω).1 h
+  exact hs.resume_rejectNull (t := t) he hr
+
+/-- A rejection in the view returned by `read` or through its terminal pointer
+belongs to the stored study on the trace. -/
+theorem read_rejectNull (hB : B.Sound host) (htr : B.Trace host states)
+    {ω : Ω} {t : ℕ} {v : StudyView} {s' : B.State}
+    (h : B.Runs (Runtime.read id) (states t ω) (.ok v) s')
+    (hr : (∃ e ∈ v.evaluations, e.decision = .rejectNull) ∨
+      ∃ e, v.study.terminalEvaluation.bind (B.view (states t ω)).evaluation = some e ∧
+        e.decision = .rejectNull) : ω ∈ traceRejections (B.stores states) (B.key id) := by
+  have hs := hB.soundTrace htr
+  obtain ⟨_, hv, hstudy, _, _, he, _⟩ := hB.readResult id _ _ _ (hs t ω).1 h
+  rw [hstudy, he] at hr
+  exact hs.read_rejectNull (t := t) hv hr
+
+private theorem key_eq_of_study (hB : B.Sound host) (htr : B.Trace host states)
+    {ω : Ω} {t : ℕ} {s : Study} (hs : (B.view (states t ω)).study id = some s) :
+    B.key id = id := by
+  obtain ⟨hmem, rfl⟩ := Store.study_eq_some hs
+  exact hB.keyFixed _ _ (hB.soundTrace htr t ω).1 hmem
+
+/-- Evaluating a registered identity between trace states can return a rejection
+only in that identity's trace rejection event. -/
+theorem evaluate_rejectNull_of_registered (hB : B.Sound host) (htr : B.Trace host states)
+    {ω : Ω} {t t' : ℕ} {s : Study} {verdicts : List Verdict} {e : Evaluation}
+    (hs : (B.view (states t ω)).study id = some s)
+    (h : B.Runs (Runtime.evaluate id verdicts) (states t ω) (.ok e) (states t' ω))
+    (hr : e.decision = .rejectNull) : ω ∈ traceRejections (B.stores states) id :=
+  hB.key_eq_of_study htr hs ▸ hB.evaluate_rejectNull htr h hr
+
+/-- Resuming a registered identity at a trace state can return a rejection
+only in that identity's trace rejection event. -/
+theorem resume_rejectNull_of_registered (hB : B.Sound host) (htr : B.Trace host states)
+    {ω : Ω} {t : ℕ} {s : Study} {e : Evaluation} {s' : B.State}
+    (hs : (B.view (states t ω)).study id = some s)
+    (h : B.Runs (Runtime.resume id) (states t ω) (.ok e) s')
+    (hr : e.decision = .rejectNull) : ω ∈ traceRejections (B.stores states) id :=
+  hB.key_eq_of_study htr hs ▸ hB.resume_rejectNull htr h hr
+
+/-- A rejection read at a registered identity, including through the terminal
+pointer, belongs to that identity's trace rejection event. -/
+theorem read_rejectNull_of_registered (hB : B.Sound host) (htr : B.Trace host states)
+    {ω : Ω} {t : ℕ} {s : Study} {v : StudyView} {s' : B.State}
+    (hs : (B.view (states t ω)).study id = some s)
+    (h : B.Runs (Runtime.read id) (states t ω) (.ok v) s')
+    (hr : (∃ e ∈ v.evaluations, e.decision = .rejectNull) ∨
+      ∃ e, v.study.terminalEvaluation.bind (B.view (states t ω)).evaluation = some e ∧
+        e.decision = .rejectNull) : ω ∈ traceRejections (B.stores states) id :=
+  hB.key_eq_of_study htr hs ▸ hB.read_rejectNull htr h hr
 
 /-- `anytime_typeI_le_trace` on the stores of a trace of a backend that meets the contract. -/
 theorem anytime_typeI_le_trace {μ : Measure Ω} [IsProbabilityMeasure μ] {F : Filtration ℕ mΩ}

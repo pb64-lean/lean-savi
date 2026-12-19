@@ -191,6 +191,7 @@ def checkPredicates (name : String) (st : Store) : Check Unit := do
     check s!"{name}: specificationDigestsRecorded" (specificationDigestsRecorded st s.id)
     check s!"{name}: evaluationsDecided" (evaluationsDecided st s)
     check s!"{name}: scoresBounded" (scoresBounded st s)
+    check s!"{name}: chargesComplete" (chargesComplete st s)
 
 /-- A scored study: two units with clipped scores `2` and `1` reach the
 threshold at the registered minimum. Component wealths after `[2, 1]` at
@@ -861,8 +862,52 @@ def cacheTests : Check Unit := do
     ((acceptedPrefix [⟨2, unit "c"⟩, ⟨0, unit "a"⟩, ⟨1, unit "b"⟩]).map (·.unit.value))
     ["a", "b", "c"]
 
+private def winnerSpec : StudySpec :=
+  { scoredSpec with
+    bound := 1, alpha := 1 / 20, minAdmitted := 1, maxAdmitted := 10,
+    stakes := .constantGrid [0], exclusions := [], conditions := [] }
+
+private def winnersFirst (sign : Fin 10 → Bool) : Run Evaluation := do
+  let id ← Runtime.register winnerSpec
+  for i in List.finRange 10 do
+    let _ ← Runtime.enroll id (unit (toString i.val)) plain
+  for i in List.finRange 10 do
+    Runtime.score id (unit (toString i.val)) none (if sign i then 1 else -1)
+  for i in ((List.finRange 10).filter sign).take 5 do
+    let _ ← Runtime.admit id (unit (toString i.val))
+  Runtime.evaluate id []
+
+private def signs (mask : Nat) : Fin 10 → Bool := fun i => mask.testBit i.val
+
+private def fiveWinners (mask : Nat) : Bool := (List.finRange 10).countP (signs mask) ≥ 5
+
+example : (List.range (2 ^ 10)).countP fiveWinners = 638 := by decide +kernel
+
+example : (638 : Rat) / 1024 > winnerSpec.alpha := by decide +kernel
+
+/-- Unrestricted admission after scoring rejects on 638 of the 1024 fair sign vectors. -/
+def winnerTests : Check Unit := do
+  let alternating : Fin 10 → Bool := fun i => i.val % 2 == 1
+  let xs := (List.finRange 10).map fun i => Input.scored (if alternating i then 1 else -1)
+  checkEq "enrollment order" (winnerSpec.evidence winnerSpec.stakes.components xs) 0
+  match runWith host (Store.initial []) (winnersFirst alternating) with
+  | .error e => check s!"winners first: {repr e}" false
+  | .ok (e, st) =>
+    checkEq "winners first: evidence" e.evidence 32
+    checkEq "winners first: decision" e.decision .rejectNull
+    checkPredicates "winners first" st
+  let mut rejections := 0
+  for mask in List.range (2 ^ 10) do
+    match runWith host (Store.initial []) (winnersFirst (signs mask)) with
+    | .error e => check s!"winners first {mask}: {repr e}" false
+    | .ok (e, _) =>
+      checkEq s!"winners first {mask}" (e.decision == .rejectNull) (fiveWinners mask)
+      if e.decision == .rejectNull then rejections := rejections + 1
+  checkEq "winners first: rejections" rejections 638
+
 def tests : Check Unit := do
   scoredTests
+  winnerTests
   vetoTests
   exhaustedTests
   directTests

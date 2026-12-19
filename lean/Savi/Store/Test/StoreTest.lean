@@ -7,6 +7,7 @@ import Savi.Store.Load
 import Savi.Store.Write
 import Savi.Store.Frame
 import Savi.Store.Postgres
+import Savi.Store.RoundTrip
 import Savi.Store.Storage
 import Savi.Store.Check
 import Test.Scripts
@@ -137,6 +138,12 @@ def jsonTests : Check Unit := do
   for s in Scripts.specs do
     checkEq s!"json: text round trip of {repr s.design}" (Json.specOfText? (Json.specToText s)).toOption
       (some s)
+    let study := Study.registered ⟨"study"⟩ s
+    let p := studyParams study
+    let row : SaviDb.Queries.SelectStudy.Row :=
+      ⟨⟨p.id, p.specification, p.specificationDigest, p.scoreDigest, .active, none⟩,
+        (SaviDb.Queries.SelectStudy.specializedPred_iff_validPred _).mp trivial⟩
+    checkEq s!"json: registered row of {repr s.design}" (studyOfRow row).toOption (some study)
   checkEq "json: layout" (Json.specToText Scripts.assignedSpec)
     ("{\"allocation\":{\"adaptive\":{\"den\":\"10\",\"num\":\"1\"}},\"alpha\":{\"den\":\"2\",\"num\":\"1\"}," ++
      "\"bound\":{\"den\":\"1\",\"num\":\"2\"},\"budgetAccount\":null," ++
@@ -196,6 +203,23 @@ def enumTests : Check Unit := do
   checkEq "decision: continue ignores failing names" (Decision.ofLabel .continue ["c1"]) .continue
   checkEq "decision: failing of exhausted" (Decision.failing .exhausted) []
 
+  let t : Evaluation := ⟨⟨"terminal"⟩, 2, Scripts.digest0, [], 2, Scripts.mixedVerdicts,
+    .vetoed ["a2", "a-2"], Scripts.digest0⟩
+  let s := { Study.registered ⟨"study"⟩ Scripts.conditionsSpec with
+    status := .terminal, terminalEvaluation := some t.id }
+  let st := { Store.initial [] with studies := [s], evaluationRows := [(s.id, t)] }
+  let later := { t with
+    id := ⟨"later"⟩, prefixLength := 3,
+    verdicts := Scripts.sortedVerdicts.map fun v => { v with holds := true } }
+  let loaded : Option Evaluation := do
+    let p ← (evaluationParams s.id later).toOption
+    let row ← (SaviDb.Queries.SelectEvaluations.validate (evaluationData p)).toOption
+    let failing ← (terminalFailingOf s.terminalEvaluation (terminalVerdictRows st s)).toOption
+    let rows := later.verdicts.map fun v => verdictRow (verdictParams later v)
+    (evaluationOfRows s.terminalEvaluation failing row [] rows).toOption
+  checkEq "decision: repeated veto uses the terminal failures in query order" loaded
+    (some { later with decision := .vetoed ["a-2", "a2"] })
+
 /-- The rows a transition appends. -/
 def appendedTests : Check Unit := do
   let id : StudyId := ⟨"study"⟩
@@ -230,6 +254,20 @@ def reportTests : Check Unit := do
     check "report: admission at position 5 fails completeness"
       !(Report.ofStore corrupt study).inputsComplete
     check "report: not all" !(Report.ofStore corrupt study).all
+  match Store.register Scripts.host id Scripts.budgetSpec (Store.initial Scripts.budgets) with
+  | .error e => check s!"report: charged registration failed with {repr e}" false
+  | .ok st =>
+    let study := Study.registered id Scripts.budgetSpec
+    check "report: charged study passes" (Report.ofStore st study).all
+    let wrongAlpha := st.errorBudgetCharges.map fun c => { c with alpha := 1 / 21 }
+    let wrongAccount := st.errorBudgetCharges.map fun c => { c with account := ⟨"other"⟩ }
+    for (name, charges) in
+        [("missing charge", []), ("wrong alpha", wrongAlpha), ("wrong account", wrongAccount)] do
+      let corrupt := { st with errorBudgetCharges := charges }
+      check s!"report: {name} fails charge completeness" !(chargesComplete corrupt study)
+      let report := Report.ofStore corrupt study
+      check s!"report: {name} reported" !report.chargesComplete
+      check s!"report: {name} fails the report" !report.all
 
 /-! ### A model of the PostgreSQL runtime
 
@@ -322,7 +360,12 @@ instance {Outcome : Type} : Runtime (Model Outcome) where
   evaluate id verdicts := fun host db =>
     transact (studyLoad · id)
       (fun p => p.evaluate host id (sortVerdicts verdicts) ⟨db.identity⟩) (db.draw 3)
-  resume id := fun host db => snapshot id (fun p => p.resume host id ⟨db.identity⟩) (db.draw 3)
+  resume id := fun host db =>
+    snapshot id (fun p => do
+      let e ← p.resume host id ⟨db.identity⟩
+      if (p.evaluation e.id).isNone && (db.store.evaluation e.id).isSome then
+        throw .duplicateEvaluation
+      pure e) (db.draw 3)
   read id := fun _ db => snapshot id (Store.read id) db
 
 /-- The model as a storage backend: a run is the evaluation of the program. -/
@@ -394,6 +437,18 @@ private theorem snapshot_spec {α : Type} {id : StudyId} {f : Store → Except S
   unfold snapshot at h
   split at h <;> (cases h; rfl)
 
+private theorem snapshot_result {α : Type} {id : StudyId} {f : Store → Except Savi.Error α}
+    {db db' : Db} {a : α} (h : snapshot id f db = (.ok a, db')) :
+    ∃ s p, s.id = id ∧ LoadsStudy db.store s p ∧ f p = .ok a := by
+  unfold snapshot at h
+  split at h
+  · cases h
+  · rename_i p hload
+    obtain ⟨s, hs, hp⟩ := studyLoad_loads hload
+    refine ⟨s, p, hs, hp, ?_⟩
+    cases hf : f p <;> rw [hf] at h <;> cases h
+    rfl
+
 /-- The model meets `Storage.Transactional`. -/
 example {Outcome : Type} (host : Host Outcome) : (model host).Transactional host where
   register spec := fun db r db' h => by
@@ -430,6 +485,23 @@ example {Outcome : Type} (host : Host Outcome) : (model host).Transactional host
       exact ⟨s, ⟨db.identity⟩, rfl, hp, hf⟩
   resume _ := fun db _ _ h => (snapshot_spec h : _ = (db.draw 3).store)
   read _ := fun _ _ _ h => snapshot_spec h
+  resumeResult id db e db' h := by
+    obtain ⟨s, p, rfl, hp, hf⟩ := snapshot_result h
+    refine ⟨s, p, ⟨db.identity⟩, rfl, hp, ?_⟩
+    cases he : p.resume host s.id ⟨db.identity⟩ with
+    | error err => rw [he] at hf; cases hf
+    | ok a =>
+      simp only [he, Bind.bind, Except.bind] at hf
+      split at hf
+      · cases hf
+      · rename_i hfresh
+        cases hf
+        exact ⟨rfl, fun hn => Option.not_isSome_iff_eq_none.mp fun hy =>
+          hfresh (Bool.and_eq_true_iff.mpr ⟨hn, hy⟩)⟩
+  readResult id db v db' h := by
+    obtain ⟨s, p, rfl, hp, hf⟩ := snapshot_result h
+    exact ⟨s, p, rfl, hp, hf⟩
+  keyFixed _ _ _ _ := rfl
 
 /-- `Postgres.Faithful` is `Storage.Transactional` at the PostgreSQL runtime. -/
 example {Outcome : Type} (B : Storage (Postgres Outcome) Store.Error) (env : Env Outcome) :
@@ -461,6 +533,22 @@ def modelTests : Check Unit := do
   checkEq "model: unordered verdicts stored in order"
     (onModel (Scripts.conditions _ Scripts.mixedVerdicts))
     (inMemory (Scripts.conditions _ Scripts.sortedVerdicts))
+
+  let setup : Model Rat (StudyId × StudyId) := do
+    let a ← Runtime.register Scripts.scoredSpec
+    let b ← Runtime.register Scripts.scoredSpec
+    let _ ← Runtime.evaluate a Scripts.holds
+    pure (a, b)
+  match setup Scripts.host ⟨Store.initial [], 0⟩ with
+  | (.error _, _) => check "model: two registered studies" false
+  | (.ok (a, b), db) =>
+    let replay := { db with drawn := db.drawn - 3 }
+    check "model: cache hit keeps its identity"
+      ((Runtime.resume a : Model Rat _) Scripts.host replay).1.toOption.isSome
+    check "model: rebuild refuses another study's identity" <|
+      match ((Runtime.resume b : Model Rat _) Scripts.host replay).1 with
+      | .error (.refused .duplicateEvaluation) => true
+      | _ => false
 
 def tests : Check Unit := do
   numericTests

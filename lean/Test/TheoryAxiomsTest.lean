@@ -3,6 +3,7 @@ import Savi.Theory.Tickets
 import Savi.Theory.EFactor
 import Savi.Theory.Martingale
 import Savi.Theory.Ville
+import Savi.Theory.Adaptive
 import Savi.Theory.Drift
 import Savi.Theory.Anytime
 import Savi.Theory.Crossing
@@ -201,7 +202,22 @@ axiom_check "Savi.Theory" theorems [
   Savi.Theory.rejectionSetWith_subset_crossingSetWith,
   Savi.Theory.rejectionSet_eq_rejectionSetWith,
   Savi.anytime_typeI_le_paired_rules,
-  Savi.expected_falseRejections_le_rules
+  Savi.expected_falseRejections_le_rules,
+  Savi.ObservedAssignedNull.propensity_measurable,
+  Savi.ObservedAssignedNull.arm_measurable,
+  Savi.ObservedAssignedNull.score_measurable,
+  Savi.ObservedAssignedNull.null,
+  Savi.CounterfactualNull.of_sharpNull,
+  Savi.ipw_efactorNull_observed,
+  Savi.anytime_typeI_le_assigned_observed,
+  Savi.anytime_typeI_le_assigned_observed_rules,
+  Savi.ville_cond,
+  Savi.falseRejection_le_of_condExp,
+  Savi.expected_falseRejections_le_adaptive_of_setLIntegral,
+  Savi.expected_falseRejections_le_adaptive,
+  Savi.familywise_error_le_adaptive,
+  Savi.expected_falseRejections_le_adaptive_fin,
+  Savi.familywise_error_le_adaptive_fin
 ]
 
 def main : IO UInt32 := do

@@ -4,9 +4,9 @@ import Savi.Runtime.Preservation
 /-!
 # Storage
 
-A storage backend of a runtime, the contract under which its operations
-change its store as the transitions of `Savi.Runtime.Ops` do, and the
-in-memory runtime as a backend that meets it.
+A storage backend of a runtime, the contract relating its results and store
+changes to `Savi.Runtime.Ops`, and the in-memory runtime as a backend that
+meets it.
 -/
 
 namespace Savi
@@ -65,6 +65,11 @@ end StepOrNone
 
 /-! ### Backends -/
 
+/-- Two views agree up to the order of scores and exclusions. -/
+def StudyView.Perm (v w : StudyView) : Prop :=
+  v.study = w.study ∧ v.enrollments = w.enrollments ∧ v.admissions = w.admissions ∧
+    v.evaluations = w.evaluations ∧ v.scores.Perm w.scores ∧ v.exclusions.Perm w.exclusions
+
 /-- A storage backend of a runtime over `m` whose runs fail with `ε`. -/
 structure Storage (m : Type → Type) (ε : Type) where
   /-- The states of the backend. -/
@@ -94,8 +99,8 @@ def Reads {α : Type} (x : m α) : Prop :=
 
 variable [Monad m] [Runtime m]
 
-/-- The operations of the runtime over the backend change its store as the transitions under
-`host` do. -/
+/-- The operations of the runtime over the backend refine the transitions and reads
+under `host`. -/
 structure Sound : Prop where
   /-- A registration that returns an identity registers the study under it. -/
   register : ∀ spec, B.Refines host (Runtime.register spec) fun id st st' =>
@@ -116,6 +121,14 @@ structure Sound : Prop where
   resume : ∀ id, B.Reads (Runtime.resume id)
   /-- `read` leaves the store as it is. -/
   read : ∀ id, B.Reads (Runtime.read id)
+  /-- A successful resumption returns the evaluation computed on the store. -/
+  resumeResult : ∀ id s e s', (B.view s).Invariant → B.Runs (Runtime.resume id) s (.ok e) s' →
+    ∃ evalId, (B.view s).resume host (B.key id) evalId = .ok e
+  /-- A successful read returns the study view up to the order of scores and exclusions. -/
+  readResult : ∀ id s v s', (B.view s).Invariant → B.Runs (Runtime.read id) s (.ok v) s' →
+    ∃ v₀, (B.view s).read (B.key id) = .ok v₀ ∧ v.Perm v₀
+  /-- Every registered study's identity is a fixed point of `B.key`. -/
+  keyFixed : ∀ d s, (B.view d).Invariant → s ∈ (B.view d).studies → B.key s.id = s.id
 
 /-- A run of one operation of the runtime. -/
 inductive Ran (s : B.State) : B.State → Prop
@@ -413,6 +426,23 @@ theorem sound (host : Host Outcome) : (storage (m := m) host).Sound host where
   evaluate id verdicts := refines fun st => returns_evaluate id verdicts host st
   resume id := reads fun st => resume_unchanged id host st
   read id := reads fun st => read_unchanged id host st
+  resumeResult id st e st' _ h := by
+    have hx : (Runtime.resume id : InMemory Outcome m Evaluation).Returns host st fun r =>
+        ∀ a s, r = .ok (a, s) → ∃ evalId, st.resume host id evalId = .ok a :=
+      returns_identity fun _ => returns_transition fun _ _ hr => by
+        obtain ⟨_, ha, heq⟩ := of_map_eq_ok hr
+        cases heq
+        exact ⟨_, ha⟩
+    exact h.1 _ hx e st' rfl
+  readResult id st v st' _ h := by
+    have hx : (Runtime.read id : InMemory Outcome m StudyView).Returns host st fun r =>
+        ∀ w s, r = .ok (w, s) → st.read id = .ok w :=
+      returns_transition fun _ _ hr => by
+        obtain ⟨_, hw, heq⟩ := of_map_eq_ok hr
+        cases heq
+        exact hw
+    exact ⟨v, h.1 _ hx v st' rfl, rfl, rfl, rfl, rfl, .refl _, .refl _⟩
+  keyFixed _ _ _ _ := rfl
 
 end InMemory
 

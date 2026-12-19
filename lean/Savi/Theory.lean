@@ -4,6 +4,7 @@ import Savi.Theory.Tickets
 import Savi.Theory.EFactor
 import Savi.Theory.Martingale
 import Savi.Theory.Ville
+import Savi.Theory.Adaptive
 import Savi.Theory.Drift
 import Savi.Theory.Anytime
 import Savi.Theory.Crossing

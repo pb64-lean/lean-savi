@@ -201,6 +201,12 @@ def loadStudy (conn : Session) (id : StudyId) : DbM (Option Store) := do
       exclusionRows := exclusionRows.map (study.id, ·),
       evaluationRows := evaluationRows.map (study.id, ·) })
 
+/-- The charges of an error budget account. -/
+def loadCharges (conn : Session) (a : AccountId) : DbM (List ErrorBudgetCharge) := do
+  let charges ← DbM.query (SelectAccountCharges.run conn { accountId := a.value })
+  DbM.ofExcept (charges.toList.mapM fun c =>
+    chargeOf c.val.accountId c.val.studyId c.val.alphaNumerator c.val.alphaDenominator)
+
 /-- The store `register` reads: the named account's budget and charges, and
 no study. -/
 def loadAccount (conn : Session) (account : Option AccountId) : DbM Store := do
@@ -213,10 +219,7 @@ def loadAccount (conn : Session) (account : Option AccountId) : DbM Store := do
       | some b => do
         let row ← DbM.ofExcept (budgetOf b.val.id b.val.boundNumerator b.val.boundDenominator)
         pure [row]
-    let charges ← DbM.query (SelectAccountCharges.run conn { accountId := a.value })
-    let chargeRows ← DbM.ofExcept (charges.toList.mapM fun c =>
-      chargeOf c.val.accountId c.val.studyId c.val.alphaNumerator c.val.alphaDenominator)
-    pure { Store.initial budgets with errorBudgetCharges := chargeRows }
+    pure { Store.initial budgets with errorBudgetCharges := ← loadCharges conn a }
 
 /-- `loadStudy`, refusing an unknown study. -/
 def load (conn : Session) (id : StudyId) : DbM Store := do

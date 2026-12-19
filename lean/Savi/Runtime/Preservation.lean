@@ -185,7 +185,7 @@ private theorem register_ok {Outcome : Type} {host : Host Outcome} {id : StudyId
       ∃ charges : List ErrorBudgetCharge,
         st' = { st with studies := st.studies ++ [Study.registered id spec],
                         errorBudgetCharges := st.errorBudgetCharges ++ charges } ∧
-        (charges = [] ∨ ∃ account b, spec.budgetAccount = some account ∧
+        (charges = [] ∧ spec.budgetAccount = none ∨ ∃ account b, spec.budgetAccount = some account ∧
           st.budget account = some b ∧ st.charged account + spec.alpha ≤ b.bound ∧
           charges = [⟨account, id, spec.alpha⟩]) := by
   unfold Store.register at h
@@ -201,8 +201,9 @@ private theorem register_ok {Outcome : Type} {host : Host Outcome} {id : StudyId
   · cases h
   rename_i hstudy
   split at h
-  · cases h
-    exact ⟨hv, hstudy, [], by simp, Or.inl rfl⟩
+  · rename_i haccount
+    cases h
+    exact ⟨hv, hstudy, [], by simp, Or.inl ⟨rfl, haccount⟩⟩
   · rename_i account haccount
     split at h
     · cases h
@@ -357,12 +358,12 @@ private theorem step_register {Outcome : Type} {host : Host Outcome} {id : Study
         rcases List.mem_append.mp hc with hcl | hcr
         · obtain ⟨s, hs, h1, h2, h3⟩ := hst.chargesRegistered c hcl
           exact ⟨s, (hmem s).mpr (Or.inl hs), h1, h2, h3⟩
-        · rcases hcharges with rfl | ⟨account, b, haccount, hb, hbound, rfl⟩
+        · rcases hcharges with ⟨rfl, _⟩ | ⟨account, b, haccount, hb, hbound, rfl⟩
           · cases hcr
           · rw [List.mem_singleton.mp hcr]
             exact ⟨Study.registered id spec, hnewmem, rfl, haccount, rfl⟩
       chargesDistinct := by
-        rcases hcharges with rfl | ⟨account, b, _, _, _, rfl⟩
+        rcases hcharges with ⟨rfl, _⟩ | ⟨account, b, _, _, _, rfl⟩
         · rw [List.append_nil]
           exact hst.chargesDistinct
         · refine nodup_map_append_singleton hst.chargesDistinct ?_
@@ -373,13 +374,13 @@ private theorem step_register {Outcome : Type} {host : Host Outcome} {id : Study
         intro c hc
         rcases List.mem_append.mp hc with hcl | hcr
         · exact hst.chargesAccounts c hcl
-        · rcases hcharges with rfl | ⟨account, b, _, hb, _, rfl⟩
+        · rcases hcharges with ⟨rfl, _⟩ | ⟨account, b, _, hb, _, rfl⟩
           · cases hcr
           · rw [List.mem_singleton.mp hcr]
             exact ⟨b, (Store.budget_eq_some hb).1, (Store.budget_eq_some hb).2⟩
       chargesBounded := by
         intro b' hb'
-        rcases hcharges with rfl | ⟨account, b, _, hb, hbound, rfl⟩
+        rcases hcharges with ⟨rfl, _⟩ | ⟨account, b, _, hb, hbound, rfl⟩
         · rw [List.append_nil]
           exact hst.chargesBounded b' hb'
         · have key : Store.charged { st with
@@ -2095,5 +2096,126 @@ theorem Store.HostSound.step {Outcome : Type} {host : Host Outcome} {st st' : St
     rcases hst' with ⟨_, rfl⟩ | ⟨_, rfl⟩
     · exact mid
     · exact hostSound_markTerminal mid _ _
+
+/-! ### Registered studies and charges -/
+
+/-- Each study naming an account has a matching charge. -/
+def Store.ChargesComplete (st : Store) : Prop :=
+  ∀ s ∈ st.studies, ∀ account, s.specification.budgetAccount = some account →
+    ∃ c ∈ st.errorBudgetCharges,
+      c.study = s.id ∧ c.account = account ∧ c.alpha = s.specification.alpha
+
+/-- The charge check passes for every registered study exactly when charges are complete. -/
+theorem chargesComplete_eq_true_iff (st : Store) :
+    (∀ s ∈ st.studies, chargesComplete st s = true) ↔ st.ChargesComplete := by
+  unfold Store.ChargesComplete
+  apply forall_congr'
+  intro s
+  cases h : s.specification.budgetAccount <;> simp [chargesComplete, h, List.any_eq_true]
+
+/-- The initial store has no studies to charge. -/
+theorem Store.ChargesComplete.initial (budgets : List ErrorBudget) :
+    (Store.initial budgets).ChargesComplete := by
+  intro _ hs
+  cases hs
+
+/-- A successful operation preserves charge completeness. -/
+theorem Store.ChargesComplete.step {Outcome : Type} {host : Host Outcome} {st st' : Store}
+    (hc : st.ChargesComplete) (h : Step host st st') : st'.ChargesComplete := by
+  match h with
+  | Step.register id spec h =>
+    obtain ⟨_, _, charges, rfl, hcharges⟩ := register_ok h
+    intro s hs account ha
+    rcases mem_append_singleton.mp hs with hs | rfl
+    · obtain ⟨c, hmem, hmatch⟩ := hc s hs account ha
+      exact ⟨c, List.mem_append_left _ hmem, hmatch⟩
+    · change spec.budgetAccount = some account at ha
+      rcases hcharges with ⟨_, hn⟩ | ⟨a, _, hsome, _, _, rfl⟩
+      · rw [hn] at ha
+        cases ha
+      · cases Option.some.inj (hsome.symm.trans ha)
+        exact ⟨_, List.mem_append_right _ List.mem_cons_self, rfl, rfl, rfl⟩
+  | Step.enroll _ _ _ _ h =>
+    obtain ⟨_, _, _, _, _, _, _, _, _, rfl, _⟩ := enroll_ok h
+    exact hc
+  | Step.score _ _ _ _ h =>
+    obtain ⟨_, _, _, _, _, _, _, _, _, rfl⟩ := score_ok h
+    exact hc
+  | Step.admit _ _ h =>
+    rcases admit_ok h with rfl | ⟨_, _, _, _, _, _, _, ⟨_, rfl⟩ | ⟨_, rfl⟩⟩ <;> exact hc
+  | Step.evaluate id _ evalId h =>
+    obtain ⟨_, _, _, _, _, _, _, _, ⟨_, rfl⟩ | ⟨_, rfl⟩⟩ := evaluate_ok h
+    · exact hc
+    · intro s hs account ha
+      obtain ⟨a, hmem, rfl⟩ := List.mem_map.mp hs
+      rw [markTerminal_specification] at ha
+      rw [markTerminal_id, markTerminal_specification]
+      exact hc a hmem account ha
+
+/-! ### Returned evaluations -/
+
+/-- A successful evaluation stores its return value under a registered study. -/
+theorem Store.Invariant.evaluate_mem {Outcome : Type} {host : Host Outcome} {st st' : Store}
+    (hst : st.Invariant) {id : StudyId} {verdicts : List Verdict} {evalId : EvaluationId}
+    {e : Evaluation} (h : st.evaluate host id verdicts evalId = .ok (e, st')) :
+    e ∈ st'.evaluations id ∧ ∃ s, st'.study id = some s := by
+  have hst' := hst.step (Step.evaluate id verdicts evalId h)
+  have he : (id, e) ∈ st'.evaluationRows := by
+    obtain ⟨_, _, _, _, _, _, _, _, ⟨_, rfl⟩ | ⟨_, rfl⟩⟩ := evaluate_ok h <;>
+      exact List.mem_append_right _ List.mem_cons_self
+  obtain ⟨s, hs, rfl⟩ := hst'.evaluationsRegistered id e he
+  exact ⟨(Store.mem_rowsOf _ _ _).mpr he, s, hst'.study_of_mem hs⟩
+
+private theorem terminal_rejection {st : Store} (hst : st.Invariant) {s : Study}
+    (hs : s ∈ st.studies) {e : Evaluation}
+    (he : s.terminalEvaluation.bind st.evaluation = some e) (hr : e.decision = .rejectNull) :
+    ∃ t ∈ st.evaluations s.id, t.decision = .rejectNull := by
+  obtain ⟨tid, htid, hlookup⟩ := Option.bind_eq_some_iff.mp he
+  obtain ⟨t, ht, rfl, _⟩ := hst.terminal s hs tid htid
+  cases Option.some.inj ((hst.evaluation_of_mem ht).symm.trans hlookup)
+  exact ⟨e, ht, hr⟩
+
+/-- A rejecting resumption returns a cached rejection or repeats the terminal rejection. -/
+theorem Store.Invariant.resume_rejectNull {Outcome : Type} {host : Host Outcome} {st : Store}
+    (hst : st.Invariant) {id : StudyId} {evalId : EvaluationId} {e : Evaluation}
+    (h : st.resume host id evalId = .ok e) (hr : e.decision = .rejectNull) :
+    ∃ t ∈ st.evaluations id, t.decision = .rejectNull := by
+  unfold Store.resume at h
+  split at h
+  · cases h
+  rename_i s hs
+  obtain ⟨hmem, rfl⟩ := Store.study_eq_some hs
+  dsimp only at h
+  split at h
+  · cases h
+  split at h
+  rename_i l hl
+  split at h
+  · cases h
+    exact ⟨e, Store.latestEvaluation_mem hl, hr⟩
+  all_goals
+    split at h
+    · cases h
+    cases h
+    dsimp only at hr
+    split at hr
+    · exact terminal_rejection hst hmem (by assumption) hr
+    · cases hr
+
+/-- A rejection in a study view or at its terminal pointer is stored under that study. -/
+theorem Store.Invariant.read_rejectNull {st : Store} (hst : st.Invariant) {id : StudyId}
+    {v : StudyView} (h : st.read id = .ok v)
+    (hr : (∃ e ∈ v.evaluations, e.decision = .rejectNull) ∨
+      ∃ e, v.study.terminalEvaluation.bind st.evaluation = some e ∧ e.decision = .rejectNull) :
+    ∃ t ∈ st.evaluations id, t.decision = .rejectNull := by
+  unfold Store.read at h
+  split at h
+  · cases h
+  rename_i s hs
+  cases h
+  obtain ⟨hmem, rfl⟩ := Store.study_eq_some hs
+  rcases hr with hr | ⟨_, he, hr⟩
+  · exact hr
+  · exact terminal_rejection hst hmem he hr
 
 end Savi

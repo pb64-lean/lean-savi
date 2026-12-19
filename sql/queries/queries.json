@@ -632,6 +632,17 @@
     "cardinality": "many",
     "parameters": []
   },
+  "check_charges_complete.sql": {
+    "leanName": "CheckChargesComplete",
+    "cardinality": "many",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "studyId",
+        "nullable": false
+      }
+    ]
+  },
   "select_budgets.sql": {
     "leanName": "SelectBudgets",
     "cardinality": "many",

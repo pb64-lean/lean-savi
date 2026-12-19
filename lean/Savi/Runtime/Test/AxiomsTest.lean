@@ -186,6 +186,9 @@ axiom_check "Savi.Runtime" theorems [
   Savi.Storage.Sound.evaluate,
   Savi.Storage.Sound.resume,
   Savi.Storage.Sound.read,
+  Savi.Storage.Sound.resumeResult,
+  Savi.Storage.Sound.readResult,
+  Savi.Storage.Sound.keyFixed,
   Savi.Storage.Sound.stepOrNone,
   Savi.Storage.Sound.invariant,
   Savi.Storage.Sound.hostSound,
@@ -199,7 +202,13 @@ axiom_check "Savi.Runtime" theorems [
   Savi.InMemory.evaluate_step,
   Savi.InMemory.resume_unchanged,
   Savi.InMemory.read_unchanged,
-  Savi.InMemory.sound
+  Savi.InMemory.sound,
+  Savi.Store.ChargesComplete.initial,
+  Savi.Store.ChargesComplete.step,
+  Savi.chargesComplete_eq_true_iff,
+  Savi.Store.Invariant.evaluate_mem,
+  Savi.Store.Invariant.resume_rejectNull,
+  Savi.Store.Invariant.read_rejectNull
 ]
 
 def main : IO UInt32 := do

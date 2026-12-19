@@ -414,6 +414,20 @@ theorem anytime_typeI_le_assigned {μ : Measure Ω} [IsProbabilityMeasure μ]
       ⟨measurable_const, fun _ => ⟨(StakePolicy.mem_components hmem).1.le,
         (StakePolicy.mem_components hmem).2⟩⟩) verdicts
 
+/-- Anytime Type I control for constant stakes under the observed assigned null. -/
+theorem anytime_typeI_le_assigned_observed {μ : Measure Ω} [IsProbabilityMeasure μ]
+    {F : Filtration ℕ mΩ} {s : StudySpec} (hs : s.Valid) (hdesign : s.design = .assigned)
+    {A : ℕ → Ω → Arm} {P Y : ℕ → Ω → ℚ}
+    {f : ℚ} (hf : 0 < f) (hfloor : ∀ n ω, f ≤ P n ω ∧ P n ω ≤ 1 - f)
+    (hnull : ObservedAssignedNull μ F s A P Y) (verdicts : ℕ → Ω → List Verdict) :
+    μ {ω | ∃ n, s.decide n (s.evidence s.stakes.components
+        (prefixOf (assignedInputs A P Y) n ω)) (verdicts n ω)
+        = .rejectNull} ≤ ENNReal.ofReal s.alpha :=
+  anytime_typeI_le hs (X := assignedInputs A P Y) (fun stake hmem =>
+    ipw_efactorNull_observed hs hdesign hf hfloor hnull (Λ := fun _ _ => stake) fun _ =>
+      ⟨measurable_const, fun _ => ⟨(StakePolicy.mem_components hmem).1.le,
+        (StakePolicy.mem_components hmem).2⟩⟩) verdicts
+
 /-- Anytime Type I control for the direct design: under a valid specification
 and the e-factor null of the host's e-factor process, the decision on the
 evidence over the accepted prefix of the direct inputs is `rejectNull` at
@@ -547,6 +561,24 @@ theorem anytime_typeI_le_assigned_rules {μ : Measure Ω} [IsProbabilityMeasure 
   exact anytime_typeI_le_rules hs (X := assignedInputs A P (observedScore A Yc Yb))
     (fun rule hmem => ipw_efactorNull hs hdesign hex hf hfloor hnull
       (Λ := fun i ω => rule (prefixOf (assignedInputs A P (observedScore A Yc Yb)) i ω)) fun i =>
+        ⟨measurable_comp_prefixOf hX rule i, fun _ => hrules rule hmem _⟩) verdicts
+
+/-- Anytime Type I control for predictable stake rules under the observed assigned null. -/
+theorem anytime_typeI_le_assigned_observed_rules {μ : Measure Ω} [IsProbabilityMeasure μ]
+    {F : Filtration ℕ mΩ} {s : StudySpec} (hs : s.Valid) (hdesign : s.design = .assigned)
+    {A : ℕ → Ω → Arm} {P Y : ℕ → Ω → ℚ}
+    {f : ℚ} (hf : 0 < f) (hfloor : ∀ n ω, f ≤ P n ω ∧ P n ω ≤ 1 - f)
+    (hnull : ObservedAssignedNull μ F s A P Y) {rules : List (List Input → ℚ)}
+    (hrules : ∀ rule ∈ rules, ∀ q, 0 ≤ rule q ∧ rule q ≤ 1) (verdicts : ℕ → Ω → List Verdict) :
+    μ {ω | ∃ n, s.decide n (s.evidenceWith rules
+        (prefixOf (assignedInputs A P Y) n ω)) (verdicts n ω)
+        = .rejectNull} ≤ ENNReal.ofReal s.alpha := by
+  have hX : ∀ n, Measurable[F (n + 1)] (assignedInputs A P Y (n + 1)) :=
+    fun n => assignedInputs_measurable (hnull.arm_measurable n) (hnull.propensity_measurable n)
+      (hnull.score_measurable n)
+  exact anytime_typeI_le_rules hs (X := assignedInputs A P Y)
+    (fun rule hmem => ipw_efactorNull_observed hs hdesign hf hfloor hnull
+      (Λ := fun i ω => rule (prefixOf (assignedInputs A P Y) i ω)) fun i =>
         ⟨measurable_comp_prefixOf hX rule i, fun _ => hrules rule hmem _⟩) verdicts
 
 end Savi

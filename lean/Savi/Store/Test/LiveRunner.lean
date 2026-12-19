@@ -426,8 +426,8 @@ def budgetBoundsSection (ctx : Ctx) : Async Unit := do
     assertTrue ctx "budget: zero bound stored" (budgets.contains zero)
   | .error e => fail ctx s!"budget: reading bounds failed with {repr e}"
 
-/-- The error budget: the account is created, two studies charge it and a
-third is refused. -/
+/-- Two studies charge the account and a third is refused. Both audits
+distinguish a missing or incorrect charge from an equivalent fraction. -/
 def budgetSection (ctx : Ctx) : Async Unit := do
   match ← (createBudget ctx.conn ⟨Scripts.account, 1 / 10⟩).run with
   | .error e => fail ctx s!"budget: creating the account failed with {repr e}"
@@ -439,9 +439,27 @@ def budgetSection (ctx : Ctx) : Async Unit := do
     refused ctx Scripts.host st none r
   reports ctx "budget: first" st a
   reports ctx "budget: second" st b
-  expectSqlState ctx "database: second charge of a study"
-    s!"insert into savi.error_budget_charges (account_id, study_id, alpha_numerator, alpha_denominator) values ('account', '{a.value}', 1, 20)"
-    "23505"
+  let other : AccountId := ⟨"other"⟩
+  match ← (createBudget ctx.conn ⟨other, 1 / 10⟩).run with
+  | .error e => fail ctx s!"budget: creating the other account failed with {repr e}"
+  | .ok () => pure ()
+  let charge (account : AccountId) (num den : Nat) :=
+    "insert into savi.error_budget_charges (account_id, study_id, alpha_numerator, alpha_denominator)" ++
+      s!" values ('{account.value}', '{a.value}', {num}, {den})"
+  expectSqlState ctx "database: second charge of a study" (charge Scripts.account 1 20) "23505"
+  let remove := s!"delete from savi.error_budget_charges where study_id = '{a.value}'"
+  exec ctx "budget: remove first charge" remove
+  corrupted ctx "missing charge" a (·.chargesComplete)
+  corrupted ctx "missing charge fails the report" a Report.all
+  agree ctx "second study still charged" b Report.all true
+  for (name, sql) in [("wrong alpha", charge Scripts.account 1 21),
+      ("wrong account", charge other 1 20)] do
+    exec ctx s!"budget: {name}" sql
+    corrupted ctx name a (·.chargesComplete)
+    corrupted ctx s!"{name} fails the report" a Report.all
+    exec ctx "budget: remove incorrect charge" remove
+  exec ctx "budget: equivalent charge" (charge Scripts.account 2 40)
+  reports ctx "budget: equivalent charge" st a
 
 /-- The direct study, whose outcome the fresh connection resumes. -/
 def directSection (ctx : Ctx) : Async (Option ((StudyId × Evaluation × StudyView) × Store)) := do
@@ -670,16 +688,28 @@ def fixedGridAuditSection (ctx : Ctx) : Async Unit := do
         (rawEnrollment id 1 "rounded-down" 0 true "'candidate'" "1" "2")
       corrupted ctx "fixed grid: rounded downward" id (·.propensitiesWithinFloor)
 
-  if let some id ← fresh ctx "oversized audit products" Scripts.pairedAllocationSpec then
+  let account : AccountId := ⟨"oversized-products"⟩
+  let spec := { Scripts.pairedAllocationSpec with budgetAccount := some account }
+  match ← (createBudget ctx.conn ⟨account, spec.alpha⟩).run with
+  | .error e => fail ctx s!"oversized audit products: creating the account failed with {repr e}"
+  | .ok () => pure ()
+  if let some id ← fresh ctx "oversized audit products" spec then
     -- Both stored integers fit NUMERIC while multiplying either by 2^53 exceeds its range.
-    let num := "('1' || repeat('0', 131071))::numeric"
-    let den := "('4' || repeat('0', 131071))::numeric"
-    exec ctx "oversized audit products: record one quarter"
-      (rawEnrollment id 0 "large-quarter" 0 true "'candidate'" num den)
+    let large (n : Nat) := s!"('{n}' || repeat('0', 131071))::numeric"
+    exec ctx "oversized audit products: record one half"
+      (rawEnrollment id 0 "large-half" 0 true "'candidate'" (large 1) (large 2))
     expectSqlState ctx "oversized audit products: PostgreSQL cross-product overflow"
       s!"select propensity_numerator * 9007199254740992 from savi.enrollments where study_id = '{id.value}'"
       "22003"
     agree ctx "oversized audit products: on the ticket grid" id (·.propensitiesOnGrid) true
+    agree ctx "oversized audit products: charge loaded" id (·.chargesComplete) true
+    agree ctx "oversized audit products: valid report" id Report.all true
+    exec ctx "oversized audit products: remove charge"
+      s!"delete from savi.error_budget_charges where study_id = '{id.value}'"
+    corrupted ctx "oversized audit products: missing charge" id (·.chargesComplete)
+    corrupted ctx "oversized audit products: missing charge fails the report" id Report.all
+    exec ctx "oversized audit products: record one quarter"
+      (rawEnrollment id 1 "large-quarter" 0 true "'candidate'" (large 1) (large 4))
     corrupted ctx "oversized audit products: fixed half recorded as one quarter" id
       (·.propensitiesWithinFloor)
 

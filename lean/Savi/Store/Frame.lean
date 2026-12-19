@@ -4,8 +4,9 @@ import Savi.Store.Write
 /-!
 # Transitions on a load
 
-A transition that succeeds on the rows a transaction loads succeeds on the
-whole store, which it changes by the rows it appended to the load.
+Committed transitions on a load act on the whole store by the rows they
+append. A read preserves the order of all but scores and exclusions.
+Resumption checks a rebuilt evaluation's identity across the store.
 -/
 
 namespace Savi.Store
@@ -197,27 +198,29 @@ private theorem evaluation_studyRows_none {evalId : EvaluationId}
   intro e he
   simpa using Store.evaluation_eq_none.mp h s.id e ((Store.mem_rowsOf _ _ _).mp he)
 
+private theorem terminalEvaluation_studyRows (hst : st.Invariant) (hs : s ∈ st.studies) :
+    s.terminalEvaluation.bind (studyRows st s scores exclusions).evaluation =
+      s.terminalEvaluation.bind st.evaluation := by
+  cases ht : s.terminalEvaluation with
+  | none => rfl
+  | some tid =>
+    obtain ⟨t, htmem, rfl, _⟩ := hst.terminal s hs tid ht
+    have hn : ((st.evaluations s.id).map Evaluation.id).Nodup := by
+      have hsub : ((st.evaluations s.id).map Evaluation.id).Sublist
+          (st.evaluationRows.map fun r => r.2.id) := by
+        unfold Store.evaluations rowsOf
+        rw [List.map_map]
+        exact List.filter_sublist.map _
+      exact hsub.nodup hst.evaluationIdsDistinct
+    rw [Option.bind_some, Option.bind_some, evaluation_studyRows,
+      find?_eq_some_of_nodup_map hn htmem, hst.evaluation_of_mem htmem]
+
 private theorem decisionOf_studyRows (hst : st.Invariant) (hs : s ∈ st.studies) (n : Nat)
     (ev : Rat) (verdicts : List Verdict) :
     decisionOf (studyRows st s scores exclusions) s n ev verdicts =
       decisionOf st s n ev verdicts := by
-  have hbind : s.terminalEvaluation.bind (studyRows st s scores exclusions).evaluation =
-      s.terminalEvaluation.bind st.evaluation := by
-    cases ht : s.terminalEvaluation with
-    | none => rfl
-    | some tid =>
-      obtain ⟨t, htmem, rfl, _⟩ := hst.terminal s hs tid ht
-      have hn : ((st.evaluations s.id).map Evaluation.id).Nodup := by
-        have hsub : ((st.evaluations s.id).map Evaluation.id).Sublist
-            (st.evaluationRows.map fun r => r.2.id) := by
-          unfold Store.evaluations rowsOf
-          rw [List.map_map]
-          exact List.filter_sublist.map _
-        exact hsub.nodup hst.evaluationIdsDistinct
-      rw [Option.bind_some, Option.bind_some, evaluation_studyRows,
-        find?_eq_some_of_nodup_map hn htmem, hst.evaluation_of_mem htmem]
   unfold decisionOf
-  rw [hbind]
+  rw [terminalEvaluation_studyRows hst hs]
 
 end StudyRows
 
@@ -391,6 +394,36 @@ theorem Commits.evaluate {verdicts : List Verdict} {evalId : EvaluationId} {e : 
   have hfresh : st.evaluation e.id = none := hevaluations _ (evaluate_appended h)
   rw [(Store.evaluate_row h).1] at hfresh
   exact evaluate_frame hst hp hfresh h
+
+/-- Resumption on a load returns the result on the store when a rebuilt
+evaluation has a fresh identity across the store. -/
+theorem LoadsStudy.resume {evalId : EvaluationId} {e : Evaluation} (hp : LoadsStudy st s p)
+    (hst : st.Invariant) (h : p.resume host s.id evalId = .ok e)
+    (hfresh : (p.evaluation e.id).isNone → st.evaluation e.id = none) :
+    st.resume host s.id evalId = .ok e := by
+  obtain ⟨hs, scores, exclusions, hscores, -, rfl⟩ := hp
+  rcases Store.resume_identity study_studyRows h with ⟨hl, hlen, hdigest⟩ | ⟨rfl, hnone⟩
+  · simp only [latestEvaluation_studyRows, inputs_studyRows hst hscores] at hl hlen hdigest
+    simpa only [Store.resume, study_studyRows, hs, latestEvaluation_studyRows,
+      inputs_studyRows hst hscores, hl, hlen, hdigest, and_self, ↓reduceIte] using h
+  · have hf := hfresh (by rw [hnone]; rfl)
+    simpa only [Store.resume, study_studyRows, hs, latestEvaluation_studyRows,
+      inputs_studyRows hst hscores, terminalEvaluation_studyRows hst (Store.study_eq_some hs).1,
+      hnone, hf] using h
+
+/-- A read on a load agrees with a read on the store up to the order of scores and exclusions. -/
+theorem LoadsStudy.read {v : StudyView} (hp : LoadsStudy st s p) (h : p.read s.id = .ok v) :
+    ∃ v₀, st.read s.id = .ok v₀ ∧ v.Perm v₀ := by
+  obtain ⟨hs, scores, exclusions, hscores, hexclusions, rfl⟩ := hp
+  simp only [Store.read, study_studyRows, hs] at h ⊢
+  cases h
+  refine ⟨_, rfl, rfl, enrollments_studyRows, admissions_studyRows, evaluations_studyRows, ?_, ?_⟩
+  · unfold Store.studyScores
+    rw [studyRows, rowsOf_map]
+    exact hscores
+  · unfold Store.exclusions
+    rw [studyRows, rowsOf_map]
+    exact hexclusions
 
 end Frame
 

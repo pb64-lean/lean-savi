@@ -8,6 +8,7 @@ import Savi.Store.Load
 import Savi.Store.Write
 import Savi.Store.Frame
 import Savi.Store.Postgres
+import Savi.Store.RoundTrip
 import Savi.Store.Storage
 import Savi.Store.Check
 

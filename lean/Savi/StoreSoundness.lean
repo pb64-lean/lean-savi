@@ -22,6 +22,58 @@ theorem soundTrace (h : Faithful B env) (htr : B.Trace env.host states) :
     SoundTrace env.host (B.stores states) :=
   (sound h).soundTrace htr
 
+/-- A rejection returned by PostgreSQL `evaluate` between trace states belongs to the trace. -/
+theorem evaluate_rejectNull (h : Faithful B env) (htr : B.Trace env.host states)
+    {ω : Ω} {t t' : ℕ} {verdicts : List Verdict} {e : Evaluation}
+    (hrun : B.Runs (Runtime.evaluate id verdicts) (states t ω) (.ok e) (states t' ω))
+    (hr : e.decision = .rejectNull) : ω ∈ traceRejections (B.stores states) (B.key id) :=
+  (sound h).evaluate_rejectNull htr hrun hr
+
+/-- A rejection returned by PostgreSQL `resume` at a trace state belongs to the trace. -/
+theorem resume_rejectNull (h : Faithful B env) (htr : B.Trace env.host states)
+    {ω : Ω} {t : ℕ} {e : Evaluation} {s' : B.State}
+    (hrun : B.Runs (Runtime.resume id) (states t ω) (.ok e) s')
+    (hr : e.decision = .rejectNull) : ω ∈ traceRejections (B.stores states) (B.key id) :=
+  (sound h).resume_rejectNull htr hrun hr
+
+/-- A rejection in a PostgreSQL view or through its terminal pointer belongs to the trace. -/
+theorem read_rejectNull (h : Faithful B env) (htr : B.Trace env.host states)
+    {ω : Ω} {t : ℕ} {v : StudyView} {s' : B.State}
+    (hrun : B.Runs (Runtime.read id) (states t ω) (.ok v) s')
+    (hr : (∃ e ∈ v.evaluations, e.decision = .rejectNull) ∨
+      ∃ e, v.study.terminalEvaluation.bind (B.view (states t ω)).evaluation = some e ∧
+        e.decision = .rejectNull) : ω ∈ traceRejections (B.stores states) (B.key id) :=
+  (sound h).read_rejectNull htr hrun hr
+
+/-- A PostgreSQL evaluation between trace states that rejects at a registered
+identity witnesses a trace rejection at that identity. -/
+theorem evaluate_rejectNull_of_registered (h : Faithful B env) (htr : B.Trace env.host states)
+    {ω : Ω} {t t' : ℕ} {s : Study} {verdicts : List Verdict} {e : Evaluation}
+    (hs : (B.view (states t ω)).study id = some s)
+    (hrun : B.Runs (Runtime.evaluate id verdicts) (states t ω) (.ok e) (states t' ω))
+    (hr : e.decision = .rejectNull) : ω ∈ traceRejections (B.stores states) id :=
+  (sound h).evaluate_rejectNull_of_registered htr hs hrun hr
+
+/-- A PostgreSQL resumption at a registered identity that rejects at a trace
+state witnesses a trace rejection at that identity. -/
+theorem resume_rejectNull_of_registered (h : Faithful B env) (htr : B.Trace env.host states)
+    {ω : Ω} {t : ℕ} {s : Study} {e : Evaluation} {s' : B.State}
+    (hs : (B.view (states t ω)).study id = some s)
+    (hrun : B.Runs (Runtime.resume id) (states t ω) (.ok e) s')
+    (hr : e.decision = .rejectNull) : ω ∈ traceRejections (B.stores states) id :=
+  (sound h).resume_rejectNull_of_registered htr hs hrun hr
+
+/-- A PostgreSQL read at a registered identity witnesses a trace rejection at
+that identity if the view or its terminal pointer shows a rejection. -/
+theorem read_rejectNull_of_registered (h : Faithful B env) (htr : B.Trace env.host states)
+    {ω : Ω} {t : ℕ} {s : Study} {v : StudyView} {s' : B.State}
+    (hs : (B.view (states t ω)).study id = some s)
+    (hrun : B.Runs (Runtime.read id) (states t ω) (.ok v) s')
+    (hr : (∃ e ∈ v.evaluations, e.decision = .rejectNull) ∨
+      ∃ e, v.study.terminalEvaluation.bind (B.view (states t ω)).evaluation = some e ∧
+        e.decision = .rejectNull) : ω ∈ traceRejections (B.stores states) id :=
+  (sound h).read_rejectNull_of_registered htr hs hrun hr
+
 /-- `anytime_typeI_le_trace` on a trace of the PostgreSQL runtime under `Postgres.Faithful`. -/
 theorem anytime_typeI_le_trace {μ : Measure Ω} [IsProbabilityMeasure μ] {F : Filtration ℕ mΩ}
     (h : Faithful B env) (htr : B.Trace env.host states)

@@ -155,6 +155,8 @@ in the committed manifest. [Verification script](tools/check.sh) ·
 | `lean/Savi/Theory/` | `Savi.Theory` | Mathlib probability model, anytime bounds, drift and error budgets |
 | `lean/Savi/Runtime/` | `Savi.Runtime` | Store relations, operations, cache, digests, invariants and in-memory execution |
 | `lean/Savi/Store/` | `Savi.Store` | PostgreSQL runtime, codecs and persisted checks |
+| `lean/Savi/Soundness.lean` | `Savi.Soundness` | Rejections and error bounds on runtime traces |
+| `lean/Savi/StoreSoundness.lean` | `Savi.StoreSoundness` | PostgreSQL trace guarantees under `Postgres.Faithful` |
 | `lean/Savi.lean` | `Savi` | Public facade importing all five layers |
 | `sql/migrations/`, `sql/queries/` | — | Ordered schema migrations and checked queries |
 | `apps/experiments/` | — | Example HTTP application for two-arm experiments |
@@ -176,9 +178,9 @@ with idle timeouts for external access. [Application guide](apps/experiments/REA
 
 **[Complete theorem inventory for the library and experiments application](docs/theorems.md)**
 
-The facade's exact-mode assurance check names the following 45 declarations.
-Names in the table are relative to `Savi`. On a probability space, both
-anytime bounds cover arbitrary host verdicts. Rejection is contained in a
+The table highlights results from the facade's exact-mode assurance check.
+Names are relative to `Savi`. On a probability space, the anytime bounds
+cover arbitrary host verdicts. Rejection is contained in a
 measurable evidence crossing, so the bound applies to its **outer measure**
 even when the verdict event is nonmeasurable. [Assurance contract](lean/BUILD.bazel) ·
 [Modeling assumptions and limits](docs/deviations.md)
@@ -187,8 +189,10 @@ even when the verdict event is nonmeasurable. [Assurance contract](lean/BUILD.ba
 | --- | --- |
 | `anytime_typeI_le`, `anytime_typeI_le_rules` | For a valid study, ever rejecting at an accepted prefix has outer measure at most `alpha`. Assume `EFactorNull` for each constant-grid component, or for each rule applied to the preceding prefix. |
 | `expected_falseRejections_le`, `expected_falseRejections_le_rules` | Fix a finite family of valid studies. For each true null, assume `EFactorNull` for every grid component or every rule, respectively. A measurable function dominates the false-rejection count pointwise and has integral at most the sum of the family’s `alpha` values. |
+| `ville_cond`, `expected_falseRejections_le_adaptive`, `familywise_error_le_adaptive` | Ville’s bound allows a positive level measurable at registration. For countably many studies, assume levels and true-null events measurable at registration and measurable, conditionally valid rejections. A pathwise level budget bounds both expected false rejections and the probability of any false rejection. |
 | `betFactor_efactorNull`, `ipw_efactorNull` | For predictable stakes in `[0, 1]`, the clipped-score null gives the betting-factor null for a valid non-direct study. In a valid assigned study, exogenous assignment, propensities bounded away from zero and one, and the counterfactual null give the inverse-propensity-weighted version. |
 | `AssignmentExogenous_of_uniformTickets` | Uniform tickets independent of the past and both potential scores yield exogenous arms under the measurability, ticket-grid propensity and `armOf` hypotheses. |
+| `ipw_efactorNull_observed`, `anytime_typeI_le_assigned_observed`, `anytime_typeI_le_assigned_observed_rules` | For valid assigned studies with a positive two-sided propensity floor, `ObservedAssignedNull` gives the e-factor and anytime bounds for grid stakes and predictable stakes in `[0, 1]`. |
 | `product_supermartingale`, `mixture_supermartingale`, `ville` | Under `EFactorNull` on a finite measure, the product of e-factors is a supermartingale. A finite mean preserves the supermartingale property. A nonnegative supermartingale starting at one reaches a positive level `a` with probability at most `1/a`. |
 | `crossingIndex_expectation_le` | For a valid **scored or paired** study with scores measurable at admission, lower conditional drift `δ` on clipped scores and positive growth for a grid stake at most `1/2`, the expected first evidence crossing, capped at `maxAdmitted`, is at most `waldBound s δ stake`. |
 | `notCrossed_by_max_le` | Under the same design, measurability and drift hypotheses on a standard Borel space, take a grid stake at most `1/2`. If `2 log(K/alpha) ≤ maxAdmitted · growthRate` for that stake and grid size `K`, the probability of staying below threshold through the maximum is at most `exp(−azumaExponent · maxAdmitted)`. |
@@ -206,6 +210,12 @@ even when the verdict event is nonmeasurable. [Assurance contract](lean/BUILD.ba
 | `Store.Invariant.propensitiesRecorded` | Under the invariant, each recorded propensity lies strictly between zero and one. It equals the rounded fixed propensity for a fixed allocation and respects the floor on both arms for an adaptive allocation. |
 | `Store.Invariant.evaluationsVerdicts`, `Store.Invariant.evaluationsDecided`, `rejectNull_has_deciding_evaluation` | Every evaluation records the complete verdict set. The decision function governs evaluations through the terminal prefix. Each stored rejection has a deciding evaluation with matching verdicts in that study. |
 | `enrollmentsDense_preserved`, `admissionsScored_preserved`, `valuationFixed_preserved` | Successful store transitions preserve dense enrollments, scored admissions (for the study found by its ID) and the recorded valuation digest. |
+| `registered_charged`, `chargesComplete_eq_true_iff` | Every reachable study naming an account has a charge for its registered alpha. Checking every study for this match is equivalent to `Store.ChargesComplete`. |
+| `InMemory.sound`, `Store.Postgres.sound` | The in-memory runtime satisfies the storage contract over a lawful monad with a ticket source. PostgreSQL satisfies it under `Store.Postgres.Faithful`. |
+| `Storage.Sound.evaluate_rejectNull`, `Storage.Sound.resume_rejectNull`, `Storage.Sound.read_rejectNull` | A rejection returned by evaluation between trace states, resumption at a trace state or a read there, including through the terminal pointer, belongs to the stored study’s trace rejection event. |
+| `Storage.Sound.evaluate_rejectNull_of_registered`, `Storage.Sound.resume_rejectNull_of_registered`, `Storage.Sound.read_rejectNull_of_registered` | If the supplied ID is registered when the call starts, the rejection belongs to that ID’s own trace event. The same holds for PostgreSQL under `Store.Postgres.Faithful`. |
+| `anytime_typeI_le_trace`, `expected_falseRejections_le_trace` | On a sound trace with aligned inputs and the per-rule nulls, the study’s alpha bounds the outer measure of ever storing a rejection. For a fixed finite family of distinct studies charged to one account in a trace state, a measurable function dominates false rejections and has integral at most the account bound. |
+| `Store.sortVerdicts_idempotent`, `Store.evaluationOfRows_evaluationParams` | Sorting verdicts by condition name twice gives the same order. Under the invariant and stored verdict order, decoding the columns of successful evaluation and component parameters recovers the evaluation, including a repeated veto. |
 
 The experiments application has its own assurance target.
 
@@ -241,11 +251,11 @@ inside its `withSession` or `transaction` callback. Runtime operations,
 | Admissions and exclusions | Dense accepted prefix, complete inputs, admitted and excluded units disjoint | Keys and foreign keys, plus `check_admissions_dense.sql`, `check_admissions_scored.sql`, `check_inputs_complete.sql` and `check_admitted_not_excluded.sql`. |
 | Evaluations and components | Globally unique evaluation IDs, prefix length and digest, evidence mean, constant-grid wealth, dense component indices | The primary key protects writes. Rebuilds check `select_evaluation_id.sql` across all studies. `check_evaluations_sound.sql` supplies the rows for exact Lean replay. Component keys, the index check and loader enforce the component representation. |
 | Evaluations and verdicts | Complete verdicts, recomputed decisions through the terminal prefix, absorbing terminal decision | `check_evaluations_decided.sql` and `check_evaluations_absorbing.sql`. |
-| Error budgets and charges | One charge per study, account identities and bounds, total charges within the account limit | `createBudget` rejects negative bounds. Registration locks the account before reading charges under `READ COMMITTED`. Unique and foreign keys constrain charges. `check_budgets_distinct.sql` and `check_budgets_nonneg.sql` verify identities and bounds. |
+| Error budgets and charges | One charge per budgeted study, account identities and bounds, total charges within the account limit | Registration locks the account and enforces its bound. Unique and foreign keys constrain charges. `check_budgets_distinct.sql` and `check_budgets_nonneg.sql` check accounts. `check_charges_complete.sql` checks the study’s account and exact alpha. |
 
 All six stored rational pairs require integer numerators and positive integer
 denominators. The writer checks PostgreSQL’s numeric range before binding
-parameters. When a decision audit exceeds that range, `checkSql` uses the exact
+parameters. When audit arithmetic exceeds that range, `checkSql` uses the exact
 Lean predicates in the same snapshot. The update triggers preserve study fields,
 including the stored JSONB text of the specification, and append-only rows.
 Deletion and truncation require separate access controls.

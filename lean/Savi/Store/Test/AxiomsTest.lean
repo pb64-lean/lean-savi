@@ -7,6 +7,7 @@ import Savi.Store.Load
 import Savi.Store.Write
 import Savi.Store.Frame
 import Savi.Store.Postgres
+import Savi.Store.RoundTrip
 import Savi.Store.Storage
 import Savi.Store.Check
 import Test.AxiomCheck
@@ -73,6 +74,8 @@ axiom_check "Savi.Store" theorems [
   Savi.Store.Commits.score,
   Savi.Store.Commits.admit,
   Savi.Store.Commits.evaluate,
+  Savi.Store.LoadsStudy.resume,
+  Savi.Store.LoadsStudy.read,
   Savi.Storage.Transactional.register,
   Savi.Storage.Transactional.enroll,
   Savi.Storage.Transactional.score,
@@ -80,8 +83,26 @@ axiom_check "Savi.Store" theorems [
   Savi.Storage.Transactional.evaluate,
   Savi.Storage.Transactional.resume,
   Savi.Storage.Transactional.read,
+  Savi.Storage.Transactional.resumeResult,
+  Savi.Storage.Transactional.readResult,
+  Savi.Storage.Transactional.keyFixed,
   Savi.Storage.Transactional.sound,
-  Savi.Store.Postgres.sound
+  Savi.Store.Postgres.sound,
+  Savi.Store.enrollmentOfRow_enrollmentParams,
+  Savi.Store.scoreOfRow_scoreParams,
+  Savi.Store.admissionOfRow_admissionParams,
+  Savi.Store.exclusionOfRow_exclusionParams,
+  Savi.Store.budgetOf_budgetParams,
+  Savi.Store.chargeOf_chargeParams,
+  Savi.Store.studyOfRow_studyParams,
+  Savi.Store.studyOfRow_registered,
+  Savi.Store.componentsOf_componentParams,
+  Savi.Store.sortVerdicts_perm,
+  Savi.Store.sortVerdicts_pairwise,
+  Savi.Store.sortVerdicts_idempotent,
+  Savi.Store.verdictsOf_verdictParams,
+  Savi.Store.terminalFailingOf_verdictParams,
+  Savi.Store.evaluationOfRows_evaluationParams
 ]
 
 def main : IO UInt32 := do

@@ -8,8 +8,8 @@ import Savi.Runtime.Ops
 
 The hypotheses of the theorems that stored data can check, each a `Bool`
 over the store and each evaluated on a persisted store by the query its
-docstring names. A store built by the operations passes every one
-(`Savi.Runtime.Invariant`).
+docstring names. The operations preserve `Store.Invariant` and
+`Store.ChargesComplete`.
 -/
 
 namespace Savi
@@ -177,5 +177,13 @@ def budgetsDistinct (st : Store) : Bool :=
 `sql/queries/check_budgets_nonneg.sql`. -/
 def budgetsNonneg (st : Store) : Bool :=
   st.errorBudgets.all fun b => Decidable.decide (0 ≤ b.bound)
+
+/-- A study naming a budget account has a charge to it for the registered
+alpha. Evaluated by `sql/queries/check_charges_complete.sql`. -/
+def chargesComplete (st : Store) (s : Study) : Bool :=
+  match s.specification.budgetAccount with
+  | none => true
+  | some account => st.errorBudgetCharges.any fun c =>
+    Decidable.decide (c.study = s.id ∧ c.account = account ∧ c.alpha = s.specification.alpha)
 
 end Savi

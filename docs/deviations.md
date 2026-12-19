@@ -36,9 +36,17 @@ linked declarations give the precise statements. See the
    runtime accepts any nonnegative rational direct input. `ScoreNull`
    bounds the conditional mean of the clipped score; `CounterfactualNull`
    bounds the conditional mean of the difference of the two arms' clipped
-   scores. Stored rows cannot establish these distributional assumptions.
+   scores. `ObservedAssignedNull` bounds the conditional mean of the
+   inverse-propensity-weighted clipped score given the observed past.
+   This bound can hold vacuously because Mathlib sets `condExp` to zero
+   for nonintegrable scores. For a valid assigned study, clipping and
+   the two-sided floor `0 < f ≤ p ≤ 1 - f` bound the weighted score’s
+   magnitude by `bound / f`, giving integrability under a finite measure.
+   The e-factor proof also uses stakes in `[0, 1]`.
+   Stored rows cannot establish these distributional assumptions.
    The anytime guarantees require a probability measure.
-   See [Theory/Basic.lean](../lean/Savi/Theory/Basic.lean).
+   See [Theory/Basic.lean](../lean/Savi/Theory/Basic.lean) and
+   [Theory/EFactor.lean](../lean/Savi/Theory/EFactor.lean).
 
 4. **Assignment exogeneity is conditional on the past and both scores.**
    `AssignmentExogenous` requires the next candidate-arm indicator to have
@@ -58,6 +66,12 @@ linked declarations give the precise statements. See the
    in outcome-completion order violate the assumption. The host must justify
    exogeneity in admission order and supply the score of the recorded arm’s
    outcome. See [Theory/Tickets.lean](../lean/Savi/Theory/Tickets.lean).
+
+   Trace bounds require `Aligned` inputs and a null valid in admission
+   order. With ten independent fair signs, unrestricted `Runtime` can
+   score all ten and admit up to five positive scores. At `alpha = 1/20`
+   the [exhaustive test](../lean/Savi/Runtime/Test/RuntimeTest.lean)
+   verifies a rejection rate of `638/1024`.
 
 5. **Propensities are rounded to the ticket grid.** With `N = 2^53`,
    `propensity` returns `k / N`, clamping `k` to `[1, N - 1]`. Fixed
@@ -118,9 +132,12 @@ linked declarations give the precise statements. See the
    `expected_falseRejections_le_rules` covers each study's actual rules,
    including predictable policies. A predictable study with positive alpha
    contributes zero to the constant-grid count because the empty grid's
-   evidence is zero and its threshold is positive. Charging an
-   account does not establish any study's null.
-   See [Theory/Anytime.lean](../lean/Savi/Theory/Anytime.lean).
+   evidence is zero and its threshold is positive. The adaptive bounds
+   require measurable rejections, levels and true-null events measurable
+   at registration, conditional validity there and a pathwise budget.
+   Charging an account establishes neither a null nor conditional validity.
+   See [Theory/Anytime.lean](../lean/Savi/Theory/Anytime.lean) and
+   [Theory/Adaptive.lean](../lean/Savi/Theory/Adaptive.lean).
 
 ## Runtime
 
@@ -136,7 +153,8 @@ linked declarations give the precise statements. See the
     count select the cached path. Agreement with replay additionally
     requires the cached components to equal evaluation of the claimed
     prefix. `prefixWealth_eq_evaluate` and `resume_components_eq` derive
-    that equality from `Store.Invariant` for constant grids.
+    that equality from `Store.Invariant` for constant grids. With
+    `Store.HostSound`, the corresponding results cover all resolved rules.
     `evaluationsSound` checks prefix length and digest and the mean of the
     components for all policies, but recomputes components only for
     constant grids. See [Runtime/Evaluate.lean](../lean/Savi/Runtime/Evaluate.lean)
@@ -144,10 +162,11 @@ linked declarations give the precise statements. See the
 
 11. **Hash equality is not a proof of input equality.** `digest` and
     `specificationDigest` use SHA-256 over the canonical encoding. The
-    encoder uses length prefixes and constructor tags; its injectivity
-    is not proved. `sha256_size` proves the output size, not cryptographic
-    collision resistance. Treating matching digests as identifying the
-    same data relies on the absence of collisions among the data in use.
+    encodings of input lists and specifications are injective
+    (`Canonical.inputs_injective` and `Canonical.studySpec_injective`).
+    `sha256_size` proves the output size. Treating matching digests as
+    identifying the same data relies on the absence of collisions among
+    the data in use.
     See [Runtime/Canonical.lean](../lean/Savi/Runtime/Canonical.lean) and
     [Runtime/Digest.lean](../lean/Savi/Runtime/Digest.lean).
 
@@ -196,9 +215,17 @@ linked declarations give the precise statements. See the
     (`Store.resume_identity`). PostgreSQL checks this in the same snapshot
     with [select_evaluation_id.sql](../sql/queries/select_evaluation_id.sql).
     A rebuild neither stores a row nor reserves its identity for future
-    draws. See [Runtime/Ops.lean](../lean/Savi/Runtime/Ops.lean).
+    draws. On a trace of a sound backend, rejections returned by `resume`
+    or `read` at a trace state, including through the terminal pointer,
+    belong to `traceRejections` at the stored study key. For `evaluate`
+    both states of the run must be on the trace. The backend may
+    canonicalize external UUID aliases. If the supplied ID is registered
+    at the start of the run, `Storage.Sound.keyFixed` guarantees that
+    the rejection belongs to that ID's own event.
+    See [Runtime/Ops.lean](../lean/Savi/Runtime/Ops.lean) and
+    [Soundness.lean](../lean/Savi/Soundness.lean).
 
-16. **The store invariant is stronger than the shipped checks.**
+16. **The report checks only part of the store invariant.**
     `Store.Invariant.initial` requires distinct budget identities and
     nonnegative bounds. `createBudget` accepts zero and rejects negative
     bounds before insertion. `Store.Invariant.step` preserves the invariant
@@ -206,19 +233,21 @@ linked declarations give the precise statements. See the
     on study IDs, global evaluation IDs, each study’s evaluated prefix lengths
     and the study IDs of budget charges. Merely requiring equal keys to imply
     equal rows would allow two copies of a charge, both counted by `Store.charged`.
-    Loading rows or passing all
-    seventeen checks does not establish it. For example, the report does
-    not check that total charges stay within an account's bound, that each
-    charge matches its study's account and alpha, or that evaluation
-    runtime digests match the current runtime. `register` enforces the
-    charge bound on its write path. `inputsComplete` is needed alongside
-    `admissionsScored`: an assigned input also needs its enrollment's arm
-    and propensity. See [Runtime/Invariant.lean](../lean/Savi/Runtime/Invariant.lean)
+    Passing all eighteen checks does not establish the invariant.
+    `chargesComplete` checks that a study naming an account has a charge
+    to it for the registered alpha. This separate property,
+    `Store.ChargesComplete`, holds initially and each step preserves it.
+    The report does not check for extra charges, total spending above the
+    account bound or mismatched evaluation runtime digests. `register`
+    enforces the charge bound on its write path. An assigned input also
+    needs its enrollment's arm and propensity, so `inputsComplete` is
+    needed alongside `admissionsScored`.
+    See [Runtime/Invariant.lean](../lean/Savi/Runtime/Invariant.lean)
     and [Store/Check.lean](../lean/Savi/Store/Check.lean).
 
 ## PostgreSQL persistence
 
-17. **SQL checks have two evaluation paths.** Fifteen queries return
+17. **SQL checks have two evaluation paths.** Sixteen queries return
     violating rows, with an empty result meaning success.
     `check_specification_digests_recorded.sql` and
     `check_evaluations_sound.sql` return data for Lean to check the
@@ -227,9 +256,11 @@ linked declarations give the precise statements. See the
     SQL intermediate products can exceed the numeric range even when their
     operands fit. On numeric overflow, `checkSql` rolls back to its savepoint
     and evaluates the exact Lean report in the same read-only snapshot.
-    Live tests exercise agreement between these paths. The loader validates stored specifications, which
-    supplies positive alpha and, for non-direct designs, a positive score
-    bound. See [Store/Check.lean](../lean/Savi/Store/Check.lean)
+    Both `check` and the overflow fallback load the charges of the study’s
+    account. Live tests exercise agreement between the reports. The loader
+    validates stored specifications, which supplies positive alpha and, for
+    non-direct designs, a positive score bound.
+    See [Store/Check.lean](../lean/Savi/Store/Check.lean)
     and [Store/Test/LiveRunner.lean](../lean/Savi/Store/Test/LiveRunner.lean).
 
 18. **Persistence reuses the pure transitions.** The PostgreSQL runtime
@@ -240,15 +271,20 @@ linked declarations give the precise statements. See the
     If another transaction registers the same ID after the lookup,
     [the insert](../sql/queries/insert_study.sql) reports zero inserted
     rows and the writer returns `.refused .duplicateStudy` before charging.
-    The transition theorems apply to those Lean values under their stated
-    hypotheses. They do not prove that arbitrary database contents satisfy
-    `Store.Invariant` or formally verify the database transaction.
+    The row round trips relate Lean parameters to decoded columns.
+    PostgreSQL trace guarantees assume `Postgres.Faithful`, including
+    `Storage.Transactional.keyFixed` for registered IDs, snapshot results
+    and global freshness of rebuilt evaluation IDs.
+    A study load may reorder scores and exclusions. The database
+    transactions themselves are outside the proof.
     The loader rejects malformed representations
     and invalid specifications but does not check the full invariant.
     Before digest verification, the decoder requires exactly one of
     `constantGrid` and `predictable` in the `stakes` object.
     See [Store/Load.lean](../lean/Savi/Store/Load.lean),
-    [Store/Write.lean](../lean/Savi/Store/Write.lean) and
+    [Store/Write.lean](../lean/Savi/Store/Write.lean),
+    [Store/RoundTrip.lean](../lean/Savi/Store/RoundTrip.lean),
+    [Store/Storage.lean](../lean/Savi/Store/Storage.lean) and
     [Store/Postgres.lean](../lean/Savi/Store/Postgres.lean).
 
 19. **Update triggers do not prevent deletion.** `<table>_append_only`

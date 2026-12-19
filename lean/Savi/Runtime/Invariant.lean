@@ -7,8 +7,8 @@ import Savi.Runtime.Checks
 The properties the operations maintain, as one proposition over the store;
 the store before any operation has them (`Store.Invariant.initial`) and every
 operation preserves them (`Store.Invariant.step`, in `Savi.Runtime.Preservation`).
-From it follow the theorems about the relations and every run-checkable
-predicate on a store the operations built.
+It implies the checks below. The separate `Store.ChargesComplete` property
+in `Savi.Runtime.Preservation` accounts for the `chargesComplete` check.
 -/
 
 namespace Savi
