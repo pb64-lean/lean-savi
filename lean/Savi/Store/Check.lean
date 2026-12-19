@@ -15,7 +15,8 @@ verdicts); the two that need the digest of the canonical encoding or the
 exact fold, `check_specification_digests_recorded.sql` and
 `check_evaluations_sound.sql`, return the rows the predicate reads for it to
 be evaluated here. A numeric overflow in the SQL arithmetic uses the exact
-Lean report from the same snapshot.
+Lean report from the same snapshot. The separate protocol order check uses
+the canonical study identity and leaves the runtime report unchanged.
 -/
 
 namespace Savi.Store
@@ -112,6 +113,20 @@ def check (conn : Conn) (id : StudyId) : DbM Report :=
     let st ← load conn id
     let some s := st.studies.head? | throw (.refused .unknownStudy)
     loadedReport conn st s
+
+/-- Check the stronger protocol order separately from the runtime report. -/
+def checkAdmissionsOrdered (conn : Conn) (id : StudyId) : DbM Bool :=
+  transaction conn true fun session => do
+    let st ← load session id
+    let some s := st.studies.head? | throw (.refused .unknownStudy)
+    pure (admissionsOrdered st s.id)
+
+/-- Check protocol order by looking for violating positions in a read-only snapshot. -/
+def checkAdmissionsOrderedSql (conn : Conn) (id : StudyId) : DbM Bool :=
+  transaction conn true fun session => do
+    let study ← DbM.query (SelectStudy.run session { id := id.value })
+    if study.isNone then throw (.refused .unknownStudy)
+    pure (← DbM.query (CheckAdmissionsOrdered.run session { studyId := id.value })).isEmpty
 
 /-- The elements of an array column; `corrupt` on a null element, `[]` for a
 null array. -/

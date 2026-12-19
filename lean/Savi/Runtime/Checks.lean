@@ -36,6 +36,15 @@ def admissionsDense (st : Store) (id : StudyId) : Bool :=
   Decidable.decide ((acceptedPrefix (st.admissions id)).map Admission.position =
     List.range (st.admissions id).length)
 
+/-- The protocol requires dense positions in row order and exactly the corresponding
+prefix of selected, unexcluded units. Evaluated by `sql/queries/check_admissions_ordered.sql`
+on rows loaded in position and ordinal order. -/
+def admissionsOrdered (st : Store) (id : StudyId) : Bool :=
+  let rows := st.admissions id
+  let eligible := (st.enrollments id).filter fun e => e.selected && (st.excluded id e.unit).isNone
+  decide (acceptedPrefix rows = rows) && admissionsDense st id &&
+    decide ((acceptedPrefix rows).map Admission.unit = (eligible.map Enrollment.unit).take rows.length)
+
 /-- Every enrollment of a study records an arm and a propensity together or
 neither, and the arm is the one the propensity decides with the ticket.
 Evaluated by `sql/queries/check_arms_from_tickets.sql`. -/

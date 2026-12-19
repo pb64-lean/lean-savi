@@ -245,10 +245,87 @@ linked declarations give the precise statements. See the
     See [Runtime/Invariant.lean](../lean/Savi/Runtime/Invariant.lean)
     and [Store/Check.lean](../lean/Savi/Store/Check.lean).
 
+## Certified protocol
+
+**The authority and source are trusted.** The host fixes valuation and stake rules
+for the entire history. Each registration must resolve its rules and name the
+active valuation digest. For both inspection and submission, receipt validity
+requires the deciding components to agree with replay under those rules. The host must keep the journal,
+backend, generator state and trusted moves outside the actor interface.
+Source identity, accurate data and the scientific meaning of an outcome remain
+modeling assumptions.
+
+**Release closes intake across studies.** The source offers each unit once.
+During intake several studies can enroll it and no arm can be finalized.
+`TrustedMove.release` permanently closes enrollment for that unit in every
+study sharing the journal. Repeating it has no effect. Eligible prior
+enrollments can then receive outcomes at any time. If the first delivery
+closed intake, early losses could leave only winners eligible for a later study.
+The host must release before exposure, independently of the unit’s outcome
+and its arrival time, and keep one continuing journal with stable unit IDs.
+The protocol enforces move order. It cannot verify real-world exposure timing
+or prevent a host from rolling back the journal.
+
+Each study starts at the next unused offer index at registration. Requests
+must match the exact offered data and advance strictly in source order,
+including after an exclusion, a failed selection or a pause. Pausing leaves
+settlement enabled. The append-only commitment log fixes the registration
+cursor and each allocation’s offer index, input count and delivery count.
+The study index is checked against this log. These observations are outside
+the persisted runtime rows.
+
+**Order is determined at enrollment.** Certified registration requires a budget
+and permits only enrollment exclusions. Each selected, unexcluded unit commits
+at enrollment. Its allocation record uses the length of the admitted input
+prefix at that instant. A missing outcome can block the entire suffix
+indefinitely. An assigned delivery must name the recorded arm. Runtime stores
+that score in its single unlabelled slot. Paired delivery uses two independent
+keys and clips each arm separately. A repeated key leaves the first outcome
+unchanged, even on a conflicting resend. The order theorem assumes consistent
+deliveries from one realization. It compares histories with the same initial
+roster and evaluation history, arbitrary settlements between deliveries and
+one final settlement. Decision equality uses the same recorded verdict list,
+including its order. The backend may reorder submitted verdicts, which can
+affect the order of failing names in a veto. Interleaving new allocations
+or verdict submissions can change future assignments or the terminal decision.
+
+**The guarantee is deterministic.** In the [protocol test](../lean/Savi/Protocol/Test/ProtocolTest.lean)
+the first five positive deliveries of the unrestricted counterexample can
+cause early rejection only on the 32 sign vectors beginning with five wins.
+In a separate branch, after all ten deliveries, admissions and evaluation
+results match natural delivery for all 1024 vectors.
+
+In the two-study test both studies register before the first offer at
+`α = 1/20`. Evaluating the first study after each delivery reveals the sign
+through its prefix digest. Release blocks all 5,120 requests for revealed
+winners. In a second schedule, losses arrive first and the actor requests
+every unit before wins arrive. Closing intake on delivery would yield 638
+rejections in 1,024 histories. Release blocks all 10,240 requests. Both
+schedules give zero second-study enrollments and rejections. With all ten
+units enrolled in both studies before release and the same early losses,
+evaluating the second study at five and ten admissions gives 32 rejections.
+
+These counts concern specific evaluation schedules. Uniformity and independence
+of tickets, predictability, measurability and the null for the committed process still
+require a probabilistic model. The deterministic prefix results supply
+the finite observations needed to relate that model to the runtime trace.
+
+**Only successful operations advance a certified history.** `CertifiedState.initial`
+validates budgets. `CertifiedState.run` accepts only a state certified for the
+same authority. A refusal returns no new protocol state and retains consumed
+entropy. The general `Storage.Sound` contract permits a failed call to change
+storage by one operation. A persistent implementation must synchronize journal
+changes with backend writes and reconcile failures before continuing. Protocol adds
+no database schema or persistence adapter. `issueReceipt` extracts a reference
+from stored rows. The validity proof requires the protocol invariant under the
+active authority. Digests are neither signatures nor evidence of source authenticity. The [facade test](../lean/Test/FacadeAxiomsTest.lean)
+checks that the protocol’s existential rejection witness inhabits the
+measure-theoretic trace event directly.
+
 ## PostgreSQL persistence
 
-17. **SQL checks have two evaluation paths.** Sixteen queries return
-    violating rows, with an empty result meaning success.
+17. **SQL checks have two evaluation paths.** In the eighteen-field report,
+    sixteen queries return violating rows, with an empty result meaning success.
     `check_specification_digests_recorded.sql` and
     `check_evaluations_sound.sql` return data for Lean to check the
     canonical encoding, SHA-256 and exact wealth fold. `check` evaluates
@@ -260,6 +337,12 @@ linked declarations give the precise statements. See the
     account. Live tests exercise agreement between the reports. The loader
     validates stored specifications, which supplies positive alpha and, for
     non-direct designs, a positive score bound.
+    Separately, `checkAdmissionsOrdered` and `checkAdmissionsOrderedSql`
+    check the protocol’s stronger order obligation. The [order query](../sql/queries/check_admissions_ordered.sql)
+    numbers selected, non-excluded enrollments by ordinal and returns
+    admissions with a missing or mismatched unit or a gap in positions.
+    The loader returns rows in position order. The Lean check also rejects
+    unsorted in-memory rows. This check alone cannot establish source history.
     See [Store/Check.lean](../lean/Savi/Store/Check.lean)
     and [Store/Test/LiveRunner.lean](../lean/Savi/Store/Test/LiveRunner.lean).
 

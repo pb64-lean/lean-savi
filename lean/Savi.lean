@@ -1,6 +1,7 @@
 import Savi.Core
 import Savi.Spec
 import Savi.Runtime
+import Savi.Protocol
 import Savi.Store
 import Savi.Theory
 import Savi.Soundness

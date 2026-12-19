@@ -187,6 +187,15 @@ def reports (ctx : Ctx) (name : String) (st : Store) (id : StudyId) : Async Unit
         (some s.specification)
     | .error e => fail ctx s!"{name}: load failed with {repr e}"
 
+/-- Check the protocol order on the loaded study and through the violation query. -/
+def checkOrder (ctx : Ctx) (name : String) (id : StudyId) (expected : Bool) : Async Unit := do
+  match ← (checkAdmissionsOrdered ctx.conn id).run, ← (checkAdmissionsOrderedSql ctx.conn id).run with
+  | .ok lean, .ok sql =>
+    assertEq ctx s!"{name}: loaded order" lean expected
+    assertEq ctx s!"{name}: SQL order" sql lean
+  | .error e, _ => fail ctx s!"{name}: checkAdmissionsOrdered failed with {repr e}"
+  | _, .error e => fail ctx s!"{name}: checkAdmissionsOrderedSql failed with {repr e}"
+
 /-- Asserts that the shipped queries agree with the predicates on a study
 and that the named predicate has the expected value. -/
 def agree (ctx : Ctx) (name : String) (id : StudyId) (field : Report → Bool) (expected : Bool) :
@@ -197,6 +206,28 @@ def agree (ctx : Ctx) (name : String) (id : StudyId) (field : Report → Bool) (
     assertEq ctx s!"corrupt: {name}: predicate" (field lean) expected
   | .error e, _ => fail ctx s!"corrupt: {name}: check failed with {repr e}"
   | _, .error e => fail ctx s!"corrupt: {name}: checkSql failed with {repr e}"
+
+/-- Runtime permits skipping an eligible enrollment. The protocol order check rejects
+this gap, while accepting a roster that omits only excluded or unselected units. -/
+def orderSection (ctx : Ctx) : Async Unit := do
+  for skip in [false, true] do
+    let name := if skip then "skipped enrollment" else "ordered admissions"
+    let some id ← pgOnly ctx name (do
+      let id ← Runtime.register Scripts.ratioSpec
+      pgScript ctx [0, 0, 0, 2 ^ 52, 0]
+      let _ ← Runtime.enroll id (Scripts.unit "0") Scripts.plain
+      let _ ← Runtime.enroll id (Scripts.unit "1") Scripts.plain
+      let _ ← Runtime.enroll id (Scripts.unit "late") Scripts.late
+      let _ ← Runtime.enroll id (Scripts.unit "unselected") Scripts.plain
+      unless skip do
+        Runtime.score id (Scripts.unit "0") none 1
+        let _ ← Runtime.admit id (Scripts.unit "0")
+      Runtime.score id (Scripts.unit "1") none 1
+      let _ ← Runtime.admit id (Scripts.unit "1")
+      let _ ← Scripts.admitScored id "2" 1
+      pure id) | continue
+    agree ctx name id Report.all true
+    checkOrder ctx name id (!skip)
 
 /-- Asserts that the shipped queries agree with the predicates on a study
 and that the named predicate fails. -/
@@ -748,6 +779,9 @@ def uppercaseSection (ctx : Ctx) : Async Unit := do
   assertEq ctx "uppercase: canonical row" view.study.id id
   assertEq ctx "uppercase: the write persisted" (view.enrollments.map (·.unit)) [Scripts.unit "upper"]
   agree ctx "uppercase audit" upper Report.all true
+  let some _ ← pgOnly ctx "uppercase: skip first unit" (Scripts.admitScored upper "second" 1)
+    | pure ()
+  checkOrder ctx "uppercase: skipped enrollment" upper false
 
 /-- Stores corrupted by rows the runtime never writes: the shipped queries
 agree with the predicates and the corrupted predicate fails; and stores
@@ -764,6 +798,7 @@ def corruptionSection (ctx : Ctx) (scored : Scored) : Async Unit := do
     exec ctx "corrupt: admissionsDense"
       s!"insert into savi.admissions (study_id, position, unit_id) values ('{id.value}', 5, 'u1')"
     corrupted ctx "admissionsDense" id (·.admissionsDense)
+    checkOrder ctx "missing position zero" id false
   if let some id ← fresh ctx "admittedNotExcluded" Scripts.scoredSpec then
     let some _ ← pgOnly ctx "corrupt: admittedNotExcluded: unit"
         (Scripts.admitScored id "u1" 1) | pure ()
@@ -1123,6 +1158,7 @@ def run (options : Options) : Async UInt32 := do
   uppercaseSection ctx
   decisionAuditSection ctx
   fixedGridAuditSection ctx
+  orderSection ctx
   specificationScaleSection ctx
   vetoNamesAuditSection ctx
   let scored ← scoredSection ctx

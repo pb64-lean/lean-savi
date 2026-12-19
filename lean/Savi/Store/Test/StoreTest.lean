@@ -241,6 +241,26 @@ def appendedTests : Check Unit := do
     checkEq "appended: terminal mark" (appended st terminal).terminal [(id, ⟨"e"⟩)]
     checkEq "appended: terminal mark once" (appended terminal terminal).terminal []
 
+/-- Admission order is a separate obligation even with dense admission positions. -/
+def orderTests : Check Unit := do
+  let id : StudyId := ⟨"study"⟩
+  let u := Scripts.unit "0"
+  let v := Scripts.unit "1"
+  let first : Enrollment := ⟨0, u, ⟨0, by decide⟩, true, none, none⟩
+  let second := { first with ordinal := 1, unit := v }
+  let st := { Store.initial [] with enrollmentRows := [(id, first), (id, second)] }
+  let rows := fun (xs : List Admission) => { st with admissionRows := xs.map (id, ·) }
+  check "order: empty" (admissionsOrdered st id)
+  check "order: prefix" (admissionsOrdered (rows [⟨0, u⟩]) id)
+  check "order: complete" (admissionsOrdered (rows [⟨0, u⟩, ⟨1, v⟩]) id)
+  check "order: reversed rows" !(admissionsOrdered (rows [⟨1, v⟩, ⟨0, u⟩]) id)
+  check "order: position gap" !(admissionsOrdered (rows [⟨1, u⟩]) id)
+  let skipped := rows [⟨0, v⟩]
+  check "order: skipped" !(admissionsOrdered skipped id)
+  check "order: excluded" (admissionsOrdered { skipped with exclusionRows := [(id, ⟨u, "late"⟩)] } id)
+  check "order: unselected" (admissionsOrdered
+    { skipped with enrollmentRows := [(id, { first with selected := false }), (id, second)] } id)
+
 /-- The report of a store. -/
 def reportTests : Check Unit := do
   let id : StudyId := ⟨"study"⟩
@@ -557,6 +577,7 @@ def tests : Check Unit := do
   enumTests
   appendedTests
   reportTests
+  orderTests
   modelTests
 
 def main : IO UInt32 := do

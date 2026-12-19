@@ -479,6 +479,17 @@
       }
     ]
   },
+  "check_admissions_ordered.sql": {
+    "leanName": "CheckAdmissionsOrdered",
+    "cardinality": "many",
+    "parameters": [
+      {
+        "position": 1,
+        "name": "studyId",
+        "nullable": false
+      }
+    ]
+  },
   "check_admissions_scored.sql": {
     "leanName": "CheckAdmissionsScored",
     "cardinality": "many",

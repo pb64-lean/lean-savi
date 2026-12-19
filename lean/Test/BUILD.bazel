@@ -65,6 +65,7 @@ lean_library(
     visibility = [
         "//:__pkg__",
         "//lean/Test/Experiments:__pkg__",
+        "//lean/Savi/Protocol:__pkg__",
         "//lean/Savi/Runtime:__pkg__",
         "//lean/Savi/Store:__pkg__",
     ],

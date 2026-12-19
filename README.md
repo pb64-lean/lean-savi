@@ -57,6 +57,32 @@ example goes on to enroll, score and admit two units, then checks their exact
 evidence and decisions. [Layer consumer](integration/downstream/LayerApiTest.lean) ·
 [Full study](integration/downstream/PublicApiTest.lean)
 
+### Run a certified study
+
+Import `Savi.Protocol` to separate actor requests from trusted source moves.
+With `Savi.Protocol` open, fix an `Authority` and call
+`CertifiedState.initial authority Seed budgets`. It returns `some state`
+for distinct accounts with nonnegative bounds. Run each move with
+`(state.run move).run seed`. Keep the returned seed even on refusal and
+advance the certified state only on success. Each state carries the invariant
+for that authority.
+
+The actor registers a funded study, requests enrollment, submits verdicts
+and inspects results. Each study can use only offers from its registration
+cursor onward, in strictly increasing source order. During intake, several
+studies can enroll the same offered unit. **Before exposure, the trusted
+source closes intake for that unit across all studies with `TrustedMove.release`.**
+Only then can `finalizeOutcome` deliver outcomes to eligible enrollments.
+Late or missing outcomes never reopen intake. The trusted source settles
+the longest complete prefix in enrollment order.
+A rejection receipt identifies the deciding evaluation, specification and
+input prefix digests, and charged account. The evaluation’s components replay
+under the authority’s resolved stake rules.
+
+Run `bazel test //lean/Savi/Protocol:protocol_test` for [executable examples](lean/Savi/Protocol/Test/ProtocolTest.lean)
+of all four designs. The [protocol assumptions](docs/deviations.md#certified-protocol)
+explain the source boundary and the limits of the deterministic guarantees.
+
 ### Use from another Bazel module
 
 Start with the downstream fixture's `MODULE.bazel` and adjust the checkout path.
@@ -101,7 +127,7 @@ test --test_output=errors
 
 Generate the consumer lockfile once with `bazel mod graph --lockfile_mode=update`.
 In a Lean target's `deps`, choose `@lean-savi//:core`, `@lean-savi//:spec`,
-`@lean-savi//:theory` or `@lean-savi//:runtime` for the corresponding layer.
+`@lean-savi//:theory`, `@lean-savi//:runtime` or `@lean-savi//:protocol` for the corresponding layer.
 `@lean-savi//:store` and the full facade `@lean-savi//:savi` also use Nix to
 provision PostgreSQL during schema and query generation.
 
@@ -112,12 +138,12 @@ Bazel uses the pinned Nix toolchain for Lean 4.35.0 and the Mathlib v4.35.0
 cache. The experiments server requires the `lean4_upstream_std_http` patches
 from [rules_lean at `1113dfd`](https://github.com/pb64-lean/rules_lean/tree/1113dfd84f3931edfe359710dc3bd3f4749d6307/nix/patches).
 They propagate HTTP framing errors to request body readers. Both Bazel roots
-select that toolchain. To check Core, Spec, Theory and Runtime, run
+select that toolchain. To check Core, Spec, Theory, Runtime and Protocol, run
 
 ```sh
-bazel build //:core //:spec //:theory //:runtime
+bazel build //:core //:spec //:theory //:runtime //:protocol
 bazel test //lean/Savi/Core/... //lean/Savi/Spec/... //lean/Savi/Theory/... \
-  //lean/Savi/Runtime/... //lean/Test:core_test //lean/Test:spec_test \
+  //lean/Savi/Runtime/... //lean/Savi/Protocol/... //lean/Test:core_test //lean/Test:spec_test \
   //lean/Test:core_axioms_test //lean/Test:spec_axioms_test //lean/Test:theory_axioms_test
 ```
 
@@ -154,10 +180,11 @@ in the committed manifest. [Verification script](tools/check.sh) ·
 | `lean/Savi/Spec/` | `Savi.Spec` | Study validity, host valuation, selection, ticket-based assignment and allocation |
 | `lean/Savi/Theory/` | `Savi.Theory` | Mathlib probability model, anytime bounds, drift and error budgets |
 | `lean/Savi/Runtime/` | `Savi.Runtime` | Store relations, operations, cache, digests, invariants and in-memory execution |
+| `lean/Savi/Protocol/` | `Savi.Protocol` | Prospective enrollment, authoritative scoring, ordered settlement and funded receipts |
 | `lean/Savi/Store/` | `Savi.Store` | PostgreSQL runtime, codecs and persisted checks |
 | `lean/Savi/Soundness.lean` | `Savi.Soundness` | Rejections and error bounds on runtime traces |
 | `lean/Savi/StoreSoundness.lean` | `Savi.StoreSoundness` | PostgreSQL trace guarantees under `Postgres.Faithful` |
-| `lean/Savi.lean` | `Savi` | Public facade importing all five layers |
+| `lean/Savi.lean` | `Savi` | Public facade importing all six layers |
 | `sql/migrations/`, `sql/queries/` | — | Ordered schema migrations and checked queries |
 | `apps/experiments/` | — | Example HTTP application for two-arm experiments |
 | `lean/Test/` | — | Cross-package unit and axiom checks and shared fixtures |
@@ -165,9 +192,9 @@ in the committed manifest. [Verification script](tools/check.sh) ·
 | `integration/downstream/` | — | Standalone Bazel consumer of the public layers and facade |
 
 Core uses only the Lean toolchain. Spec depends on Core. Theory and Runtime
-each depend on Spec. Store extends Runtime. For editing across the full tree,
-`bazel run //:lean_lsp` starts the Lean language server with this dependency
-graph, including the generated database modules.
+each depend on Spec. Protocol and Store independently extend Runtime. For
+editing across the full tree, `bazel run //:lean_lsp` starts the Lean language
+server with this dependency graph, including the generated database modules.
 
 The experiments application exposes registration, assignment, finalized outcomes
 and results over HTTP. It listens on loopback and relies on a TLS reverse proxy
@@ -211,6 +238,14 @@ even when the verdict event is nonmeasurable. [Assurance contract](lean/BUILD.ba
 | `Store.Invariant.evaluationsVerdicts`, `Store.Invariant.evaluationsDecided`, `rejectNull_has_deciding_evaluation` | Every evaluation records the complete verdict set. The decision function governs evaluations through the terminal prefix. Each stored rejection has a deciding evaluation with matching verdicts in that study. |
 | `enrollmentsDense_preserved`, `admissionsScored_preserved`, `valuationFixed_preserved` | Successful store transitions preserve dense enrollments, scored admissions (for the study found by its ID) and the recorded valuation digest. |
 | `registered_charged`, `chargesComplete_eq_true_iff` | Every reachable study naming an account has a charge for its registered alpha. Checking every study for this match is equivalent to `Store.ChargesComplete`. |
+| `Protocol.ProtocolStep.request`, `Protocol.ProtocolSteps.no_enrollment_after_release`, `Protocol.ProtocolSteps.no_reuse` | Requests advance in source order within a study. Release permanently closes enrollment across the journal, even before any disclosure. |
+| `Protocol.release_effect`, `Protocol.finalize_effect`, `Protocol.Facts.deliveryReleased` | Release leaves the backend unchanged. Every finalization requires prior release of the unit. |
+| `Protocol.ProtocolStep.sound`, `Protocol.ProtocolSteps.sound`, `Protocol.run_step` | Successful moves preserve the invariant and prior commitments on any sound backend. The certified runner realizes those moves. |
+| `Protocol.Indexed.unique`, `Protocol.Extends.allocation` | The commitment log fixes registration cursors and allocation records. Later moves preserve each offer index and input count. |
+| `Protocol.admissionsOrdered_eq_true_iff` | The executable check decides whether admissions have dense positions in row order and follow the committed roster. |
+| `Protocol.Ordered.exactPrefix`, `Protocol.Ordered.tickets`, `Protocol.Facts.inputs_prefix` | Admitted units, tickets and inputs follow the committed roster exactly for any source realization consistent with the finalized outcomes. |
+| `Protocol.readyPrefix_longestPrefix`, `Protocol.delivery_order_independent` | Settlement stops at the first missing input. On a fixed roster, consistent delivery order, batching and duplicates leave final admissions, inputs, component wealths, evidence and fixed-verdict decisions unchanged. |
+| `Protocol.ProtocolStep.receipt_sound`, `Protocol.ProtocolStep.receipt_traceRejections` | A returned receipt binds the valuation digest, resolved stake rules, deciding rejection, committed prefix and bounded charge. It witnesses a trace rejection at the requested ID. |
 | `InMemory.sound`, `Store.Postgres.sound` | The in-memory runtime satisfies the storage contract over a lawful monad with a ticket source. PostgreSQL satisfies it under `Store.Postgres.Faithful`. |
 | `Storage.Sound.evaluate_rejectNull`, `Storage.Sound.resume_rejectNull`, `Storage.Sound.read_rejectNull` | A rejection returned by evaluation between trace states, resumption at a trace state or a read there, including through the terminal pointer, belongs to the stored study’s trace rejection event. |
 | `Storage.Sound.evaluate_rejectNull_of_registered`, `Storage.Sound.resume_rejectNull_of_registered`, `Storage.Sound.read_rejectNull_of_registered` | If the supplied ID is registered when the call starts, the rejection belongs to that ID’s own trace event. The same holds for PostgreSQL under `Store.Postgres.Faithful`. |
@@ -252,6 +287,10 @@ inside its `withSession` or `transaction` callback. Runtime operations,
 | Evaluations and components | Globally unique evaluation IDs, prefix length and digest, evidence mean, constant-grid wealth, dense component indices | The primary key protects writes. Rebuilds check `select_evaluation_id.sql` across all studies. `check_evaluations_sound.sql` supplies the rows for exact Lean replay. Component keys, the index check and loader enforce the component representation. |
 | Evaluations and verdicts | Complete verdicts, recomputed decisions through the terminal prefix, absorbing terminal decision | `check_evaluations_decided.sql` and `check_evaluations_absorbing.sql`. |
 | Error budgets and charges | One charge per budgeted study, account identities and bounds, total charges within the account limit | Registration locks the account and enforces its bound. Unique and foreign keys constrain charges. `check_budgets_distinct.sql` and `check_budgets_nonneg.sql` check accounts. `check_charges_complete.sql` checks the study’s account and exact alpha. |
+
+For the stronger protocol order check, use `Store.checkAdmissionsOrdered` on
+loaded rows or `Store.checkAdmissionsOrderedSql` with the [violation query](sql/queries/check_admissions_ordered.sql).
+Both are separate from the eighteen checks in the unrestricted runtime report.
 
 All six stored rational pairs require integer numerators and positive integer
 denominators. The writer checks PostgreSQL’s numeric range before binding

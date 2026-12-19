@@ -2,12 +2,13 @@ import Savi
 import Test.AxiomCheck
 
 /-!
-The inventory covers every public theorem in the facade and its five layers
+The inventory covers every public theorem in the facade and its six layers
 exactly once. Each theorem's axioms must belong to the set consisting of
 `propext`, `Classical.choice` and `Quot.sound`.
 -/
 
-axiom_check "Savi", "Savi.Core", "Savi.Spec", "Savi.Theory", "Savi.Runtime", "Savi.Store"
+axiom_check "Savi", "Savi.Core", "Savi.Spec", "Savi.Theory", "Savi.Runtime",
+  "Savi.Protocol", "Savi.Store"
   theorems [
   Savi.Digest.size,
   Savi.Ticket.lt,
@@ -616,8 +617,91 @@ axiom_check "Savi", "Savi.Core", "Savi.Spec", "Savi.Theory", "Savi.Runtime", "Sa
   Savi.registered_charged,
   Savi.SoundTrace.evaluate_rejectNull,
   Savi.SoundTrace.resume_rejectNull,
-  Savi.SoundTrace.read_rejectNull
+  Savi.SoundTrace.read_rejectNull,
+  Savi.Protocol.Authority.noBaselineExclusions,
+  Savi.Protocol.CertifiedState.facts,
+  Savi.Protocol.DeliveryRun.brecOn,
+  Savi.Protocol.Drain.brecOn,
+  Savi.Protocol.Drain.settles,
+  Savi.Protocol.Extends.allocation,
+  Savi.Protocol.Extends.commitments,
+  Savi.Protocol.Extends.deliveries,
+  Savi.Protocol.Extends.metadata,
+  Savi.Protocol.Extends.offers,
+  Savi.Protocol.Extends.outcome,
+  Savi.Protocol.Extends.refl,
+  Savi.Protocol.Extends.released,
+  Savi.Protocol.Extends.trans,
+  Savi.Protocol.Facts.assigned,
+  Savi.Protocol.Facts.certified,
+  Savi.Protocol.Facts.charges,
+  Savi.Protocol.Facts.deliveryReleased,
+  Savi.Protocol.Facts.enroll,
+  Savi.Protocol.Facts.evaluate,
+  Savi.Protocol.Facts.funded,
+  Savi.Protocol.Facts.hostSound,
+  Savi.Protocol.Facts.increasing,
+  Savi.Protocol.Facts.indexed,
+  Savi.Protocol.Facts.initial,
+  Savi.Protocol.Facts.inputs_prefix,
+  Savi.Protocol.Facts.invariant,
+  Savi.Protocol.Facts.linked,
+  Savi.Protocol.Facts.offer,
+  Savi.Protocol.Facts.ordered,
+  Savi.Protocol.Facts.pause,
+  Savi.Protocol.Facts.prospective,
+  Savi.Protocol.Facts.provenance,
+  Savi.Protocol.Facts.receipt,
+  Savi.Protocol.Facts.register,
+  Savi.Protocol.Facts.registered,
+  Savi.Protocol.Facts.rejection_issued,
+  Savi.Protocol.Facts.release,
+  Savi.Protocol.Facts.rulesResolved,
+  Savi.Protocol.Facts.score,
+  Savi.Protocol.Facts.unseen,
+  Savi.Protocol.Facts.valuationBound,
+  Savi.Protocol.Indexed.unique,
+  Savi.Protocol.Journal.delivered_record,
+  Savi.Protocol.Ordered.complete,
+  Savi.Protocol.Ordered.enrollments,
+  Savi.Protocol.Ordered.exactPrefix,
+  Savi.Protocol.Ordered.split,
+  Savi.Protocol.Ordered.ticket_at,
+  Savi.Protocol.Ordered.tickets,
+  Savi.Protocol.Ordered.units,
+  Savi.Protocol.Prospective.extend,
+  Savi.Protocol.ProtocolStep.cursor_mono,
+  Savi.Protocol.ProtocolStep.receipt_sound,
+  Savi.Protocol.ProtocolStep.receipt_traceRejections,
+  Savi.Protocol.ProtocolStep.request,
+  Savi.Protocol.ProtocolStep.sound,
+  Savi.Protocol.ProtocolSteps.brecOn,
+  Savi.Protocol.ProtocolSteps.no_enrollment_after_release,
+  Savi.Protocol.ProtocolSteps.no_reuse,
+  Savi.Protocol.ProtocolSteps.sound,
+  Savi.Protocol.Provenance.brecOn,
+  Savi.Protocol.admissionsOrdered_eq_true_iff,
+  Savi.Protocol.delivery_order_independent,
+  Savi.Protocol.evaluate_decisionAt,
+  Savi.Protocol.finalize_effect,
+  Savi.Protocol.inputs_eq_available,
+  Savi.Protocol.readyPrefix_longestPrefix,
+  Savi.Protocol.readyPrefix_ordered,
+  Savi.Protocol.release_effect,
+  Savi.Protocol.run_step,
+  Savi.Protocol.settle_effect
 ]
+
+-- The protocol has no probability dependencies. Check its witness directly against
+-- the facade's trace event so the two statements cannot drift apart.
+open Savi Savi.Protocol in
+example {O : Type} {A : Authority O} {m : Type → Type} {ε : Type} [Monad m] [Runtime m]
+    {B : Storage m ε} {p q : ProtocolState O B} {move : Move O} {id : StudyId}
+    {status : Status} {ev : Option Evaluation} {c : Receipt} {Ω : Type*}
+    {tr : ℕ → Ω → Store} {t : ℕ} {ω : Ω} (sound : B.Sound A.host) (h : p.Invariant A)
+    (run : ProtocolStep A p move (.status id status ev (some c)) q) (atTime : tr t ω = q.store) :
+    ω ∈ traceRejections tr id :=
+  run.receipt_traceRejections sound h atTime
 
 def main : IO UInt32 := do
   IO.println "PASS: axiom check of the Savi facade"

@@ -1,8 +1,8 @@
 # Theorem inventory
 
-The library exports 608 public theorems, including the proof fields of
+The library exports 680 public theorems, including the proof fields of
 structures. Each appears in the exact-mode assurance check of its package
-and the facade axiom check. The five layers also have separate axiom checks.
+and the facade axiom check. The six layers also have separate axiom checks.
 The experiments application checks ten additional theorems. A proof may use `propext`,
 `Classical.choice` and `Quot.sound`. See the [principal theorems](../README.md#principal-theorems)
 for a shorter guide and [qualifications and modeling assumptions](deviations.md)
@@ -178,6 +178,83 @@ for the limits of these statements.
 | `Savi.InMemory.returns_id`, `Savi.InMemory.runs_id`, `Savi.InMemory.run_transition` | Over `Id`, result predicates and runs reduce to the in-memory result, retaining the store on failure. Over a lawful monad a lifted transition returns its pure result. |
 | `Savi.InMemory.register_step`, `Savi.InMemory.enroll_step`, `Savi.InMemory.score_step`, `Savi.InMemory.admit_step`, `Savi.InMemory.evaluate_step` | Each successful in-memory write is a step. |
 | `Savi.InMemory.resume_unchanged`, `Savi.InMemory.read_unchanged`, `Savi.InMemory.sound` | Successful reads and resumptions leave the store unchanged. The in-memory runtime over a lawful monad with a ticket source satisfies `Storage.Sound`. |
+
+## `Savi.Protocol`
+
+| Theorem | Statement |
+| --- | --- |
+| `Savi.Protocol.Authority.noBaselineExclusions` | The authority’s valuation never excludes a unit using its baseline score. |
+| `Savi.Protocol.Facts.initial` | The initial store with distinct, nonnegative budgets and an empty journal satisfies the protocol invariant. |
+| `Savi.Protocol.Facts.invariant` | The backend projection has the runtime invariant. |
+| `Savi.Protocol.Facts.hostSound` | Evaluation components agree with replay under the fixed host’s resolved rules. |
+| `Savi.Protocol.Facts.rulesResolved` | The authority resolves the stake rules of every registered study. |
+| `Savi.Protocol.Facts.valuationBound` | Every registered valuation digest equals the active authority’s valuation digest. |
+| `Savi.Protocol.Facts.charges` | Each study naming an account has its corresponding charge. |
+| `Savi.Protocol.Facts.certified` | All registered specifications pass the budget and enrollment-only exclusion policy. |
+| `Savi.Protocol.Facts.funded` | Each registered specification names an account. |
+| `Savi.Protocol.Facts.provenance` | The journal and store arise together through the recorded operations. Each allocation uses the current input count before release. Each score follows release. |
+| `Savi.Protocol.Facts.indexed` | Each study’s metadata reproduces exactly its entries in the chronological commitment log. |
+| `Savi.Protocol.Indexed.unique` | For the same commitment log, any two correct indices agree on registration cursors and complete allocation records. |
+| `Savi.Protocol.Facts.registered` | The study index contains exactly the registered study IDs. |
+| `Savi.Protocol.Facts.increasing` | The allocations list every enrolled unit in enrollment order, with strictly increasing offer indices. |
+| `Savi.Protocol.Facts.ordered` | Admission rows have dense positions in row order and their units form a prefix of the committed roster. |
+| `Savi.Protocol.Facts.prospective` | Each enrollment’s allocation identifies the exact offer at or after registration. No arm of that unit had been disclosed in any study at allocation. |
+| `Savi.Protocol.Facts.deliveryReleased` | Every delivery in the journal names a released unit. |
+| `Savi.Protocol.Facts.unseen` | An unenrolled unit has no finalized outcome in that study. |
+| `Savi.Protocol.Facts.linked` | For every enrolled unit the score slots read by its design match the valued source deliveries. |
+| `Savi.Protocol.Facts.assigned` | Each enrollment of an assigned study has an arm. |
+| `Savi.Protocol.Facts.offer` | Appending an offer for a fresh unit preserves the invariant. |
+| `Savi.Protocol.Facts.release` | Closing intake preserves the invariant over the same store, extends the journal and includes the unit among its releases. |
+| `Savi.Protocol.Facts.register` | A successful policy-compliant registration extends the journal at the current source cursor and preserves the invariant and prior commitments. |
+| `Savi.Protocol.Facts.enroll` | Enrollment from a later offer during intake records the pre-enrollment input count, extends the journal and preserves the invariant and commitment prefix. |
+| `Savi.Protocol.Facts.pause` | Changing a registered study’s pause flag preserves the invariant and extends the journal without changing its records. |
+| `Savi.Protocol.Facts.score` | A successful score from a fresh, checked delivery after release preserves the invariant, roster and evaluation history. |
+| `Savi.Protocol.Facts.evaluate` | A successful evaluation preserves the invariant and existing commitments. |
+| `Savi.Protocol.Extends.offers` | The earlier offer list is a prefix of the later one. |
+| `Savi.Protocol.Extends.released` | Every previously released unit remains released. |
+| `Savi.Protocol.Extends.deliveries` | The earlier shared delivery log is a prefix of the later one. |
+| `Savi.Protocol.Extends.commitments` | The earlier registration and allocation log is a prefix of the later one. |
+| `Savi.Protocol.Extends.metadata` | Each registration retains its cursor and each study retains its allocation history as a prefix. |
+| `Savi.Protocol.Extends.allocation` | A successful allocation lookup keeps the entire record, including the source index and allocation prefix. |
+| `Savi.Protocol.Extends.outcome` | Every finalized outcome retains its value under journal extension. |
+| `Savi.Protocol.Extends.refl` | Each journal extends itself. |
+| `Savi.Protocol.Extends.trans` | Two consecutive journal extensions compose. |
+| `Savi.Protocol.Prospective.extend` | Extending the journal preserves each enrollment’s offer and disclosure witnesses. |
+| `Savi.Protocol.Journal.delivered_record` | Recording a fresh delivery changes only the lookup at that study, unit and source arm. |
+| `Savi.Protocol.admissionsOrdered_eq_true_iff` | The executable admission order check succeeds exactly when the store satisfies `Ordered` for that study. |
+| `Savi.Protocol.Ordered.exactPrefix` | Accepted units are exactly the first admission-count many committed units. |
+| `Savi.Protocol.Ordered.enrollments` | Joining admissions to enrollments yields the committed enrollment prefix of the same length. |
+| `Savi.Protocol.Ordered.units` | The admission join preserves the unit sequence of the admission rows. |
+| `Savi.Protocol.Ordered.tickets` | Admitted tickets equal the corresponding prefix of committed tickets. |
+| `Savi.Protocol.Ordered.ticket_at` | An admitted unit’s ticket occupies its admission position in the committed ticket sequence. |
+| `Savi.Protocol.Ordered.split` | The committed roster is the admitted enrollment list followed by the pending commitments. |
+| `Savi.Protocol.Ordered.complete` | Every admitted enrollment in a registered study has a complete input. |
+| `Savi.Protocol.inputs_eq_available` | The runtime input list is obtained by collecting available inputs from the admission join. |
+| `Savi.Protocol.Facts.inputs_prefix` | For any outcome realization consistent with deliveries, inputs equal the valued committed prefix of admission length. |
+| `Savi.Protocol.readyPrefix_longestPrefix` | The settlement plan is the longest pending prefix with complete inputs. |
+| `Savi.Protocol.readyPrefix_ordered` | Settlement ordinals strictly increase under the runtime invariant. |
+| `Savi.Protocol.Drain.settles` | On a sound backend a successful drain of the plan preserves the invariant and reaches the maximal complete committed prefix. |
+| `Savi.Protocol.release_effect` | Release preserves the backend and invariant, extends the journal, marks the unit released and returns acknowledgment. |
+| `Savi.Protocol.finalize_effect` | A successful finalization requires prior release, preserves the invariant and fixed roster, updates the journal by first delivery and returns acknowledgment. |
+| `Savi.Protocol.settle_effect` | A successful settlement preserves the invariant, roster, evaluation history and journal, and leaves the study settled. |
+| `Savi.Protocol.ProtocolStep.request` | A successful request uses the exact offer after registration, later than every previous enrollment and before release of the unit. It returns the backend enrollment and records the preceding input count. |
+| `Savi.Protocol.ProtocolStep.sound` | Each successful move on a sound backend preserves the invariant and existing commitments, extends the journal and binds status replies to the post-store. |
+| `Savi.Protocol.ProtocolStep.cursor_mono` | The source cursor never decreases across a successful protocol step. |
+| `Savi.Protocol.ProtocolSteps.sound` | A finite successful history preserves the invariant, extends the journal and retains the previous committed roster as a prefix. |
+| `Savi.Protocol.ProtocolSteps.no_enrollment_after_release` | A released unit stays ineligible for enrollment in every study after any successful history, even if no outcome arrives. |
+| `Savi.Protocol.ProtocolSteps.no_reuse` | After any successful history, every unit already disclosed in the starting journal is still ineligible for enrollment in every study. |
+| `Savi.Protocol.CertifiedState.facts` | A certified executable state carries the protocol invariant for its authority. |
+| `Savi.Protocol.run_step` | For every seed and pure ticket generator, a successful certified run realizes a protocol step between its underlying states. |
+| `Savi.Protocol.delivery_order_independent` | Given a fixed initial invariant roster, successful runs with the same consistent delivery set and a final settlement agree on positioned admissions, inputs, components, evidence and fixed-verdict decisions. |
+| `Savi.Protocol.evaluate_decisionAt` | Successful evaluation under the resolved rules returns the components, evidence and decision compared by the order theorem. |
+| `Savi.Protocol.Facts.receipt` | The deciding rejection binds the registered valuation digest, component replay and evidence under resolved rules, the committed prefix and a charge within the account bound. |
+| `Savi.Protocol.Facts.rejection_issued` | Every stored rejection in an invariant study yields a receipt, including repetitions of the terminal decision. |
+| `Savi.Protocol.ProtocolStep.receipt_sound` | A receipt from submission or inspection verifies under the active authority at the requested study ID, a fixed point of the backend key. |
+| `Savi.Protocol.ProtocolStep.receipt_traceRejections` | In any trace containing the post-store, a returned receipt witnesses membership in the rejection event of that ID. |
+| `Savi.Protocol.Provenance.brecOn` | Lean’s generated course-of-values eliminator for store and journal provenance. |
+| `Savi.Protocol.ProtocolSteps.brecOn` | Lean’s generated course-of-values eliminator for finite protocol histories. |
+| `Savi.Protocol.Drain.brecOn` | Lean’s generated course-of-values eliminator for backend admission sequences. |
+| `Savi.Protocol.DeliveryRun.brecOn` | Lean’s generated course-of-values eliminator for delivery histories. |
 
 ## `Savi.Store`
 

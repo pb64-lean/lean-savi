@@ -9,6 +9,7 @@ pg_query_set(
     name = "queries",
     srcs = [
         "//sql:queries/check_admissions_dense.sql",
+        "//sql:queries/check_admissions_ordered.sql",
         "//sql:queries/check_admissions_scored.sql",
         "//sql:queries/check_admitted_not_excluded.sql",
         "//sql:queries/check_arms_from_tickets.sql",
