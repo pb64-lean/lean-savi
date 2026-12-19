@@ -14,12 +14,20 @@ runtime contracts. `docs/deviations.md` records their qualifications and limits.
   types they need. It imports nothing outside the toolchain.
 - `lean/Savi/Spec` holds the study specification and the host boundary. It
   imports Core.
-- `lean/Savi/Theory` holds the measure-theoretic statements over Mathlib. It
-  imports Spec and is the only layer that imports Mathlib.
+- `lean/Savi/Theory` imports Spec and Mathlib for measure-theoretic results.
+  The soundness bridges import Mathlib through Theory. Core, Spec, Runtime,
+  Protocol and Store stay Mathlib-free.
 - `lean/Savi/Runtime` holds the store relations, the operations, the cache,
   canonical serialization and digests. It imports Spec, never Theory.
+- `lean/Savi/Protocol` certifies enrollment, settlement and rejection receipts.
+  It imports Runtime, never Theory, Mathlib or Store.
 - `lean/Savi/Store` holds the PostgreSQL store over `sql/migrations` and
   `sql/queries`. It imports Runtime.
+- `lean/Savi/Soundness.lean` imports Runtime and Theory for trace bounds.
+- `lean/Savi/ProtocolSoundness.lean` imports Protocol and Soundness for
+  certified inference, never Store or SaviDb.
+- `lean/Savi/StoreSoundness.lean` imports ProtocolSoundness, Soundness and
+  Store for the PostgreSQL bounds.
 - `sql/migrations` and `sql/queries` hold the persistence schema and the
   checked queries the store generates its database library from.
 - `lean/Test/` holds cross-package tests and fixtures. Code used only by tests

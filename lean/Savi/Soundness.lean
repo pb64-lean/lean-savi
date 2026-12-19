@@ -159,7 +159,8 @@ theorem SoundTrace.resume_rejectNull (htr : SoundTrace host tr) {ω : Ω} {t : �
 theorem SoundTrace.read_rejectNull (htr : SoundTrace host tr) {ω : Ω} {t : ℕ} {v : StudyView}
     (h : (tr t ω).read id = .ok v)
     (hr : (∃ e ∈ v.evaluations, e.decision = .rejectNull) ∨
-      ∃ e, v.study.terminalEvaluation.bind (tr t ω).evaluation = some e ∧ e.decision = .rejectNull) :
+      ∃ e, v.study.terminalEvaluation.bind (tr t ω).evaluation = some e ∧
+        e.decision = .rejectNull) :
     ω ∈ traceRejections tr id :=
   mem_traceRejections htr ((htr t ω).1.read_rejectNull h hr)
 
@@ -377,7 +378,8 @@ noncomputable def traceFalseRejectionCount {n : ℕ} (tr : ℕ → Ω → Store)
 
 /-- Distinct studies charged to one account have total registered level within its bound. -/
 theorem sum_alpha_le_bound {st : Store} (hst : st.Invariant) {b : ErrorBudget}
-    (hb : b ∈ st.errorBudgets) {ι : Type*} [Fintype ι] {ids : ι → StudyId} (hids : Function.Injective ids)
+    (hb : b ∈ st.errorBudgets) {ι : Type*} [Fintype ι] {ids : ι → StudyId}
+    (hids : Function.Injective ids)
     {alpha : ι → ℚ} (hcharged : ∀ i, ∃ c ∈ st.errorBudgetCharges,
       c.study = ids i ∧ c.account = b.id ∧ c.alpha = alpha i) :
     ∑ i, alpha i ≤ b.bound := by

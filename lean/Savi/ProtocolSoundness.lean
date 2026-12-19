@@ -65,7 +65,8 @@ theorem ProtocolTrace.protocolRejections_subset (h : ProtocolTrace A B states)
 
 private theorem roster_mono (h : ProtocolTrace A B states) (sound : B.Sound A.host)
     (id : StudyId) (ω : Ω) {t u : ℕ} (le : t ≤ u) :
-    committedEnrollments (stores states t ω) id <+: committedEnrollments (stores states u ω) id := by
+    committedEnrollments (stores states t ω) id <+:
+      committedEnrollments (stores states u ω) id := by
   induction le with
   | refl => exact List.prefix_rfl
   | @step u _ ih =>
@@ -378,7 +379,8 @@ def otherArms (st : Store) (id : StudyId) (u : UnitId) (i : StudyId) : Option Ar
 /-- Assigned-design consistency and conditional non-interference. At a fixed
 realization, varying the assignments of overlapping studies cannot change the
 response to the focal arm. -/
-structure SUTVA (states : ℕ → Ω → ProtocolState O B) (id : Ω → StudyId) (N : Nature Ω O) : Prop where
+structure SUTVA (states : ℕ → Ω → ProtocolState O B) (id : Ω → StudyId)
+    (N : Nature Ω O) : Prop where
   release : ∀ t ω u, N.exposed t ω u → u ∈ (states t ω).journal.released
   delivered : ∀ t ω u a o, (states t ω).journal.deliveredOutcomes (id ω) u a = some o →
     N.exposed t ω u ∧ N.response ω (otherArms (stores states t ω) (id ω) u) u a = o
@@ -392,7 +394,8 @@ theorem SUTVA.sourceModel {N : Nature Ω O} (h : SUTVA states id N) : SourceMode
   exact ⟨seen, eq⟩
 
 /-- The selected identity, whenever present on a path, has the specified registration. -/
-def RegisteredAs (states : ℕ → Ω → ProtocolState O B) (id : Ω → StudyId) (spec : StudySpec) : Prop :=
+def RegisteredAs (states : ℕ → Ω → ProtocolState O B) (id : Ω → StudyId)
+    (spec : StudySpec) : Prop :=
   ∀ t ω s, (stores states t ω).study (id ω) = some s → s.specification = spec
 
 open Classical in
@@ -766,7 +769,8 @@ theorem execTrace_fromTape (E : Environment A Ω) (actor : ActorStrategy) (id : 
 /-- The assigned design's scientific null, applied to the two clipped valuations in
 eligible commitment order, including latent responses. -/
 def AssignedNull (μ : Measure Ω) (F : Filtration ℕ mΩ) (A : Authority O)
-    (states : ℕ → Ω → ProtocolState O B) (id : Ω → StudyId) (spec : StudySpec) (N : Nature Ω O) : Prop :=
+    (states : ℕ → Ω → ProtocolState O B) (id : Ω → StudyId) (spec : StudySpec)
+    (N : Nature Ω O) : Prop :=
   CounterfactualNull μ F spec (score A states id spec N (some .candidate))
     (score A states id spec N (some .baseline))
 
@@ -780,7 +784,7 @@ def Randomization (μ : Measure Ω) (F : Filtration ℕ mΩ) (A : Authority O)
   (∀ n, Measurable[F (n + 1)] (completedTickets J U N.paddingTicket n)) ∧
   ∀ n, Measurable[F n] (allocationP states id n)
 
-/-- Equality of both clipped potential scores, with their observation times. -/
+/-- `0 ≤ spec.margin` and equal clipped potential scores, measurable at observation. -/
 def SharpNull (F : Filtration ℕ mΩ) (A : Authority O) (states : ℕ → Ω → ProtocolState O B)
     (id : Ω → StudyId) (spec : StudySpec) (N : Nature Ω O) : Prop :=
   let v := score A states id spec N
@@ -906,7 +910,8 @@ theorem certified_anytime_typeI_le_paired (sound : B.Sound A.host) (h : Protocol
 theorem certified_anytime_typeI_le_direct (sound : B.Sound A.host) (h : ProtocolTrace A B states)
     (reg : RegisteredAs states id spec) (src : SourceModel states id N)
     (hr : A.host.rules? spec = some rules) (hd : spec.design = .direct)
-    (null : EFactorNull μ F fun n ω => (A.host.valuation.value (outcome states id N n ω none) : ℝ)) :
+    (null : EFactorNull μ F fun n ω =>
+      (A.host.valuation.value (outcome states id N n ω none) : ℝ)) :
     μ (protocolRejections A states id) ≤ ENNReal.ofReal spec.alpha := by
   refine bound_rejections sound h reg src hr fun hv => ?_
   simp only [committedInputs, hd]
@@ -1058,7 +1063,8 @@ private theorem rules_nonempty (hv : spec.Valid) (hr : A.host.rules? spec = some
   split at hr
   · rename_i exps he
     cases hr
-    simpa only [StakePolicy.rules, ne_eq, List.map_eq_nil_iff] using StudySpec.components_ne_nil hv he
+    simpa only [StakePolicy.rules, ne_eq, List.map_eq_nil_iff] using
+      StudySpec.components_ne_nil hv he
   · split at hr <;> try contradiction
     split at hr <;> try contradiction
     rename_i ok
@@ -1102,7 +1108,8 @@ private theorem of_components (sound : B.Sound A.host) (h : ProtocolTrace A B st
     (null : spec.Valid → ∀ r ∈ rules, EFactorNull μ j.F (efactorSeqOf spec
       (fun n ω => r (prefixOf (committedInputs A states j.id spec j.nature) n ω))
       (committedInputs A states j.id spec j.nature))) : j.Null A states μ := by
-  have facts : (∀ n ω, 0 ≤ j.process A states n ω) ∧ Supermartingale (j.process A states) j.F μ := by
+  have facts : (∀ n ω, 0 ≤ j.process A states n ω) ∧
+      Supermartingale (j.process A states) j.F μ := by
     by_cases existsTrue : j.truth.Nonempty
     · obtain ⟨ω, ht⟩ := existsTrue
       obtain ⟨t, s, mem, _, eq⟩ := setup.indexed ω (setup.active ht)
@@ -1158,7 +1165,8 @@ theorem Null.of_direct (sound : B.Sound A.host) (h : ProtocolTrace A B states)
     (setup : j.Setup states spec) (src : SourceModel states j.id j.nature)
     (hr : A.host.rules? spec = some rules) (hd : spec.design = .direct)
     (null : EFactorNull μ j.F fun n ω =>
-      (A.host.valuation.value (outcome states j.id j.nature n ω none) : ℝ)) : j.Null A states μ := by
+      (A.host.valuation.value (outcome states j.id j.nature n ω none) : ℝ)) :
+    j.Null A states μ := by
   refine Null.of_rules sound h setup src hr fun _ _ => ?_
   simp only [committedInputs, hd]
   exact null
@@ -1358,19 +1366,24 @@ private theorem sum_false_le (sound : B.Sound A.host) (h : ProtocolTrace A B sta
       lintegral_mono (h.spent_le sound book fun i => (null i).indexed)
     _ = _ := by simp
 
-/-- Expected distinct certified false rejections on account b are bounded by its
-stored limit, with arbitrary dependence between studies. -/
-theorem certified_expected_falseRejections_le (sound : B.Sound A.host) (h : ProtocolTrace A B states)
-    (book : Portfolio states jobs b) (null : ∀ i, (jobs i).Null A states μ)
-    (meas : ∀ i, MeasurableSet ((jobs i).rejections A states)) :
+/-- The account bounds the lower integral of the distinct certified false-rejection
+count, even for nonmeasurable rejection events. -/
+theorem certified_expected_falseRejections_le (sound : B.Sound A.host)
+    (h : ProtocolTrace A B states) (book : Portfolio states jobs b)
+    (null : ∀ i, (jobs i).Null A states μ) :
     ∫⁻ ω, ∑' i, ((jobs i).truth ∩ (jobs i).rejections A states).indicator
       (1 : Ω → ENNReal) ω ∂μ ≤ ENNReal.ofReal b.bound := by
-  have hm (i) : MeasurableSet ((jobs i).truth ∩ (jobs i).rejections A states) :=
-    (((null i).initial.trans ((jobs i).F.le 0)) _ (null i).event).inter (meas i)
-  rw [lintegral_tsum (f := fun i => ((jobs i).truth ∩ (jobs i).rejections A states).indicator
-    (1 : Ω → ENNReal)) fun i => (measurable_const.indicator (hm i)).aemeasurable]
-  simp_rw [lintegral_indicator_one (hm _)]
-  exact sum_false_le sound h book null
+  let event (i : ι) := (jobs i).truth ∩ (jobs i).rejections A states
+  calc
+    _ ≤ ∫⁻ ω, ∑' i, (toMeasurable μ (event i)).indicator (1 : Ω → ENNReal) ω ∂μ :=
+      lintegral_mono fun ω => ENNReal.tsum_le_tsum fun i =>
+        Set.indicator_le_indicator_of_subset (subset_toMeasurable μ (event i))
+          (fun _ => zero_le_one) ω
+    _ = ∑' i, μ (event i) := by
+      rw [lintegral_tsum (f := fun i => (toMeasurable μ (event i)).indicator (1 : Ω → ENNReal))
+        fun i => (measurable_const.indicator (measurableSet_toMeasurable μ (event i))).aemeasurable]
+      simp_rw [lintegral_indicator_one (measurableSet_toMeasurable μ _), measure_toMeasurable]
+    _ ≤ _ := sum_false_le sound h book null
 
 /-- The outer measure of at least one true-null rejection is bounded by the account. -/
 theorem certified_familywise_error_le (sound : B.Sound A.host) (h : ProtocolTrace A B states)
@@ -1454,8 +1467,8 @@ theorem certified_anytime_typeI_le_assigned_sharp (E : Environment A Ω) (actor 
       (drawIndex E actor id) E.raw)
     (null : SharpNull F A (execTrace E actor) id spec N) :
     μ (protocolRejections A (execTrace E actor) id) ≤ ENNReal.ofReal spec.alpha :=
-  Protocol.certified_anytime_typeI_le_assigned_sharp (sound A.host) (execTrace_protocolTrace E actor)
-    reg src hr hd (execTrace_fromTape E actor id) rand null
+  Protocol.certified_anytime_typeI_le_assigned_sharp (sound A.host)
+    (execTrace_protocolTrace E actor) reg src hr hd (execTrace_fromTape E actor id) rand null
 
 /-- Conditional control at registration under the stated hypotheses on the executed trace. -/
 theorem certified_anytime_typeI_le_cond (E : Environment A Ω) (actor : ActorStrategy)
@@ -1465,18 +1478,19 @@ theorem certified_anytime_typeI_le_cond (E : Environment A Ω) (actor : ActorStr
   Protocol.certified_anytime_typeI_le_cond (sound A.host) (execTrace_protocolTrace E actor)
     null
 
-/-- Expected false rejection bound under the stated hypotheses on the executed trace. -/
+/-- The account bounds the lower integral of the false-rejection count on the executed trace. -/
 theorem certified_expected_falseRejections_le (E : Environment A Ω) (actor : ActorStrategy)
-    (book : Portfolio (execTrace E actor) jobs b) (null : ∀ i, (jobs i).Null A (execTrace E actor) μ)
-    (meas : ∀ i, MeasurableSet ((jobs i).rejections A (execTrace E actor))) :
+    (book : Portfolio (execTrace E actor) jobs b)
+    (null : ∀ i, (jobs i).Null A (execTrace E actor) μ) :
     ∫⁻ ω, ∑' i, ((jobs i).truth ∩ (jobs i).rejections A (execTrace E actor)).indicator
       (1 : Ω → ENNReal) ω ∂μ ≤ ENNReal.ofReal b.bound :=
   Protocol.certified_expected_falseRejections_le (sound A.host) (execTrace_protocolTrace E actor)
-    book null meas
+    book null
 
 /-- Familywise error control under the stated hypotheses on the executed trace. -/
 theorem certified_familywise_error_le (E : Environment A Ω) (actor : ActorStrategy)
-    (book : Portfolio (execTrace E actor) jobs b) (null : ∀ i, (jobs i).Null A (execTrace E actor) μ) :
+    (book : Portfolio (execTrace E actor) jobs b)
+    (null : ∀ i, (jobs i).Null A (execTrace E actor) μ) :
     μ (⋃ i, (jobs i).truth ∩ (jobs i).rejections A (execTrace E actor)) ≤ ENNReal.ofReal b.bound :=
   Protocol.certified_familywise_error_le (sound A.host) (execTrace_protocolTrace E actor)
     book null

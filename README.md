@@ -77,7 +77,7 @@ Late or missing outcomes never reopen intake. The trusted source settles
 the longest complete prefix in enrollment order.
 A rejection receipt identifies the deciding evaluation, specification and
 input prefix digests, and charged account. The evaluation’s components replay
-under the authority’s resolved stake rules.
+under the authority’s resolved stake rules. [Certified protocol](docs/deviations.md#certified-protocol)
 
 Run `bazel test //lean/Savi/Protocol:protocol_test` for [executable examples](lean/Savi/Protocol/Test/ProtocolTest.lean)
 of all four designs. For anytime inference, import `Savi.ProtocolSoundness`.
@@ -216,11 +216,12 @@ with idle timeouts for external access. [Application guide](apps/experiments/REA
 
 **[Complete theorem inventory for the library and experiments application](docs/theorems.md)**
 
-The table highlights results from the facade's exact-mode assurance check.
+The facade [pins 335 principal theorems](lean/BUILD.bazel) among the library’s
+759 public theorems. The tables highlight selected results.
 Names are relative to `Savi`. On a probability space, the anytime bounds
 cover arbitrary host verdicts. Rejection is contained in a
 measurable evidence crossing, so the bound applies to its **outer measure**
-even when the verdict event is nonmeasurable. [Assurance contract](lean/BUILD.bazel) ·
+even when the verdict event is nonmeasurable.
 [Modeling assumptions and limits](docs/deviations.md)
 
 | Theorem | Guarantee |
@@ -297,7 +298,7 @@ with the same host. Portfolio bounds allow dependence between studies.
 | `Protocol.certified_anytime_typeI_le_assigned`, `InMemory.certified_anytime_typeI_le_assigned`, `Store.Postgres.certified_anytime_typeI_le_assigned` | The assigned bound follows from conditional non-interference, predictable propensities, fresh draws and the counterfactual null on potential scores. |
 | `Protocol.certified_anytime_typeI_le_assigned_sharp`, `InMemory.certified_anytime_typeI_le_assigned_sharp`, `Store.Postgres.certified_anytime_typeI_le_assigned_sharp` | With a nonnegative margin, equal clipped potential scores and their measurability suffice for the counterfactual null in the assigned bound. |
 | `Protocol.certified_anytime_typeI_le_cond`, `InMemory.certified_anytime_typeI_le_cond`, `Store.Postgres.certified_anytime_typeI_le_cond` | The outer measure of rejection on the registration-measurable true-null event is at most the integral of the adaptive level over that event. |
-| `Protocol.certified_expected_falseRejections_le`, `InMemory.certified_expected_falseRejections_le`, `Store.Postgres.certified_expected_falseRejections_le` | For a countable portfolio with measurable rejection events, the expected number of distinct certified false rejections is at most the stored account bound. |
+| `Protocol.certified_expected_falseRejections_le`, `InMemory.certified_expected_falseRejections_le`, `Store.Postgres.certified_expected_falseRejections_le` | For a countable portfolio, the account bounds the lower integral of the distinct false-rejection count, even for nonmeasurable rejection events. |
 | `Protocol.certified_familywise_error_le`, `InMemory.certified_familywise_error_le`, `Store.Postgres.certified_familywise_error_le` | For a countable portfolio, the account bounds the outer measure of at least one certified false rejection, even for nonmeasurable rejection events. |
 
 ### Application and assurance

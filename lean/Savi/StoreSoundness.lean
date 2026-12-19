@@ -206,7 +206,8 @@ theorem certified_anytime_typeI_le_direct (faithful : Faithful B env)
     (host : env.host = A.host) (h : ProtocolTrace A B states)
     (reg : RegisteredAs states id spec) (src : SourceModel states id N)
     (hr : A.host.rules? spec = some rules) (hd : spec.design = .direct)
-    (null : EFactorNull μ F fun n ω => (A.host.valuation.value (outcome states id N n ω none) : ℝ)) :
+    (null : EFactorNull μ F fun n ω =>
+      (A.host.valuation.value (outcome states id N n ω none) : ℝ)) :
     μ (protocolRejections A states id) ≤ ENNReal.ofReal spec.alpha :=
   Protocol.certified_anytime_typeI_le_direct (certifiedSound faithful host) h
     reg src hr hd null
@@ -244,15 +245,14 @@ theorem certified_anytime_typeI_le_cond (faithful : Faithful B env)
   Protocol.certified_anytime_typeI_le_cond (certifiedSound faithful host) h
     null
 
-/-- Expected false rejection bound for a faithful PostgreSQL backend. -/
+/-- The account bounds the lower integral of the false-rejection count on a faithful backend. -/
 theorem certified_expected_falseRejections_le (faithful : Faithful B env)
     (host : env.host = A.host) (h : ProtocolTrace A B states)
-    (book : Portfolio states jobs b) (null : ∀ i, (jobs i).Null A states μ)
-    (meas : ∀ i, MeasurableSet ((jobs i).rejections A states)) :
+    (book : Portfolio states jobs b) (null : ∀ i, (jobs i).Null A states μ) :
     ∫⁻ ω, ∑' i, ((jobs i).truth ∩ (jobs i).rejections A states).indicator
       (1 : Ω → ENNReal) ω ∂μ ≤ ENNReal.ofReal b.bound :=
   Protocol.certified_expected_falseRejections_le (certifiedSound faithful host) h
-    book null meas
+    book null
 
 /-- Familywise error control for a faithful PostgreSQL backend. -/
 theorem certified_familywise_error_le (faithful : Faithful B env)

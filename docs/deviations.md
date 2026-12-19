@@ -132,8 +132,8 @@ linked declarations give the precise statements. See the
    `expected_falseRejections_le_rules` covers each study's actual rules,
    including predictable policies. A predictable study with positive alpha
    contributes zero to the constant-grid count because the empty grid's
-   evidence is zero and its threshold is positive. The adaptive bounds
-   require measurable rejections, levels and true-null events measurable
+   evidence is zero and its threshold is positive. The adaptive bounds in
+   Theory require measurable rejections, levels and true-null events measurable
    at registration, conditional validity there and a pathwise budget.
    Charging an account establishes neither a null nor conditional validity.
    See [Theory/Anytime.lean](../lean/Savi/Theory/Anytime.lean) and
@@ -153,8 +153,9 @@ linked declarations give the precise statements. See the
     count select the cached path. Agreement with replay additionally
     requires the cached components to equal evaluation of the claimed
     prefix. `prefixWealth_eq_evaluate` and `resume_components_eq` derive
-    that equality from `Store.Invariant` for constant grids. With
-    `Store.HostSound`, the corresponding results cover all resolved rules.
+    that equality from `Store.Invariant` for constant grids.
+    `Store.HostSound` requires correct components under all rules the host
+    resolves. It does not certify how the host selects or observes outcomes.
     `evaluationsSound` checks prefix length and digest and the mean of the
     components for all policies, but recomputes components only for
     constant grids. See [Runtime/Evaluate.lean](../lean/Savi/Runtime/Evaluate.lean)
@@ -393,13 +394,14 @@ The conditional null must hold in this order, including the effects of
 offer selection, earlier replies and stopping. A population average alone
 does not establish it. The general bound uses a conditional e-factor null
 for each resolved rule. For scored studies the conditional mean of the
-clipped valuation is at most the margin. For paired studies the analogous
-score clips each arm before subtracting and clips the difference again.
-Direct studies use the raw valuation as the e-factor. Assigned studies
-use the conditional null on the difference of the two clipped potential
-scores. Under the sharp null these scores coincide and the margin must be
-nonnegative. The measurability requirements of the corresponding nulls
-apply throughout, including to latent positions.
+clipped valuation is at most the margin. Direct studies use the raw
+valuation as the e-factor. The `paired` design clips each arm before
+subtracting and clips the difference again. The `assigned` design
+uses inverse propensity weighting of the observed clipped score to target
+the difference of clipped potential scores. Neither generally targets
+the raw difference. Under the assigned sharp null the clipped scores
+coincide and the margin is nonnegative. The nulls’ measurability
+requirements apply throughout, including to latent positions.
 
 **Entropy.** `run_request_ticket` identifies the ticket consumed by a
 successful enrollment. `execTrace_commitment` traces a new commitment to
@@ -467,9 +469,10 @@ one on its complement is a supermartingale because truth is known initially.
 
 Conditional Ville bounds the outer measure of rejection intersected with
 truth by the integral of the level on truth. The proof uses the measurable
-threshold crossing event. Countable subadditivity then gives familywise
-control without assuming measurable rejection events. The expected count
-bound uses measurable rejection events to integrate their indicators.
+threshold crossing event. Countable subadditivity gives familywise control.
+Covering each false-rejection event by a measurable set of equal outer
+measure bounds the count’s lower integral, its expectation when measurable.
+Neither bound requires measurable rejection events.
 
 `Portfolio.account`, `Portfolio.distinct` and `Portfolio.belongs` identify an
 initial account and a countable family of distinct active studies on it.

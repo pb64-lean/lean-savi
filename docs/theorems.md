@@ -235,7 +235,7 @@ for the limits of these statements.
 | `Savi.Protocol.readyPrefix_ordered` | Settlement ordinals strictly increase under the runtime invariant. |
 | `Savi.Protocol.Drain.settles` | On a sound backend a successful drain of the plan preserves the invariant and reaches the maximal complete committed prefix. |
 | `Savi.Protocol.release_effect` | Release preserves the backend and invariant, extends the journal, marks the unit released and returns acknowledgment. |
-| `Savi.Protocol.finalize_effect` | A successful finalization requires prior release, preserves the invariant and fixed roster, updates the journal by first delivery and returns acknowledgment. |
+| `Savi.Protocol.finalize_effect` | Successful finalization requires prior release, preserves the invariant and roster, and returns acknowledgment. Only a new delivery extends the journal. |
 | `Savi.Protocol.settle_effect` | A successful settlement preserves the invariant, roster, evaluation history and journal, and leaves the study settled. |
 | `Savi.Protocol.ProtocolStep.request` | A successful request uses the exact offer after registration, later than every previous enrollment and before release of the unit. It returns the backend enrollment and records the preceding input count. |
 | `Savi.Protocol.ProtocolStep.sound` | Each successful move on a sound backend preserves the invariant and existing commitments, extends the journal and binds status replies to the post-store. |
@@ -343,7 +343,7 @@ require a faithful backend with the authority’s host.
 | `Savi.Protocol.certified_anytime_typeI_le_assigned`, `Savi.InMemory.certified_anytime_typeI_le_assigned`, `Savi.Store.Postgres.certified_anytime_typeI_le_assigned` | The assigned bound follows from conditional non-interference, predictable propensities, fresh draws and the counterfactual null on potential scores. |
 | `Savi.Protocol.certified_anytime_typeI_le_assigned_sharp`, `Savi.InMemory.certified_anytime_typeI_le_assigned_sharp`, `Savi.Store.Postgres.certified_anytime_typeI_le_assigned_sharp` | With a nonnegative margin, equal clipped potential scores and their measurability suffice for the counterfactual null in the assigned bound. |
 | `Savi.Protocol.certified_anytime_typeI_le_cond`, `Savi.InMemory.certified_anytime_typeI_le_cond`, `Savi.Store.Postgres.certified_anytime_typeI_le_cond` | The outer measure of rejection on the registration-measurable true-null event is at most the integral of the adaptive level over that event. |
-| `Savi.Protocol.certified_expected_falseRejections_le`, `Savi.InMemory.certified_expected_falseRejections_le`, `Savi.Store.Postgres.certified_expected_falseRejections_le` | For a countable portfolio with measurable rejection events, the expected number of distinct certified false rejections is at most the stored account bound. |
+| `Savi.Protocol.certified_expected_falseRejections_le`, `Savi.InMemory.certified_expected_falseRejections_le`, `Savi.Store.Postgres.certified_expected_falseRejections_le` | For a countable portfolio, the account bounds the lower integral of the distinct false-rejection count, even for nonmeasurable rejection events. |
 | `Savi.Protocol.certified_familywise_error_le`, `Savi.InMemory.certified_familywise_error_le`, `Savi.Store.Postgres.certified_familywise_error_le` | For a countable portfolio, the account bounds the outer measure of at least one certified false rejection, even for nonmeasurable rejection events. |
 
 ## Experiments application

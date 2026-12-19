@@ -112,7 +112,7 @@ structure Facts (A : Authority O) (st : Store) (j : Journal O) : Prop where
 abbrev ProtocolState.Invariant (p : ProtocolState O B) (A : Authority O) : Prop :=
   Facts A p.store p.journal
 
-/-- Source and study histories only grow at the end. Pausing may change independently. -/
+/-- Offers, deliveries and commitments grow by appending. Releases persist. -/
 structure Extends (j k : Journal O) : Prop where
   /-- Every offer retains its index. -/
   offers : j.offers <+: k.offers
@@ -120,7 +120,7 @@ structure Extends (j k : Journal O) : Prop where
   deliveries : j.deliveries <+: k.deliveries
   /-- Global registration and allocation order is immutable. -/
   commitments : j.commitments <+: k.commitments
-  /-- Intake never reopens for a released unit. -/
+  /-- Every previously released unit remains released. -/
   released : ∀ u ∈ j.released, u ∈ k.released
   /-- Each registration cursor is fixed and all allocation records are retained in order. -/
   metadata : ∀ id info, j.meta id = some info → ∃ next, k.meta id = some next ∧

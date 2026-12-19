@@ -168,7 +168,6 @@ private theorem funded : Portfolio path jobs b where
 example : ∫⁻ ω, ∑' i, ((jobs i).truth ∩ (jobs i).rejections authority path).indicator
     (1 : Unit → ENNReal) ω ∂μ ≤ ENNReal.ofReal b.bound :=
   InMemory.certified_expected_falseRejections_le env scoredActor funded (fun _ => valid)
-    fun _ => Set.to_countable _ |>.measurableSet
 
 private def pairedSpec : StudySpec := { spec with design := .paired }
 private def directSpec : StudySpec := { spec with design := .direct }
@@ -655,6 +654,11 @@ private theorem account : Portfolio assignedPath portfolioJobs b where
   account := fun _ => by with_unfolding_all exact List.mem_cons_self
   distinct := fun _ _ _ _ _ _ => Subsingleton.elim _ _
   belongs := fun _ _ _ _ eq => (Option.some.inj eq).symm
+
+example : ∫⁻ ω, ∑' i, ((portfolioJobs i).truth ∩
+    (portfolioJobs i).rejections positiveAuthority assignedPath).indicator
+      (1 : Ω → ENNReal) ω ∂law ≤ ENNReal.ofReal b.bound :=
+  InMemory.certified_expected_falseRejections_le assignedEnv actor account (fun _ => slot_null)
 
 example : law (⋃ i, (portfolioJobs i).truth ∩ (portfolioJobs i).rejections positiveAuthority assignedPath) ≤
     ENNReal.ofReal b.bound :=

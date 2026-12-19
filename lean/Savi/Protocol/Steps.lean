@@ -45,8 +45,8 @@ theorem release_effect (h : p.Invariant A) {u : UnitId}
   obtain ⟨inv, ext, released⟩ := h.release u
   exact ⟨inv, ext, rfl, released, rfl⟩
 
-/-- A successful finalization requires prior release, preserves the invariant and updates only its own
-delivery key and the corresponding runtime score, if fresh. -/
+/-- Successful finalization requires prior release and preserves the invariant.
+A new delivery appends to `journal.deliveries`. A duplicate leaves the journal unchanged. -/
 theorem finalize_effect (sound : B.Sound A.host) (h : p.Invariant A) (d : OutcomeDelivery O)
     (run : ProtocolStep A p (.trusted (.finalizeOutcome id d.unit d.arm d.outcome)) r q) :
     q.Invariant A ∧ Fixed p.store q.store ∧ q.journal = p.journal.finalize id d ∧
